@@ -238,11 +238,10 @@ Rules for the registration:
     checks it on MSVC and MinGW. If a change
     moves it on purpose, update the value in the same change.
 - **What is not covered yet:**
-  - The Euler-degrees conversion in the Physics module uses the platform `sin`,
-    `cos`, and `atan2`. Rotations that come from Transform can therefore differ
-    in the last bit across platforms. The golden scene uses zero rotations for
-    this reason. The fix is a quaternion in `Transform`, or deterministic trig
-    functions.
+  - Rotations: `Transform` stores a quaternion, which the providers take as it
+    is, and its Euler-degree conversions use `SimMath` (`Transform.cpp`), so no
+    platform `sin`, `cos` or `atan2` is on the path. The golden scene still uses
+    zero rotations; a golden scene with rotated bodies would check this on CI.
   - Gameplay code that computes forces must follow the same floating point
     rules. The fixed tick of [improve-time.md](improve-time.md) is where that
     gets enforced.

@@ -118,11 +118,28 @@ namespace
     }
 
     /**
-     * A hash of the bits of every position and velocity, in entity order. It
-     * does not use the Transform rotation, because the Euler conversion uses the
-     * platform math library.
+     * Boxes dropped onto the floor at odd angles, so they land on edges and corners and
+     * tumble. The angles go through TransformUtil::FromEulerDegrees (SimMath), as a level's do.
      */
-    uint64 HashBodies(Fling::EntityStorage& t_Reg)
+    void BuildTumblingScene(Fling::EntityStorage& t_Reg)
+    {
+        AddFloor(t_Reg);
+        for (int k = 0; k < 6; ++k)
+        {
+            const float F = static_cast<float>(k);
+            const Fling::Entity Box =
+                AddBody(t_Reg, ColliderShape::Box, glm::vec3(-3.0f + 1.3f * F, 2.0f + 0.9f * F, 0.4f * F), 1.0f);
+            t_Reg.Get<Transform>(Box).Rotation =
+                Fling::TransformUtil::FromEulerDegrees(glm::vec3(17.0f + 23.0f * F, 31.0f * F, 7.0f + 41.0f * F));
+            t_Reg.Get<RigidBody>(Box).m_AngularVelocity = glm::vec3(0.3f * F, -0.2f, 0.1f * F);
+        }
+    }
+
+    /**
+     * A hash of the bits of every position and velocity, in entity order, and of every rotation
+     * with t_WithRotation (the pyramid scene's saved hash was made without them).
+     */
+    uint64 HashBodies(Fling::EntityStorage& t_Reg, const bool t_WithRotation = false)
     {
         uint64 Hash = 14695981039346656037ull;
         auto Mix = [&Hash](float t_Value)
@@ -140,13 +157,17 @@ namespace
         std::sort(Entities.begin(), Entities.end());
         for (const Fling::Entity Entity : Entities)
         {
-            const glm::vec3 Pos = t_Reg.Get<Transform>(Entity).Position;
+            const Transform& Trans = t_Reg.Get<Transform>(Entity);
             const RigidBody& Body = t_Reg.Get<RigidBody>(Entity);
             for (int a = 0; a < 3; ++a)
             {
-                Mix(Pos[a]);
+                Mix(Trans.Position[a]);
                 Mix(Body.m_Velocity[a]);
                 Mix(Body.m_AngularVelocity[a]);
+            }
+            for (int a = 0; t_WithRotation && a < 4; ++a)
+            {
+                Mix(Trans.Rotation[a]);
             }
         }
         return Hash;
@@ -481,6 +502,27 @@ TEST_CASE("Provider: the pyramid scene matches the saved result on every platfor
     const uint64 Hash = HashBodies(Reg);
     INFO("Provider " << Provider->GetName() << ", " << WorkerCount << " workers, hash 0x" << std::hex << Hash);
     REQUIRE(Hash == 0xfc93dbceefb1b6c1ull);
+}
+
+TEST_CASE("Provider: rotated bodies match the saved result on every platform", "[physics][provider][determinism]")
+{
+    // Rotations come from Euler degrees through SimMath and go to the provider as quaternions:
+    // no platform sin, cos or atan2 on the path, so Windows and Linux give the same bits
+    const std::shared_ptr<PhysicsProvider> Provider = GetProviderOrSkip();
+    if (!HasCapability(Provider->GetCapabilities(), PhysicsCapability::CrossPlatformDeterministic))
+    {
+        SKIP("The provider does not claim cross-platform determinism");
+    }
+    const uint32 WorkerCount = GENERATE(0u, 3u);
+    Fling::EntityStorage Reg;
+    Physics::InitWorld(Reg, Provider, WithWorkers(WorkerCount));
+    BuildTumblingScene(Reg);
+    TickFor(Reg, 240);
+
+    // Every platform and compiler must give exactly this hash (see the pyramid scene above)
+    const uint64 Hash = HashBodies(Reg, true);
+    INFO("Provider " << Provider->GetName() << ", " << WorkerCount << " workers, hash 0x" << std::hex << Hash);
+    REQUIRE(Hash == 0xabc02bf04ce450ecull);
 }
 
 namespace
