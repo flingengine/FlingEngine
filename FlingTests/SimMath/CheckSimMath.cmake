@@ -4,6 +4,10 @@
 # (FlingEngine/Core/inc/SimMath.h), so a Linux server and a Windows client simulate the
 # same bits. +, -, *, /, sqrt, floor, fmod and comparisons are exact everywhere and allowed.
 #
+# Also fail when simulation code names std::rand, std::random_device or a standard
+# distribution (std::uniform_int_distribution and the others): each standard library makes
+# its own numbers from the same seed. Simulation code uses SimRandom (Core/inc/SimRandom.h).
+#
 # Every first-party source under FlingEngine/ and Sandbox/ is checked, except the
 # presentation code listed below, which may use std and glm freely. Tests are not checked:
 # they use std as a reference.
@@ -25,6 +29,12 @@ set(_exempt_files
 	"Sandbox/Gameplay/src/Systems/MotionProbeSystem.cpp"      # a frame system (Order::Render) that measures motion
 )
 
+# May use the platform's random numbers: never a source of simulation state
+set(_random_exempt_files
+	"FlingEngine/Core/src/Random.cpp"   # the global Random, which a fixed system may not call
+	"FlingEngine/Engine/src/World.cpp"  # random entity GUIDs, which are not simulation state
+)
+
 # Functions of <cmath> that are not exact, with their f and l forms
 set(_libm "sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|asinh|acosh|atanh|exp|exp2|expm1|log|log2|log10|log1p|pow|cbrt|hypot|erf|erfc|tgamma|lgamma")
 # glm helpers that call them inside (glm::sin and the others are caught by the first pattern)
@@ -33,6 +43,8 @@ set(_glm "angleAxis|rotate|rotateX|rotateY|rotateZ|rotateNormalizedAxis|yawPitch
 # A call: not a member (. or ->) and not part of a longer name, optionally std:: or glm:: or ::
 set(_libm_pattern "(^|[^A-Za-z0-9_.>:])((std|glm)?::)?(${_libm})[fl]?[ \t\r\n]*[(<]")
 set(_glm_pattern "glm::(${_glm})[ \t\r\n]*[(<]")
+# The platform's random numbers
+set(_random_pattern "(^|[^A-Za-z0-9_])std::(rand|srand|random_device|[a-z_]+_distribution)([^A-Za-z0-9_]|$)")
 
 function(fling_strip_inactive _input _output)
 	set(_text "${_input}")
@@ -54,6 +66,18 @@ function(fling_find_banned _input _output)
 	string(REGEX MATCHALL "${_glm_pattern}" _matches "${_text}")
 	foreach(_match IN LISTS _matches)
 		string(REGEX MATCH "glm::[A-Za-z0-9_]+" _name "${_match}")
+		list(APPEND _found "${_name}")
+	endforeach()
+	set(${_output} "${_found}" PARENT_SCOPE)
+endfunction()
+
+# The platform random APIs a text names, as a list
+function(fling_find_random _input _output)
+	fling_strip_inactive("${_input}" _text)
+	set(_found "")
+	string(REGEX MATCHALL "${_random_pattern}" _matches "${_text}")
+	foreach(_match IN LISTS _matches)
+		string(REGEX MATCH "std::[A-Za-z0-9_]+" _name "${_match}")
 		list(APPEND _found "${_name}")
 	endforeach()
 	set(${_output} "${_found}" PARENT_SCOPE)
@@ -84,6 +108,24 @@ if(SELF_TEST)
 			list(APPEND _failures "wrongly found ${_hits} in: ${_sample}")
 		endif()
 	endforeach()
+	set(_random_must_find
+		"std::rand()" "std::srand(1)" "std::random_device rd" "std::uniform_int_distribution<int> d(0, 1)"
+		"std::uniform_real_distribution<float>(0, 1)" "std::normal_distribution<double> n" "std::random_device{}()")
+	set(_random_must_pass
+		"SimRandom r(1, 2)" "std::mt19937 e(1)" "std::random_access_iterator_tag" "MyRand()" "std::randomize"
+		"// std::rand() in a comment" "const char* t = \"std::random_device\"")
+	foreach(_sample IN LISTS _random_must_find)
+		fling_find_random("${_sample}" _hits)
+		if(NOT _hits)
+			list(APPEND _failures "not found in: ${_sample}")
+		endif()
+	endforeach()
+	foreach(_sample IN LISTS _random_must_pass)
+		fling_find_random("${_sample}" _hits)
+		if(_hits)
+			list(APPEND _failures "wrongly found ${_hits} in: ${_sample}")
+		endif()
+	endforeach()
 	if(_failures)
 		list(JOIN _failures "\n  " _text)
 		message(FATAL_ERROR "The simulation math check's patterns are wrong:\n  ${_text}")
@@ -97,13 +139,14 @@ if(NOT DEFINED SOURCE_ROOT)
 endif()
 
 # An exemption for a file that is gone is a mistake: fix the list
-foreach(_path IN LISTS _exempt_dirs _exempt_files)
+foreach(_path IN LISTS _exempt_dirs _exempt_files _random_exempt_files)
 	if(NOT EXISTS "${SOURCE_ROOT}/${_path}")
 		message(FATAL_ERROR "CheckSimMath.cmake exempts ${_path}, which does not exist")
 	endif()
 endforeach()
 
 set(_problems "")
+set(_random_problems "")
 set(_checked 0)
 foreach(_root IN ITEMS FlingEngine Sandbox)
 	file(GLOB_RECURSE _files RELATIVE "${SOURCE_ROOT}"
@@ -114,6 +157,15 @@ foreach(_root IN ITEMS FlingEngine Sandbox)
 		"${SOURCE_ROOT}/${_root}/*.inl"
 	)
 	foreach(_file IN LISTS _files)
+		if(NOT _file IN_LIST _random_exempt_files AND NOT _file MATCHES "^FlingEngine/(Graphics|Editor)/")
+			file(READ "${SOURCE_ROOT}/${_file}" _text)
+			fling_find_random("${_text}" _hits)
+			if(_hits)
+				list(REMOVE_DUPLICATES _hits)
+				list(JOIN _hits ", " _names)
+				list(APPEND _random_problems "${_file}: ${_names}")
+			endif()
+		endif()
 		if(_file IN_LIST _exempt_files)
 			continue()
 		endif()
@@ -138,6 +190,13 @@ foreach(_root IN ITEMS FlingEngine Sandbox)
 	endforeach()
 endforeach()
 
+if(_random_problems)
+	list(JOIN _random_problems "\n  " _text)
+	message(FATAL_ERROR
+		"Simulation code uses the platform's random numbers, which differ between standard libraries. "
+		"Use SimRandom (Core/inc/SimRandom.h), or, for code that never makes simulation state, add the "
+		"file to _random_exempt_files in this script with the reason:\n  ${_text}")
+endif()
 if(_problems)
 	list(JOIN _problems "\n  " _text)
 	message(FATAL_ERROR

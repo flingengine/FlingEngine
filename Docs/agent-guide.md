@@ -479,6 +479,8 @@ What makes it deterministic:
   in debug builds while fixed systems run or flush (not in release).
 - Input reaches a tick only through its cut. Random numbers come from `SimRandom`
   (`Core/inc/SimRandom.h`), a pure function of seed, stream and draw number.
+  The ctest "Simulation math is the same on every platform" fails when simulation code
+  names `std::rand`, `std::random_device` or a standard distribution.
 - The simulation never reads presentation state or frame timing.
 - Floating point contraction is off for every first-party target: MSVC `/fp:precise`,
   clang-cl `/fp:precise` plus `/clang:-ffp-contract=off`, GCC and Clang
