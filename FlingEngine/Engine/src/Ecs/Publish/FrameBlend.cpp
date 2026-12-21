@@ -17,7 +17,7 @@ namespace Fling
         m_From.Clear();
         m_To.Clear();
         m_Count = 0;
-        m_HasDrawn = false;
+        m_UsedOverride = false;
     }
 
     void FrameBlend::Show(const ShownTicks& ticks)
@@ -50,34 +50,40 @@ namespace Fling
         m_To.Show(*ticks.LatestTables);
     }
 
+    double FrameBlend::AlphaAt(const TickStamp& to, const int64 frameNs)
+    {
+        const int64 lengthNs = to.Window.EndNs - to.Window.StartNs;
+        if (to.Window.Trigger != TickTrigger::Clock || lengthNs <= 0)
+        {
+            return 1.0;
+        }
+        // One integer difference and one division: the same offset gives the same bits
+        const int64 sinceNs = frameNs - to.Window.EndNs;
+        return Math::Clamp(static_cast<double>(sinceNs) / static_cast<double>(lengthNs), 0.0, 1.0);
+    }
+
     const BlendFrame* FrameBlend::Advance(const int64 frameNs)
     {
+        m_UsedOverride = false;
         if (m_Count == 0)
         {
             return nullptr;
         }
-        const int64 lengthNs = m_ToStamp.Window.EndNs - m_ToStamp.Window.StartNs;
-        const bool blends =
-            m_Interpolation && m_Count == 2 && m_ToStamp.Window.Trigger == TickTrigger::Clock && lengthNs > 0;
-        // Before any frame of this link the point starts at BlendFrom; without a blend it is at BlendTo
-        double alpha = blends ? 0.0 : 1.0;
-        if (blends && m_HasDrawn)
+        const bool blends = m_Interpolation && m_Count == 2 && m_ToStamp.Window.Trigger == TickTrigger::Clock &&
+                            m_ToStamp.Window.EndNs > m_ToStamp.Window.StartNs;
+        double alpha = blends ? AlphaAt(m_ToStamp, frameNs) : 1.0;
+        // A capture of an exact blend point (--screenshot-blend): only between that tick and the one before it
+        if (m_Override && m_Count == 2 && m_ToStamp.Tick == m_Override->Tick && m_FromStamp.Tick + 1 == m_ToStamp.Tick)
         {
-            // The point drawn last frame, in ticks past this frame's BlendFrom, moved on by this frame's time
-            const double lastPoint = static_cast<double>(static_cast<int64>(m_DrawnTo - m_ToStamp.Tick)) + m_DrawnAlpha;
-            const double moved =
-                static_cast<double>(Math::Max<int64>(frameNs - m_DrawnNs, 0)) / static_cast<double>(lengthNs);
-            alpha = Math::Clamp(lastPoint + moved, 0.0, 1.0);
+            alpha = m_Override->Alpha;
+            m_UsedOverride = true;
         }
-        m_HasDrawn = true;
-        m_DrawnTo = m_ToStamp.Tick;
-        m_DrawnAlpha = alpha;
-        m_DrawnNs = frameNs;
+        const bool usesFrom = blends || m_UsedOverride;
 
         m_Frame.ToStamp = m_ToStamp;
         m_Frame.To = &m_To;
-        m_Frame.FromStamp = blends ? m_FromStamp : m_ToStamp;
-        m_Frame.From = blends ? &m_From : &m_To;
+        m_Frame.FromStamp = usesFrom ? m_FromStamp : m_ToStamp;
+        m_Frame.From = usesFrom ? &m_From : &m_To;
         m_Frame.Alpha = static_cast<float>(alpha);
         return &m_Frame;
     }

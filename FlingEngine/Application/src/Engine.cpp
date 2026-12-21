@@ -480,7 +480,14 @@ namespace Fling
                         m_PendingStateDumps.size(),
                         FlingPaths::ResolveProjectPath(m_Options.DumpState));
         }
-        if (!m_Options.Screenshot.empty())
+        if (!m_Options.ScreenshotBlend.empty())
+        {
+            m_PendingBlendCaptures = m_Options.ScreenshotBlend;
+            F_LOG_TRACE("Saving {} exact blend point(s) to {} (--screenshot-blend)",
+                        m_PendingBlendCaptures.size(),
+                        FlingPaths::ResolveProjectPath(m_Options.Screenshot));
+        }
+        else if (!m_Options.Screenshot.empty())
         {
             m_PendingScreenshots =
                 m_Options.ScreenshotTicks.empty() ? std::vector<uint64>{LastTickOfRun()} : m_Options.ScreenshotTicks;
@@ -607,6 +614,12 @@ namespace Fling
             // threaded play), the ticks' outbox, then the frame systems on what the world shows
             {
                 FLING_PROFILE_SCOPE("Frame.WorldUpdate");
+                // --screenshot-blend: the next blend point is drawn on the frame that holds its two ticks
+                if (!m_PendingBlendCaptures.empty())
+                {
+                    const LaunchOptions::BlendPoint& Next = m_PendingBlendCaptures.front();
+                    m_World->SetBlendOverride(BlendOverride{Next.Tick, Next.Factor});
+                }
                 m_World->Update(DeltaTime);
             }
             DumpNewTicks();
@@ -660,6 +673,14 @@ namespace Fling
         {
             F_LOG_ERROR(
                 "--screenshot: no frame showed tick {} (the run showed up to tick {})", Tick, m_World->GetShownTick());
+            bCapturesOk = false;
+        }
+        for (const LaunchOptions::BlendPoint& Point : m_PendingBlendCaptures)
+        {
+            F_LOG_ERROR("--screenshot-blend: no frame held ticks {} and {} (the run showed up to tick {})",
+                        Point.Tick - 1,
+                        Point.Tick,
+                        m_World->GetShownTick());
             bCapturesOk = false;
         }
         if (!bCapturesOk)
@@ -875,6 +896,7 @@ namespace Fling
 
     void Engine::RequestScreenshots()
     {
+        RequestBlendScreenshots();
         if (m_PendingScreenshots.empty())
         {
             return;
@@ -904,6 +926,50 @@ namespace Fling
                                                 t_Result.Path);
                                 });
         }
+    }
+
+    void Engine::RequestBlendScreenshots()
+    {
+        if (m_PendingBlendCaptures.empty())
+        {
+            return;
+        }
+        const LaunchOptions::BlendPoint Point = m_PendingBlendCaptures.front();
+        const uint64 Shown = m_World->GetShownTick();
+        const bool bDrawn = m_World->DrewBlendOverride();
+        if (!bDrawn && Shown <= Point.Tick)
+        {
+            return; // not there yet
+        }
+        m_PendingBlendCaptures.erase(m_PendingBlendCaptures.begin());
+        m_World->SetBlendOverride(std::nullopt);
+        if (!bDrawn)
+        {
+            // The frame side went past the tick without holding it with the tick before it
+            F_LOG_ERROR("--screenshot-blend: no frame held ticks {} and {} (the frame side went to tick {})",
+                        Point.Tick - 1,
+                        Point.Tick,
+                        Shown);
+            ++m_ScreenshotsFailed;
+            return;
+        }
+        const bool bManyPoints = m_Options.ScreenshotBlend.size() > 1;
+        Screenshot::Request(CaptureFilePath(m_Options.Screenshot, Point.Tick, bManyPoints),
+                            [this, Point](const ScreenshotResult& t_Result)
+                            {
+                                if (!t_Result.Ok)
+                                {
+                                    ++m_ScreenshotsFailed;
+                                    return;
+                                }
+                                F_LOG_TRACE("Saved tick {} blended toward tick {} by {} ({}x{}) to {}",
+                                            Point.Tick - 1,
+                                            Point.Tick,
+                                            Point.Factor,
+                                            t_Result.Width,
+                                            t_Result.Height,
+                                            t_Result.Path);
+                            });
     }
 
     bool Engine::ShouldTick() const

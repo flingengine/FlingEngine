@@ -40,6 +40,11 @@ namespace Fling
      *                       first frame that shows each tick. With more than one tick, or with
      *                       {tick} in F, each file name gets the tick. Without it: the last tick
      *                       of the run (needs --frames)
+     *   --screenshot-blend L  Exact blend points to save, a comma list of TICK:FACTOR such as
+     *                       20:0.5,60:0.25: the first frame that holds tick TICK - 1 and tick TICK
+     *                       draws them blended by FACTOR (0 to 1) instead of the factor of its
+     *                       time, and is saved. The same point gives the same pixels in every
+     *                       exec mode and at any frame rate. Not with --screenshot-ticks
      *   --dump-state F      Write the simulation state (every saved component and singleton) as
      *                       JSON to file F, on the game thread right after a tick. Works with
      *                       --null-render
@@ -103,6 +108,16 @@ namespace Fling
 
         /** The ticks to save a frame at (--screenshot-ticks). Empty: the last tick of the run. Sorted. */
         std::vector<uint64> ScreenshotTicks;
+
+        /** One exact blend point to save (--screenshot-blend): tick - 1 blended toward tick by Factor. */
+        struct BlendPoint
+        {
+            uint64 Tick = 0;
+            float Factor = 0.0f;
+        };
+
+        /** The blend points to save (--screenshot-blend). Sorted by tick, one point a tick. */
+        std::vector<BlendPoint> ScreenshotBlend;
 
         /** The JSON file to write the simulation state to (--dump-state). Empty means none. */
         String DumpState;

@@ -159,6 +159,8 @@ namespace
         uint64 Latest = 0;
         uint64 From = 0;
         uint64 To = 0;
+        /** The end of BlendTo's window: the rule's factor is the frame's time past it, over the tick length. */
+        int64 ToEndNs = 0;
         float Alpha = 0.0f;
         glm::mat4 Slider{1.0f};
         glm::mat4 Spinner{1.0f};
@@ -276,6 +278,7 @@ namespace
             Out.Latest = Time.Latest.Tick;
             Out.From = Time.BlendFrom.Tick;
             Out.To = Time.BlendTo.Tick;
+            Out.ToEndNs = Time.BlendTo.Window.EndNs;
             Out.Alpha = Time.BlendAlpha;
             const RenderSnapshot& Snapshot = Shown.Singleton<RenderSnapshot>();
             Out.Slider = WorldOf(Snapshot, m_Game->Slider);
@@ -332,13 +335,13 @@ namespace
         int64 FrameTime(const int64 t_Frame) const { return StepNs + t_Frame * StepNs / FramesPerTick; }
 
         /**
-         * The drawn time of a frame whose ticks all arrived when due, in ticks. Play starts a
-         * frame step before tick 1 is due, on tick 0, and the frame that receives tick n draws
-         * one frame step past tick n - 1: a tick minus a frame step behind the frame clock.
+         * The drawn time of a frame whose ticks all arrived when due, in ticks: one tick behind
+         * the frame clock (tick n is due at n tick lengths, and the frame at that time draws
+         * tick n - 1).
          */
         double ShownTicksAt(const int64 t_FrameNs) const
         {
-            return static_cast<double>(t_FrameNs) / static_cast<double>(StepNs) - 1.0 + 1.0 / FramesPerTick;
+            return static_cast<double>(t_FrameNs) / static_cast<double>(StepNs) - 1.0;
         }
     };
 
@@ -359,28 +362,24 @@ namespace
     }
 
     /**
-     * The rule (FrameBlend, Docs/time-and-ticks.md, "The blend factor") replayed over the
-     * frames a world drew, from play start (tick 0 at t_StartNs): the drawn point moves on by
-     * each frame's time over the tick length, then stays between Latest - 1 and Latest.
-     * Checks each frame's ends, factor and slider position against it, and that no frame
-     * moves back.
+     * The rule (FrameBlend, Docs/time-and-ticks.md, "The blend factor") checked on the frames
+     * a world drew: each frame draws Latest - 1 blended toward Latest by its time past the end
+     * of Latest's window, over the tick length, kept between the two. No state from earlier
+     * frames goes in. Checks each frame's ends, factor and slider position against it, and that
+     * no frame moves back.
      */
-    void CheckFramesFollowTheRule(const std::vector<Drawn>& t_Frames, const Rate& t_Rate, const int64 t_StartNs)
+    void CheckFramesFollowTheRule(const std::vector<Drawn>& t_Frames, const Rate& t_Rate)
     {
-        double Point = 0.0;
-        int64 LastNs = t_StartNs;
         float Last = 0.0f;
         for (size_t f = 0; f < t_Frames.size(); ++f)
         {
             const Drawn& Frame = t_Frames[f];
             INFO("frame " << f << ", latest " << Frame.Latest);
             const double To = static_cast<double>(Frame.Latest);
-            Point = Frame.Latest == 0 ? 0.0
-                                      : std::clamp(Point + static_cast<double>(Frame.FrameNs - LastNs) /
-                                                               static_cast<double>(t_Rate.StepNs),
-                                                   To - 1.0,
-                                                   To);
-            LastNs = Frame.FrameNs;
+            const double Point =
+                To - 1.0 +
+                std::clamp(
+                    static_cast<double>(Frame.FrameNs - Frame.ToEndNs) / static_cast<double>(t_Rate.StepNs), 0.0, 1.0);
             if (Frame.Latest == 0)
             {
                 continue;
@@ -490,27 +489,50 @@ TEST_CASE("Interpolation: the packet path draws what the direct path draws for t
     }
 }
 
-TEST_CASE("Interpolation: a game thread that publishes late gives even motion from the frame that has the tick",
+TEST_CASE("Interpolation: a frame of a late game thread draws what an on-time world draws with the same ticks",
           "[graphics][interp][threads]")
 {
-    // Every tick is published 0.6 of a tick after it is due. The drawn point goes on at the
-    // frame clock's speed, so the same lateness for every tick gives even motion.
+    // Every tick is published 0.6 of a tick after it is due. The factor depends only on the
+    // frame's time and the two ticks it holds, so a frame that holds the same ticks as a frame
+    // of an on-time world at the same time draws the same matrices, to the bit. Frames that
+    // do not have the tick yet hold the latest one; then the motion goes on where the clock
+    // says, a step forward of at most a tick, never back.
+    // Mutation note: fails if FrameBlend keeps a drawn point from frame to frame.
     const Rate At(GENERATE(30u, 60u, 120u));
     INFO(At.Hz << " Hz");
     const std::vector<Drawn> Frames = RunFrames(ExecMode::Threaded, At, At.StepNs * 6 / 10);
-    CheckFramesFollowTheRule(Frames, At, At.FrameTime(0) - At.StepNs / FramesPerTick);
+    const std::vector<Drawn> OnTime = RunFrames(ExecMode::Direct, At);
+    CheckFramesFollowTheRule(Frames, At);
 
-    const float EvenStep = SlidePerTick.x / FramesPerTick;
-    size_t Even = 0;
-    for (size_t f = 1; f < Frames.size(); ++f)
+    size_t Same = 0;
+    size_t Held = 0;
+    for (size_t f = 0; f < Frames.size(); ++f)
     {
-        const float Step = PositionOf(Frames[f].Slider).x - PositionOf(Frames[f - 1].Slider).x;
         INFO("frame " << f);
-        CHECK(Step <= SlidePerTick.x * 1.0001f);
-        Even += std::abs(Step - EvenStep) <= EvenStep * 1e-3f ? 1 : 0;
+        REQUIRE(Frames[f].FrameNs == OnTime[f].FrameNs);
+        if (f > 0)
+        {
+            const float Step = PositionOf(Frames[f].Slider).x - PositionOf(Frames[f - 1].Slider).x;
+            CHECK(Step >= 0.0f);
+            CHECK(Step <= SlidePerTick.x * 1.0001f);
+        }
+        if (Frames[f].Latest == OnTime[f].Latest)
+        {
+            CHECK(Frames[f].Alpha == OnTime[f].Alpha);
+            CHECK(SameMatrix(Frames[f].Slider, OnTime[f].Slider));
+            CHECK(SameMatrix(Frames[f].Spinner, OnTime[f].Spinner));
+            CHECK(SameMatrix(Frames[f].Child, OnTime[f].Child));
+            ++Same;
+        }
+        else
+        {
+            ++Held;
+        }
     }
-    // After the start every frame steps evenly: the same lateness for every tick is no stutter
-    CHECK(Even + 2 * FramesPerTick >= Frames.size());
+    // Both cases happen: of the four frames of each tick, the one 0.75 of a tick after it was
+    // due has it, and the three before wait for it
+    CHECK(Same >= Frames.size() / 4);
+    CHECK(Held >= Frames.size() / 2);
 }
 
 TEST_CASE("Interpolation: a stalled game thread does not stop the frames, and the motion goes on after it",
@@ -549,7 +571,7 @@ TEST_CASE("Interpolation: a stalled game thread does not stop the frames, and th
         Frames.push_back(Rig.Frame(At.FrameTime(Frame), At.StepNs));
     }
     CHECK(Rig.GetWorld().GetTickCount() > TicksBefore + 3);
-    CheckFramesFollowTheRule(Frames, At, Rig.StartNs());
+    CheckFramesFollowTheRule(Frames, At);
 }
 
 namespace
@@ -694,21 +716,13 @@ TEST_CASE("Interpolation off: every frame draws the latest tick, and the ticks d
             REQUIRE(Shown.To == Shown.Latest);
             REQUIRE(PositionOf(Shown.Slider).x == SlidePerTick.x * static_cast<float>(Shown.Latest));
         }
-        else if (Frame >= OffUntil && Frame < OffUntil + FramesPerTick)
-        {
-            // Back on: the latest was drawn, which is ahead of the blend, so the frames hold
-            // there until the blend reaches it (within a tick); never back
-            const Drawn& Before = Switched[static_cast<size_t>(Frame - 1)];
-            REQUIRE(PositionOf(Shown.Slider).x >= PositionOf(Before.Slider).x);
-            REQUIRE(PositionOf(Shown.Slider).x <= SlidePerTick.x * static_cast<float>(Shown.Latest));
-        }
         else
         {
-            // On, the switched world draws what the one that never switched draws (to rounding:
-            // the drawn point came there by other frame steps)
-            REQUIRE(Shown.Alpha == Catch::Approx(Blended.Alpha).margin(1e-5));
-            REQUIRE(PositionOf(Shown.Slider).x == Catch::Approx(PositionOf(Blended.Slider).x).margin(1e-5));
-            REQUIRE(AngleStep(YawDegrees(Shown.Child), YawDegrees(Blended.Child)) == Catch::Approx(0.0).margin(1e-3));
+            // On, from the first frame back on, the switched world draws exactly what the one
+            // that never switched draws: the factor keeps no state from frame to frame
+            REQUIRE(Shown.Alpha == Blended.Alpha);
+            REQUIRE(SameMatrix(Shown.Slider, Blended.Slider));
+            REQUIRE(SameMatrix(Shown.Child, Blended.Child));
             bBlendedWhileOn = bBlendedWhileOn || (Shown.Alpha > 0.0f && Shown.Alpha < 1.0f);
         }
     }

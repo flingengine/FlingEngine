@@ -247,6 +247,9 @@ namespace Fling
         /** Before the frame is drawn: a Screenshot::Request for each --screenshot tick that it shows. */
         void RequestScreenshots();
 
+        /** Before the frame is drawn: a Screenshot::Request if the frame drew the next --screenshot-blend point. */
+        void RequestBlendScreenshots();
+
         /** --dump-state: the ticks whose state has not been written yet. Sorted. */
         std::vector<uint64> m_PendingStateDumps;
 
@@ -255,6 +258,9 @@ namespace Fling
 
         /** --screenshot: the ticks whose frame has not been saved yet. Sorted. */
         std::vector<uint64> m_PendingScreenshots;
+
+        /** --screenshot-blend: the blend points whose frame has not been saved yet. Sorted by tick. */
+        std::vector<LaunchOptions::BlendPoint> m_PendingBlendCaptures;
 
         /** --screenshot: captures that failed. */
         uint32 m_ScreenshotsFailed = 0;

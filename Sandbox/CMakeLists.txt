@@ -376,6 +376,21 @@ if( FLING_BUILD_TESTS )
             PASS_REGULAR_EXPRESSION "Captures are the same in --exec direct and threaded"
             TIMEOUT 300
         )
+        if( NOT DEFINE_SHIPPING )
+            # --screenshot-blend: one blend point gives the same pixels in every exec mode and
+            # at every frame rate (Sandbox/Tests/CheckBlendCaptures.cmake)
+            add_test( NAME "Sandbox: offscreen blend points"
+                COMMAND ${CMAKE_COMMAND}
+                    -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}>
+                    -DROOT=${FLING_ROOT_DIR}
+                    -DOUT=${CMAKE_BINARY_DIR}/TestOutput/BlendPoints
+                    -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckBlendCaptures.cmake"
+            )
+            set_tests_properties( "Sandbox: offscreen blend points" PROPERTIES
+                PASS_REGULAR_EXPRESSION "Blend points are the same in every exec mode and at every frame rate"
+                TIMEOUT 600
+            )
+        endif()
     endif()
 
     # The linked binary must not import libvulkan / vulkan-1.dll. The loader is

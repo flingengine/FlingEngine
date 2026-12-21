@@ -865,11 +865,12 @@ TEST_CASE("Late look and blend in one frame: the object is drawn between the two
     REQUIRE(Rig.Sim().View.Yaw != 0.0f);
     MoveAt(F1 + 100'000, 5, 2);
     Draw(F1);
-    // The drawn point goes on from tick 0 by the frame time since the first frame
+    // The factor is the frame's time past the end of the latest tick's window, over the tick
+    // length: tick 1's window ends at L (FrameBlend::AlphaAt)
     const RealFrameTime& Time = Rig.Storage.Singleton<RealFrameTime>();
     const auto TicksSince = [&](const int64 t_Ns)
     {
-        return static_cast<double>(t_Ns - F0) / static_cast<double>(L);
+        return static_cast<double>(t_Ns - L) / static_cast<double>(L);
     };
     CHECK(Time.BlendFrom.Tick == 0);
     CHECK(Time.BlendTo.Tick == 1);

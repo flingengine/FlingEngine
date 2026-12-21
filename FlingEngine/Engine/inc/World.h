@@ -270,6 +270,16 @@ namespace Fling
         /** @see SetInterpolation */
         bool GetInterpolation() const { return m_Blend.Interpolation(); }
 
+        /**
+         * Draw an exact blend point on each Play frame that holds tick - 1 and tick, or the
+         * factor of the frame's time when empty (FrameBlend::SetOverride). --screenshot-blend
+         * uses it. Presentation only.
+         */
+        void SetBlendOverride(std::optional<BlendOverride> t_Override) { m_Blend.SetOverride(t_Override); }
+
+        /** True if the last frame drew the blend override. */
+        bool DrewBlendOverride() const { return m_Blend.UsedOverride(); }
+
         /** The schedule errors and component name errors from Init. Empty if both are valid. */
         const String& GetScheduleErrors() const { return m_ScheduleErrors; }
 

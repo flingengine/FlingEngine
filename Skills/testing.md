@@ -206,6 +206,7 @@ load it.
 | `--resolution WxH` | The size of the frames (`--offscreen`) or of the window. Overrides `[Engine] WindowWidth` and `WindowHeight`. A window is still made smaller to fit the screen's work area; offscreen frames are always this size |
 | `--screenshot F` | Save the frame as a PNG file `F`. Works with `--offscreen` and with a window (then the editor UI is in the image too). Not with `--null-render` |
 | `--screenshot-ticks L` | Save the first frame that shows each of these ticks. Without it: the last tick of the run (`--frames` is then required). The log line `Saved the frame of tick N (it shows tick M, WxH) to F` says which tick the frame shows |
+| `--screenshot-blend L` | Save exact blend points, a comma list of `TICK:FACTOR` such as `20:0.5,60:0.25`: the first frame that holds ticks `TICK - 1` and `TICK` draws them blended by `FACTOR` (0 to 1) and is saved. The same point gives the same pixels in every exec mode and at any frame rate (GPU blend and `--gpu-blend off` differ from each other in the last bit). Not with `--screenshot-ticks`. CTest `Sandbox: offscreen blend points` (with `FLING_TEST_OFFSCREEN=ON`) |
 
 File names: with one tick the path is used as it is. With more than one, `_tick<N>` goes
 before the extension. `{tick}` in the path puts the tick where you want it

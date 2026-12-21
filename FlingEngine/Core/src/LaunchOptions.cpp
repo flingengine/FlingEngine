@@ -4,6 +4,7 @@
 #include "Strings/StringUtils.h"
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace Fling
 {
@@ -14,6 +15,7 @@ namespace Fling
         constexpr StringView ResolutionFlag = "resolution";
         constexpr StringView ScreenshotFlag = "screenshot";
         constexpr StringView ScreenshotTicksFlag = "screenshot-ticks";
+        constexpr StringView ScreenshotBlendFlag = "screenshot-blend";
         constexpr StringView DumpStateFlag = "dump-state";
         constexpr StringView DumpStateTicksFlag = "dump-state-ticks";
         constexpr StringView UnattendedFlag = "unattended";
@@ -191,6 +193,68 @@ namespace Fling
             return true;
         }
 
+        /** Read a list of blend points, such as 20:0.5,60:0.25 (tick 1 or more, factor 0 to 1), sorted by tick. */
+        bool ReadBlendList(const CommandLine& t_CmdLine,
+                           StringView t_Flag,
+                           std::vector<LaunchOptions::BlendPoint>& t_Out,
+                           String& t_OutError)
+        {
+            const std::optional<StringView> Value = t_CmdLine.GetValueAsString(t_Flag);
+            if (!Value)
+            {
+                return true;
+            }
+            StringView Rest = *Value;
+            const auto Fail = [&]()
+            {
+                t_OutError = "--" + String(t_Flag) +
+                             " needs a comma list of TICK:FACTOR (tick 1 or more, factor 0 to 1, one point a tick), "
+                             "for example 20:0.5,60:0.25, not '" +
+                             String(*Value) + "'";
+                return false;
+            };
+            if (Rest.empty() || Rest == "true")
+            {
+                return Fail();
+            }
+            while (true)
+            {
+                const size_t Comma = Rest.find(',');
+                const StringView Item = Rest.substr(0, Comma);
+                const size_t Colon = Item.find(':');
+                uint32 Tick = 0;
+                if (Colon == StringView::npos || !TryParseUint32(Item.substr(0, Colon), Tick) || Tick == 0)
+                {
+                    return Fail();
+                }
+                const String FactorText(Item.substr(Colon + 1));
+                char* End = nullptr;
+                const double Factor = FactorText.empty() ? -1.0 : std::strtod(FactorText.c_str(), &End);
+                if (End == nullptr || *End != '\0' || !(Factor >= 0.0 && Factor <= 1.0))
+                {
+                    return Fail();
+                }
+                t_Out.push_back(LaunchOptions::BlendPoint{Tick, static_cast<float>(Factor)});
+                if (Comma == StringView::npos)
+                {
+                    break;
+                }
+                Rest = Rest.substr(Comma + 1);
+            }
+            std::sort(t_Out.begin(),
+                      t_Out.end(),
+                      [](const LaunchOptions::BlendPoint& a, const LaunchOptions::BlendPoint& b)
+                      { return a.Tick < b.Tick; });
+            for (size_t i = 1; i < t_Out.size(); ++i)
+            {
+                if (t_Out[i].Tick == t_Out[i - 1].Tick)
+                {
+                    return Fail();
+                }
+            }
+            return true;
+        }
+
         /** Read a uint32 flag into an optional: empty when the flag is not given. */
         bool ReadOptionalUint32(const CommandLine& t_CmdLine,
                                 StringView t_Flag,
@@ -265,6 +329,7 @@ namespace Fling
 
         if (!ReadPath(t_CmdLine, ScreenshotFlag, t_Out.Screenshot, t_OutError) ||
             !ReadTickList(t_CmdLine, ScreenshotTicksFlag, t_Out.ScreenshotTicks, t_OutError) ||
+            !ReadBlendList(t_CmdLine, ScreenshotBlendFlag, t_Out.ScreenshotBlend, t_OutError) ||
             !ReadPath(t_CmdLine, DumpStateFlag, t_Out.DumpState, t_OutError) ||
             !ReadTickList(t_CmdLine, DumpStateTicksFlag, t_Out.DumpStateTicks, t_OutError))
         {
@@ -273,6 +338,16 @@ namespace Fling
         if (!t_Out.ScreenshotTicks.empty() && t_Out.Screenshot.empty())
         {
             t_OutError = "--screenshot-ticks needs --screenshot <file.png>";
+            return false;
+        }
+        if (!t_Out.ScreenshotBlend.empty() && t_Out.Screenshot.empty())
+        {
+            t_OutError = "--screenshot-blend needs --screenshot <file.png>";
+            return false;
+        }
+        if (!t_Out.ScreenshotBlend.empty() && !t_Out.ScreenshotTicks.empty())
+        {
+            t_OutError = "--screenshot-blend and --screenshot-ticks cannot be used together";
             return false;
         }
         if (!t_Out.DumpStateTicks.empty() && t_Out.DumpState.empty())
@@ -458,7 +533,7 @@ namespace Fling
         // A capture with no tick list is at the last tick of the run, so the run must have one
         if (t_Out.Frames == 0)
         {
-            if (!t_Out.Screenshot.empty() && t_Out.ScreenshotTicks.empty())
+            if (!t_Out.Screenshot.empty() && t_Out.ScreenshotTicks.empty() && t_Out.ScreenshotBlend.empty())
             {
                 t_OutError = "--screenshot needs --frames N (a frame at the last tick) or --screenshot-ticks";
                 return false;

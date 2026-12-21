@@ -289,23 +289,27 @@ draws `BlendFrom` (factor 0, `ctx.BlendFrom<T>`) blended toward `BlendTo`
 (factor 1, `ctx.BlendTo<T>`) by `RealFrameTime::BlendAlpha`. Many frames can
 draw from the same two ticks.
 
-The factor belongs to the renderer and uses only the renderer's own clock. The
-renderer keeps the point it drew on the last frame, as a tick number with a
-fraction, and moves it on each frame (`FrameBlend::Advance`,
-`Ecs/Publish/FrameBlend.h`, the one place that computes it):
+The factor belongs to the renderer. It is a function of the frame's time and
+`BlendTo`'s window only, with no state from earlier frames
+(`FrameBlend::AlphaAt`, `Ecs/Publish/FrameBlend.h`, the one place that computes
+it). Tick N runs when the clock reaches the end of its window, and the frame
+draws one tick length behind its own time:
 
 ```text
-Drawn      = clamp(DrawnLastFrame + (FrameNs - LastFrameNs) / len, N - 1, N)
-BlendAlpha = Drawn - (N - 1)
+BlendAlpha = clamp((FrameNs - BlendTo.Window.EndNs) / len, 0, 1)
 ```
 
 `len` is the length of `BlendTo`'s window: the tick length, from the published
-stamp, so no rate is assumed. No other time of the simulation goes in. While
-the ticks arrive one tick length apart the point moves at the clock's speed and
-the motion is continuous; it never passes `BlendTo` (no extrapolation) and never
-falls behind `BlendFrom`. The same rule runs in every exec mode; only when a
-tick arrives differs: in Direct and Inline the frame in which the tick ran, in
-Threaded the first frame after the game thread published it.
+stamp, so no rate is assumed. One integer difference and one division: two
+frames at the same time after the same two ticks get the same factor, to the
+bit, and draw the same pixels, whatever frames came before them, at any frame
+rate and in every exec mode (`--screenshot-blend` captures an exact blend
+point; the CTest `Sandbox: offscreen blend points` compares them). While the
+ticks arrive when due the point moves at the clock's speed; it never passes
+`BlendTo` (no extrapolation) and never falls behind `BlendFrom`. Only when a
+tick arrives differs between the modes: in Direct and Inline the frame in
+which the tick ran, in Threaded the first frame after the game thread
+published it. A frame that does not have the tick yet holds the latest one.
 
 The drawn state is always between the latest two published ticks: at most one
 tick behind the latest published tick, less when the ticks come on time. In
@@ -324,7 +328,7 @@ Interpolation off (`--interpolation off`, `[Engine] Interpolation`, or the GPU
 Options window) is a frame-side flag only (`World::SetInterpolation`,
 `FrameBlend::SetInterpolation`): `BlendFrom` is `BlendTo` and the factor is 1,
 so the frame draws the latest published state, and the drawn point is there.
-Turned on again, the frames hold at that tick until the point reaches it. No
+Turned on again, the next frame is on the rule at once. No
 tick reads the flag: the tick hashes and checksums are the same either way
 (GraphicsTests "Interpolation off: every frame draws the latest tick, and the
 ticks do not change", and the CTests `Sandbox: systems move the lighting test
@@ -334,9 +338,9 @@ ticks do not change", and the CTests `Sandbox: systems move the lighting test
 | --- | --- |
 | On time: each tick arrives one tick length after the one before | Tick N - 1 and tick N; the point moves by each frame's time over the tick length. Even motion |
 | No new tick (a late tick, a pause, the end of the run) | The same two ticks; the point stops at `BlendTo` (factor 1), so the frames repeat. No extrapolation |
-| A late tick arrives | The point goes on from where the frames held, by one frame's time: no jump and no extra repeated frame. The next tick, on time, arrives less than a tick length later; the point then moves up to its `BlendFrom`: a skip of the part of the late tick the hold did not draw (at most one tick) |
-| Several new ticks at once (a renderer slower than the simulation, a wake that ran several ticks) | Tick N - 1 and tick N. The point moves on by the frame's time; if that leaves it before tick N - 1, it moves up to tick N - 1: a skip of the ticks it did not draw, never a faster blend. A renderer that is steadily slower draws between the two ticks at the clock's speed |
-| The first frame of a play session (a new link) with two ticks | The point starts at `BlendFrom` |
+| A late tick arrives | The point goes to where the frame's time says: a step forward of at most one tick (the time the frames held), never back |
+| Several new ticks at once (a renderer slower than the simulation, a wake that ran several ticks) | Tick N - 1 and tick N, at the factor of the frame's time: a skip of the ticks it did not draw. A renderer that is steadily slower draws between the two ticks at the clock's speed |
+| The first frame of a play session (a new link) with two ticks | The same rule: nothing carries over from frame to frame |
 | One tick (the start of play), a tick that ran on request (no clock window), an empty window, interpolation off | `BlendTo`, factor 1 |
 | Edit, a runner with no presentation link | The latest state, factor 1 |
 
