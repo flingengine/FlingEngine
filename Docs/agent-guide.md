@@ -753,7 +753,8 @@ the input writer calls (`Input::Poll`, `PollLate`, the handler's poll), the tick
 build, and `Timing`, the global `Random`, `Stats` and `ResourceManager` (main thread
 only). Only the main thread (`Lane::Frame`, in `Engine::RunFrames`) and the game thread
 (`Lane::Game`) are tagged; untagged threads and unowned data pass. Lane checks compile
-out under `NDEBUG` or `FLING_SHIPPING`; `SimulationCheck` compiles out under `NDEBUG`.
+out under `NDEBUG` or `FLING_SHIPPING`; `SimulationCheck` compiles out only under
+`FLING_SHIPPING` (a Release run that breaks it exits with code 1).
 
 ## 9. Settings and command line
 

@@ -377,9 +377,10 @@ systems it marks the thread (`SimulationCheck::Scope`), and the wall clock
 (`PlatformTime`, `Timing`), the global `Random` and every query of the `Input`
 singleton call `FLING_SIMULATION_FORBID`. It fires in every exec mode, also in
 Direct where the lane check cannot see anything. Test: "Input boundary: a fixed
-system that reads the Input singleton fails the simulation check". Like the lane
-check it is a debug check only: a release build (`NDEBUG`) does not catch a
-fixed system that calls `Input::Get()`. This is a known limit.
+system that reads the Input singleton fails the simulation check". Unlike the lane
+check it runs in every build that is not shipping, Release too: each violation
+is counted, and the engine exits with code `1` if there was one
+(`SimulationCheck::GetViolationCount`).
 
 ## 8. Shared state
 

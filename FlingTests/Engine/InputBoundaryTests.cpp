@@ -208,6 +208,24 @@ TEST_CASE("Input boundary: a fixed system that reads the Input singleton fails t
 #endif
 }
 
+TEST_CASE("Simulation check: on in every build that is not shipping, and every violation is counted", "[simulation]")
+{
+#if !defined(FLING_SHIPPING)
+    // Mutation note: fails if the check is compiled out of Release builds again (NDEBUG)
+    STATIC_REQUIRE(FLING_SIMULATION_CHECKS == 1);
+    const TestScopes::CountSimulationViolations Violations;
+    const uint64 Before = SimulationCheck::GetViolationCount();
+    FLING_SIMULATION_FORBID("outside the simulation: not a violation");
+    {
+        const SimulationCheck::Scope Simulation;
+        FLING_SIMULATION_FORBID("inside the simulation");
+    }
+    CHECK(Violations.Count == 1);
+    // The engine fails the run when this is not 0 (Engine::Shutdown)
+    CHECK(SimulationCheck::GetViolationCount() == Before + 1);
+#endif
+}
+
 TEST_CASE("Simulation check: a fixed system that reads a clock or the global Random fails it", "[simulation]")
 {
 #if FLING_SIMULATION_CHECKS

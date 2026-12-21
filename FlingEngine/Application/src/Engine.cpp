@@ -13,6 +13,7 @@
 #include "MathUtils.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CrashHandler.h"
+#include "Misc/SimulationCheck.h"
 #include "Physics.h"
 #include "PresentMode.h"
 #include "Profiler.h"
@@ -695,6 +696,15 @@ namespace Fling
             return ExitCode::Failure;
         }
 #endif
+        // A fixed rate system that read the wall clock, the global random stream or the frame's
+        // input makes a run that is not the same every time: fail it, also in a Release build
+        if (const uint64 Violations = SimulationCheck::GetViolationCount(); Violations > 0)
+        {
+            F_LOG_ERROR("Simulation code broke the determinism rules {} time(s) (see the errors above). "
+                        "Use SimTime, SimRandom and the InputState singleton in fixed rate systems",
+                        Violations);
+            return ExitCode::Failure;
+        }
         return ExitCode::Success;
     }
 
