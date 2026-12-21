@@ -572,5 +572,5 @@ column while samples, keys and hash agree.
 | Presentation correction | An epoch in the packet header, read by a frame system that smooths the visible correction. Not added until it has a reader. |
 
 Known gaps in what exists: `F_LOG_TRACE` in `Sandbox.FirstHit` and
-`Sandbox.TestSpawn` would repeat; ticks in editor Edit mode share the play tick
-numbers.
+`Sandbox.TestSpawn` would repeat. (Each play session starts at tick 1, whatever
+ticks Edit ran before it: `SystemRunner::RestartTicks`.)

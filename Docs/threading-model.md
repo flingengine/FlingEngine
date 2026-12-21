@@ -528,7 +528,8 @@ data in a published component (see [`input-two-sided.md`](input-two-sided.md)).
   colors and intensities. `ReadBlend<T>` is per entity only (no singletons).
 - **The editor in play** shows only published types, and the outline is a flat
   list.
-- **Edit ticks share the play tick numbers.**
+- **Edit ticks share the input cursor with play.** Play itself starts at tick 1
+  in every session (`SystemRunner::RestartTicks`), however long Edit ticked.
 - **The headless main thread** never waits for the game thread: it runs its
   frames as fast as the frame cap allows, and the virtual clock may run ahead
   of the ticks. The ticks do not change: a wake on that clock never drops time

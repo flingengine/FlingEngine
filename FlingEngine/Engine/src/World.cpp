@@ -371,6 +371,15 @@ namespace Fling
             m_PlaySnapshot = Json();
         }
 
+        // A play session starts at tick 1 however long the editor ticked in Edit, so its tick
+        // numbers, SimTime and SimRandom draws are the same every time (a game with no
+        // editor starts play before any tick, so it is already there)
+        if (m_Runner->TickCount() > 0)
+        {
+            m_Runner->RestartTicks(m_TickClock());
+            m_TickCount.store(0, std::memory_order_release);
+        }
+
         // One order in every exec mode: a new link, the simulation begins, then its first state
         // is shown, then the frame systems begin on that state
         m_CurrentState = WorldState::Starting;

@@ -1026,13 +1026,13 @@ Traps:
 Known limits and open items:
 
 - `--dump-ticks` `cut` is a raw sequence and can differ across a record and replay.
-- Edit-mode ticks share play tick numbers and the input cursor: one `SystemRunner` and
-  one tick counter serve Edit and Play, so the first play tick number depends on how
-  long the editor stayed in Edit.
+- Edit-mode ticks share the input cursor with play. Each play session starts at tick 1,
+  with SimTime from 0, whatever Edit ran before it (`SystemRunner::RestartTicks`).
 - In a replay, the late poll (`InputPlayback::UpdateLate`) sends the messages that the
   next frame would send if its delta equals the last one. Headless every delta is the
-  same. With real frame times this is a guess, so a by-time replay in a windowed run can
-  give a message to an earlier tick (one frame early, never late).
+  same. With real frame times this is a guess, so a frame system can see a message one
+  frame early. Ticks are not affected: every replay goes by tick cuts, so each message
+  reaches its tick in every mode.
 - `--frames N` is a minimum frame count, not an exact one (section 9).
 - Mouse samples are poll-granular (two polls per frame), so real-mouse samples depend on
   frame rate.

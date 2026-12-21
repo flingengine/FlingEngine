@@ -328,8 +328,8 @@ The hooks for rollback are listed in
 
 ## 9. Known limits and open items
 
-- **Edit-mode ticks share the play tick numbers** and the input cursor. The
-  first play tick number depends on how long the editor stayed in Edit.
+- **Edit-mode ticks share the input cursor** with play. Play itself starts at
+  tick 1 in every session, however long Edit ticked (`SystemRunner::RestartTicks`).
 - **Interpolation is at most one tick behind the latest published tick, with
   no added delay, no extrapolation and no teleport flag.** A tick that arrives
   late shows as held frames, and the tick after it as a skip of the part the

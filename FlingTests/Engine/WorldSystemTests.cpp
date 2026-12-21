@@ -189,8 +189,8 @@ TEST_CASE("The world runs its systems by role and calls the play hooks", "[world
     REQUIRE(Reg.Singleton<Counters>().EditTicks == 1);
     REQUIRE(Reg.Singleton<FrameCount>().Frames == 2);
 
-    // The simulation clock counts every tick, in both roles
-    REQUIRE(Reg.Singleton<Counters>().LastTick == 2);
+    // Play starts at tick 1, whatever ticks Edit ran before it (SystemRunner::RestartTicks)
+    REQUIRE(Reg.Singleton<Counters>().LastTick == 1);
 
     // Stop: OnPlayEnd. The singletons are in the registry context, so the snapshot restore keeps them
     TestWorld.RequestGameStop();

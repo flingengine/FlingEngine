@@ -115,3 +115,60 @@ TEST_CASE("Play sessions: a stop while the ticks are paused leaves Edit and the 
     Rig.Frame(2);
     CHECK(Rig.Get().GetTickCount() > Started);
 }
+
+TEST_CASE("Play sessions: every session starts at tick 1, however long Edit ticked before it", "[world][play][threads]")
+{
+    // Mutation note: fails if World::StartGame does not call SystemRunner::RestartTicks (the
+    // session's tick numbers and SimTime then depend on the time spent in Edit)
+    const ExecMode Mode = GENERATE(ExecMode::Direct, ExecMode::Inline, ExecMode::Threaded);
+    INFO("exec mode " << ExecModeName(Mode));
+
+    const auto Session = [Mode](const int64 t_EditTicks)
+    {
+        SessionWorld Rig(Mode);
+        Rig.Get().KeepTickRecords();
+        Rig.Frame(t_EditTicks);
+        (void)Rig.Get().TakeNewTickRecords();
+        Rig.Get().RequestGameStart();
+        Rig.Frame(0);
+        REQUIRE(Rig.Get().IsPlaying());
+        for (int i = 0; i < 6; ++i)
+        {
+            Rig.Frame();
+        }
+        std::vector<TickRecord> Records = Rig.Get().TakeNewTickRecords();
+        // Stop and start again: the next session starts at tick 1 too
+        Rig.Get().RequestGameStop();
+        Rig.Frame(0);
+        Rig.Frame(3);
+        (void)Rig.Get().TakeNewTickRecords();
+        Rig.Get().RequestGameStart();
+        Rig.Frame(0);
+        for (int i = 0; i < 6; ++i)
+        {
+            Rig.Frame();
+        }
+        const std::vector<TickRecord> Again = Rig.Get().TakeNewTickRecords();
+        REQUIRE(Again.size() == Records.size());
+        for (size_t i = 0; i < Records.size(); ++i)
+        {
+            CHECK(Again[i].Stamp.Tick == Records[i].Stamp.Tick);
+            CHECK(Again[i].Stamp.ElapsedNs == Records[i].Stamp.ElapsedNs);
+            CHECK(Again[i].Stamp.StateHash == Records[i].Stamp.StateHash);
+        }
+        return Records;
+    };
+
+    const std::vector<TickRecord> Short = Session(1);
+    const std::vector<TickRecord> Long = Session(11);
+    REQUIRE_FALSE(Short.empty());
+    REQUIRE(Short.size() == Long.size());
+    for (size_t i = 0; i < Short.size(); ++i)
+    {
+        INFO("play tick " << i + 1);
+        CHECK(Short[i].Stamp.Tick == i + 1);
+        CHECK(Long[i].Stamp.Tick == i + 1);
+        CHECK(Short[i].Stamp.ElapsedNs == Long[i].Stamp.ElapsedNs);
+        CHECK(Short[i].Stamp.StateHash == Long[i].Stamp.StateHash);
+    }
+}

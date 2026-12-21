@@ -359,10 +359,13 @@ TEST_CASE("Exec modes: threaded play stops and starts again, and Edit runs on th
         REQUIRE(Harness.GetGame().Starts == Session);
         REQUIRE(Harness.GetGame().Stops == Session);
 
-        // Edit again, on this thread
+        // Edit again, on this thread: its ticks go on from the session's last tick
         Harness.StepTicks(2);
+        REQUIRE(TheWorld.GetTickCount() == 10 + 2);
     }
-    REQUIRE(TheWorld.GetTickCount() == 3 + 2 * (10 + 2));
+    // The next session started at tick 1 again (SystemRunner::RestartTicks), so the count is
+    // the last session's ticks and the Edit ticks after it
+    REQUIRE(TheWorld.GetTickCount() == 10 + 2);
     REQUIRE(TestScopes::CountLaneViolations::Count == 0);
 }
 
