@@ -34,6 +34,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -548,14 +549,15 @@ TEST_CASE("Tick time: a replay by recorded cuts gives the same ticks at another 
     }
     REQUIRE(Replays[0] == Replays[1]);
 
-    // An old file with no cuts still loads and plays, by time: nothing is lost
+    // An old file with no cuts still loads and plays: it gets cuts from its message times,
+    // and nothing is lost
     {
         InputRecording Old = Recording;
         Old.TickCuts.clear();
         TimeRig Rig;
         String StartError;
         REQUIRE(Rig.Playback->Start(Old, 0.0f, StartError));
-        REQUIRE_FALSE(Rig.Playback->HasTickCuts());
+        REQUIRE(Rig.Playback->HasTickCuts());
         for (uint64 f = 1; f <= 200; ++f)
         {
             Rig.Frame(static_cast<int64>(f) * Step);
@@ -568,6 +570,69 @@ TEST_CASE("Tick time: a replay by recorded cuts gives the same ticks at another 
         REQUIRE(Taken == Script.size());
     }
     std::filesystem::remove(std::filesystem::path(Path));
+}
+
+TEST_CASE("Tick time: a hand-written message for tick N reaches tick N at any frame rate and playback speed", "[time]")
+{
+    // Mutation note: fails (messages move to other ticks as the frames and the playback
+    // clock change) if InputPlayback::Start does not give a file with no cuts its MakeTickCuts.
+    const uint32 Hz = SystemRunnerConfig{}.SimHz;
+    const int64 Step = SystemRunnerConfig{}.FixedStep().count();
+    const String Rate = std::to_string(Hz);
+    InputRecording Recording;
+    String Error;
+    REQUIRE(ParseInputRecording("{\"format\":\"fling-input\",\"version\":1,\"tickRate\":" + Rate +
+                                    "}\n"
+                                    "{\"tick\":0,\"type\":\"MouseMove\",\"dx\":1,\"dy\":0}\n"
+                                    "{\"tick\":3,\"type\":\"MouseMove\",\"dx\":2,\"dy\":0}\n"
+                                    "{\"tick\":3,\"type\":\"MouseMove\",\"dx\":3,\"dy\":0}\n"
+                                    "{\"tick\":7,\"type\":\"MouseMove\",\"dx\":4,\"dy\":0}\n"
+                                    "{\"tick\":9,\"type\":\"Press\",\"key\":\"W\",\"ticks\":2}\n"
+                                    "{\"tick\":12,\"type\":\"MouseMove\",\"dx\":5,\"dy\":0}\n",
+                                Recording,
+                                Error));
+    REQUIRE(Recording.TickCuts.empty());
+    // File tick N is the Nth tick of the replay (ledger row N)
+    const std::map<uint64, std::pair<uint32, uint32>> Expected = {
+        {0, {1, 0}}, {3, {2, 0}}, {7, {1, 0}}, {9, {0, 1}}, {11, {0, 1}}, {12, {1, 0}}};
+    constexpr uint64 Ticks = 24;
+
+    std::vector<std::vector<InputRow>> Runs;
+    // Frames per tick: 3, 1, and bursts of two or three ticks a frame
+    for (const std::pair<int64, int64> TicksPerFrame : {std::pair<int64, int64>{1, 3}, {1, 1}, {5, 2}})
+    {
+        const int64 FrameNs = Step * TicksPerFrame.first / TicksPerFrame.second;
+        // The playback clock far behind the ticks, on time, and far ahead
+        for (const double PlaybackSpeed : {0.37, 1.0, 3.0})
+        {
+            INFO("frame " << FrameNs << " ns, playback speed " << PlaybackSpeed);
+            TimeRig Rig;
+            String StartError;
+            REQUIRE(Rig.Playback->Start(Recording, 0.0f, StartError));
+            REQUIRE(Rig.Playback->HasTickCuts());
+            for (int64 f = 1; Rig.Runner->TickCount() < Ticks; ++f)
+            {
+                Rig.Frame(f * FrameNs, PlaybackSpeed * static_cast<double>(FrameNs) / 1e9);
+            }
+            std::vector<Row> Rows = Rig.Rows();
+            Rows.resize(Ticks);
+            for (uint64 Tick = 0; Tick < Ticks; ++Tick)
+            {
+                INFO("file tick " << Tick);
+                const auto It = Expected.find(Tick);
+                const std::pair<uint32, uint32> Want = It != Expected.end() ? It->second : std::pair<uint32, uint32>{};
+                REQUIRE(Rows[Tick].MouseSamples == Want.first);
+                REQUIRE(Rows[Tick].KeyEvents == Want.second);
+            }
+            // The replay ends on a tick too, so its devices go away on the same tick every run
+            REQUIRE_FALSE(Rig.Playback->IsActive());
+            Runs.push_back(InputRows(Rows));
+        }
+    }
+    for (const std::vector<InputRow>& Run : Runs)
+    {
+        REQUIRE(Run == Runs.front());
+    }
 }
 
 TEST_CASE("Tick time: a pause moves the windows, and tick numbers go on", "[time]")

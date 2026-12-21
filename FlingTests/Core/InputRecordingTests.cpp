@@ -231,6 +231,63 @@ TEST_CASE("InputRecording expands Press", "[Input][Recording]")
         REQUIRE(Recording.Messages.size() == 2);
         CHECK(Recording.Messages[0].TimeSeconds == Catch::Approx(1.0));
         CHECK(Recording.Messages[1].TimeSeconds == Catch::Approx(1.5));
+        CHECK(Recording.Messages[0].FileTick == 30);
+        CHECK(Recording.Messages[1].FileTick == 45);
+    }
+}
+
+TEST_CASE("InputRecording puts each message of a file with no cuts on its tick", "[Input][Recording]")
+{
+    SECTION("A tick at the file's rate is that tick, also where tick / rate is not exact in binary")
+    {
+        String Text = "{\"format\":\"fling-input\",\"version\":1,\"tickRate\":30}\n";
+        for (int Tick = 0; Tick < 3000; ++Tick)
+        {
+            Text += "{\"tick\":" + std::to_string(Tick) + ",\"type\":\"MouseMove\",\"dx\":1,\"dy\":0}\n";
+        }
+        const InputRecording Recording = MustParse(Text);
+        for (const InputRecordedMessage& Message : Recording.Messages)
+        {
+            REQUIRE(GetMessageTick(Recording, Message, 30) == Message.FileTick);
+        }
+        const std::vector<uint64> Cuts = MakeTickCuts(Recording, 30);
+        REQUIRE(Cuts.size() == 3000);
+        for (size_t Tick = 0; Tick < Cuts.size(); ++Tick)
+        {
+            REQUIRE(Cuts[Tick] == Tick + 1);
+        }
+    }
+
+    SECTION("At another rate: the first tick that starts at or after the message, in integer math")
+    {
+        const InputRecording Recording = MustParse("{\"format\":\"fling-input\",\"version\":1,\"tickRate\":120}\n"
+                                                   "{\"tick\":5,\"type\":\"MouseMove\",\"dx\":1,\"dy\":0}\n"
+                                                   "{\"tick\":8,\"type\":\"MouseMove\",\"dx\":1,\"dy\":0}\n"
+                                                   "{\"tick\":9,\"type\":\"MouseMove\",\"dx\":1,\"dy\":0}\n");
+        // 5/120 s is 1.25 ticks at 30 Hz, 8/120 s is 2, 9/120 s is 2.25
+        CHECK(GetMessageTick(Recording, Recording.Messages[0], 30) == 2);
+        CHECK(GetMessageTick(Recording, Recording.Messages[1], 30) == 2);
+        CHECK(GetMessageTick(Recording, Recording.Messages[2], 30) == 3);
+        CHECK(MakeTickCuts(Recording, 30) == std::vector<uint64>{0, 0, 2, 3});
+        CHECK(GetMessageTick(Recording, Recording.Messages[2], 120) == 9);
+        CHECK(GetMessageTick(Recording, Recording.Messages[2], 240) == 18);
+    }
+
+    SECTION("A time in seconds: the first tick that starts at or after it")
+    {
+        const InputRecording Recording =
+            MustParse(String(Header) + "{\"t\":0,\"type\":\"KeyDown\",\"key\":\"A\"}\n"
+                                       "{\"t\":0.1,\"type\":\"KeyDown\",\"key\":\"B\"}\n"
+                                       "{\"t\":0.11,\"type\":\"KeyDown\",\"key\":\"C\"}\n");
+        CHECK(Recording.Messages[0].FileTick == -1);
+        CHECK(GetMessageTick(Recording, Recording.Messages[0], 30) == 0);
+        CHECK(GetMessageTick(Recording, Recording.Messages[1], 30) == 3);
+        CHECK(GetMessageTick(Recording, Recording.Messages[2], 30) == 4);
+    }
+
+    SECTION("A file with no messages has no cuts")
+    {
+        CHECK(MakeTickCuts(MustParse(String(Header)), 30).empty());
     }
 }
 
@@ -767,6 +824,10 @@ TEST_CASE("InputPlayback sends each message on the right update", "[Input][Playb
     const std::shared_ptr<InputMessageHandler> Handler = InputMessageHandler::Create();
     InputMessageProcessor Processor = Handler->CreateProcessor();
     InputPlayback Playback(Handler);
+    // One tick an update: a tick takes each cut, and the replay ends on a tick
+    REQUIRE(Playback.SetTickRate(60));
+    TickInputProvider Provider(Handler, &Playback, nullptr);
+    TickInput Tick;
 
     String StartError;
     REQUIRE(Playback.Start(MustParse("{\"format\":\"fling-input\",\"version\":1,\"duration\":1.0}\n"
@@ -782,9 +843,11 @@ TEST_CASE("InputPlayback sends each message on the right update", "[Input][Playb
     {
         Playback.Update(TickSeconds);
         Handler->PollInterfaces(PlatformTime::NowNanoseconds());
+        Provider.Build(Tick, TickWindow{});
         Processor.ConsumeUntil();
 
-        // A message at time 0 goes out on update 0, and one at 0.5 s on update 30.
+        // A message at time 0 goes out on update 0, and one at 0.5 s on update 30. The
+        // replay ends on the tick after its length: tick 61, so update 61.
         if (Playback.IsActive())
         {
             CHECK(IsHeldAnywhere(Processor, Keys::A));
@@ -796,7 +859,7 @@ TEST_CASE("InputPlayback sends each message on the right update", "[Input][Playb
             break;
         }
     }
-    REQUIRE(FinishedAt > 30);
+    REQUIRE(FinishedAt == 61);
     CHECK(Playback.GetFinishedCount() == 1);
     CHECK(Playback.GetSentCount() == 2);
 
@@ -935,6 +998,10 @@ TEST_CASE("Input Poll drives playback and recording", "[Input][Playback][Recorde
     Input& Singleton = Input::Get();
     const String Path = TempFile("singleton_record.input.jsonl");
     Singleton.GetRecorder().Start(Path, 0.0f, 0.0f);
+    // One tick an update, as the engine runs them: the replay ends on a tick
+    REQUIRE(Singleton.GetPlayback().SetTickRate(60));
+    TickInputProvider Provider(Singleton);
+    TickInput Tick;
 
     String StartError;
     REQUIRE(Singleton.GetPlayback().Start(MustParse("{\"format\":\"fling-input\",\"version\":1,\"duration\":0.2}\n"
@@ -947,6 +1014,7 @@ TEST_CASE("Input Poll drives playback and recording", "[Input][Playback][Recorde
     for (int Update = 0; Update < 60 && Singleton.GetPlayback().IsActive(); ++Update)
     {
         Singleton.Poll(TickSeconds);
+        Provider.Build(Tick, TickWindow{});
         Reader.ConsumeUntil();
         WasHeld = WasHeld || IsHeldAnywhere(Reader, Keys::W);
     }

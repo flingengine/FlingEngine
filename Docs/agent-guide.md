@@ -608,7 +608,8 @@ Record and replay: `--record-input <file>` and `--replay-input <file>` use
 `.input.jsonl` files (format in `Skills/input-playback.md`). A recording stores each
 tick's cut and its tick rate (`tickCuts`). A replay gives every tick exactly that input
 in every exec mode and at any frame rate. A replay at another rate is refused with exit
-code 3. A file without cuts replays by time. Replay overrun is an error: when the ring
+code 3. A file without cuts (hand-written) gets cuts from its message ticks when it
+starts, so `"tick": N` reaches tick N in every mode and at any frame rate. Replay overrun is an error: when the ring
 overwrites messages before a tick takes them, both sides drop the same range
 (`TickInputBuilder::Resync` on the tick, `PendingInputReader` on the frame), the tick is
 marked `TickRecord::InputOverran`, and a replay stops with exit code 1

@@ -6,6 +6,7 @@
 #include "Strings/String.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 #if WITH_INPUT_RECORDING
@@ -43,6 +44,14 @@ namespace Fling
         {
             m_Log.Add("Cannot play: " + t_OutError);
             return false;
+        }
+
+        // A file with no cuts (hand-written) gets them from its message ticks at this rate, so
+        // every replay goes by cuts: a message for tick N reaches tick N whatever the frame times
+        if (t_Recording.TickCuts.empty())
+        {
+            t_Recording.TickCuts = MakeTickCuts(t_Recording, m_TickRate);
+            t_Recording.TickCutRate = t_Recording.TickCuts.empty() ? 0 : m_TickRate;
         }
 
         if (IsActive())
@@ -221,9 +230,11 @@ namespace Fling
         // the Update after the last messages were queued, or they would be lost.
         // With per-tick cuts, also wait until every recorded tick has taken its input
         const Detail::PlaybackCutTable* Cuts = m_CutTable.get();
+        // With an end cut, the tick that claims it ends the replay (FinishAtEndCut), never this clock
         const bool AllCutsClaimed = !Cuts || Cuts->Claimed.load(std::memory_order_acquire) >= Cuts->Counts.size();
-        if (m_NextMessage == m_Recording.Messages.size() && m_Time >= m_Recording.GetLength() - TimeEpsilon &&
-            AllCutsClaimed)
+        const bool EndsByTick = Cuts && Cuts->LastIsEnd;
+        if (!EndsByTick && m_NextMessage == m_Recording.Messages.size() &&
+            m_Time >= m_Recording.GetLength() - TimeEpsilon && AllCutsClaimed)
         {
             ++m_FinishedCount;
             m_Log.Add("Finished");
@@ -346,6 +357,11 @@ namespace Fling
         {
             return;
         }
+        if (Cuts->LastIsEnd && Claimed == Cuts->Counts.size())
+        {
+            FinishAtEndCut();
+            return;
+        }
 
         // The ticks need messages that the clock has not sent yet (this run is slower
         // than the recording): send them now, before the ticks build their input
@@ -360,6 +376,35 @@ namespace Fling
         {
             m_Interface->Poll(PlatformTime::NowNanoseconds());
         }
+    }
+
+    void InputPlayback::FinishAtEndCut()
+    {
+        Detail::PlaybackCutTable* Cuts = m_CutTable.get();
+        const std::shared_ptr<InputMessageHandler> Handler = m_Handler.lock();
+        if (!Cuts || !Handler)
+        {
+            Stop();
+            return;
+        }
+        // Every file message goes out and gets its sequence, so every cut before the end resolves
+        while (m_NextMessage < m_Recording.Messages.size())
+        {
+            SendNext();
+        }
+        m_Interface->Poll(PlatformTime::NowNanoseconds());
+        ResolveCuts();
+
+        // The disconnect messages get their sequences now: this is the writer, and it is not polling
+        Handler->RemoveInterface(m_InterfaceId);
+        m_InterfaceId = InputInterfaceId{};
+        const size_t End = Cuts->Counts.size() - 1;
+        Cuts->Sequences[End].store(Handler->GetLatestSequence(), std::memory_order_release);
+        m_ResolvedCuts = Cuts->Counts.size();
+
+        ++m_FinishedCount;
+        m_Log.Add("Finished");
+        Stop();
     }
 
     void InputPlayback::OnFileMessageSent(const uint64 t_Tag, const uint64 t_Sequence)
@@ -380,7 +425,9 @@ namespace Fling
         }
         const auto PublishReady = [&]()
         {
-            while (m_ResolvedCuts < Cuts->Counts.size() && Cuts->Counts[m_ResolvedCuts] <= m_Delivered)
+            // The end cut resolves only in FinishAtEndCut, with the disconnect messages
+            const size_t Resolvable = Cuts->Counts.size() - (Cuts->LastIsEnd ? 1 : 0);
+            while (m_ResolvedCuts < Resolvable && Cuts->Counts[m_ResolvedCuts] <= m_Delivered)
             {
                 Cuts->Sequences[m_ResolvedCuts].store(m_LastDeliveredSequence, std::memory_order_release);
                 ++m_ResolvedCuts;
@@ -405,6 +452,16 @@ namespace Fling
         {
             Table = std::make_shared<Detail::PlaybackCutTable>();
             Table->Counts = m_Recording.TickCuts;
+            // The replay ends on a tick, not when the main thread sees its clock pass the
+            // length: the ticks up to the one at the length (or the last cut) keep the last
+            // count, then the tick after them takes the end cut with the disconnect messages
+            // (the tick that a replay by time sent them to with one frame per tick)
+            const double LengthTicks =
+                std::floor((m_Recording.GetLength() + TimeEpsilon) * static_cast<double>(m_TickRate));
+            const size_t EndIndex = std::max(Table->Counts.size(), static_cast<size_t>(std::max(LengthTicks, 0.0)) + 1);
+            Table->Counts.resize(EndIndex, Table->Counts.back());
+            Table->Counts.push_back(m_Recording.Messages.size());
+            Table->LastIsEnd = true;
             Table->Sequences = std::make_unique<std::atomic<uint64>[]>(Table->Counts.size());
             for (size_t i = 0; i < Table->Counts.size(); ++i)
             {

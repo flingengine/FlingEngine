@@ -39,6 +39,13 @@ namespace Fling
 
             /** Set when playback stops: a claimed cut that was not sent will never be. */
             std::atomic<bool> Abandoned{false};
+
+            /**
+             * True if the last entry of Counts is the end cut: the tick that takes it also takes
+             * the playback devices' disconnect messages, so the replay ends on that tick in every
+             * exec mode (InputPlayback::FinishAtEndCut).
+             */
+            bool LastIsEnd = false;
         };
     } // namespace Detail
 
@@ -151,8 +158,8 @@ namespace Fling
         /**
          * Tick lane, thread safe: claim the recorded cut of the next tick. Call once for
          * each tick that runs (TickInputProvider does). Empty when there is no cut (no
-         * playback, an old file, or more ticks than the recording had): the tick then takes
-         * its input by time. The writer sends the messages of the cut at its next Update,
+         * playback, a file with no messages, or a tick after the end cut): the tick then
+         * takes its input by time. The writer sends the messages of the cut at its next Update,
          * UpdateLate or SendClaimedCuts; then InputPlaybackCut::GetSequence is the sequence
          * of the cut's last file message, and the tick consumes up to it
          * (TickInputLimit::UntilSequence).
@@ -231,6 +238,12 @@ namespace Fling
 
         /** Publish the sequence of each cut whose messages are all sent. */
         void ResolveCuts();
+
+        /**
+         * The tick lane claimed the end cut: send the rest of the file, remove the playback
+         * devices, and give the end cut the sequence of their last disconnect message. Then stop.
+         */
+        void FinishAtEndCut();
 
         /** Make the cut table of a new playback, or none, and abandon the old one. */
         void ResetCutTable(bool t_ForNewPlayback);

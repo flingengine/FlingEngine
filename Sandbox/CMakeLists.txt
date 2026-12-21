@@ -188,8 +188,9 @@ if( FLING_BUILD_TESTS )
 
     # The tick ledger does not depend on the frame rate or the exec mode (--dump-ticks), at
     # the default 30 Hz and at 60 Hz. A recording with per-tick cuts, replayed with 1 and 3
-    # frames per tick: the same input cut and state hash on every tick. A file with no cuts
-    # (assigned by time), with 1 and 2 frames per tick: the same. Cuts replay only at the
+    # frames per tick: the same input cut and state hash on every tick. A hand-written file
+    # with no cuts (the "time" cases: playback makes its cuts from the message ticks), with 1
+    # and 2 frames per tick: the same. Cuts replay only at the
     # rate they were recorded at, so each rate has its recording; the 60 Hz one is a
     # version 1 file (no rate stored: 60 Hz is assumed).
     if( NOT DEFINE_SHIPPING )
