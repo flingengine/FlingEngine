@@ -295,6 +295,7 @@ namespace Fling
         m_RateBaseTick = 0;
         m_RateBaseNs = 0;
         m_DroppedSteps = 0;
+        m_FixedCalls = 0;
         m_Timeline = TickTimeline(m_Config.FixedStep().count());
         m_Timeline.Start(t_StartNs);
         m_Ledger = TickLedger{};

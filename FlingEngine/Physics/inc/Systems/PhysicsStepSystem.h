@@ -31,6 +31,12 @@ namespace Fling
     public:
         static constexpr SystemInfo Info{.Name = "Physics.Step", .In = Order::Physics};
 
+        /**
+         * Make a new scene. A scene keeps state from the bodies that were in it (their ids, the
+         * contact cache), so an old one would make the next play session different.
+         */
+        void OnPlayBegin(Context& ctx) const;
+
         void FixedUpdate(Context& ctx) const;
     };
 } // namespace Fling

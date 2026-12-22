@@ -368,7 +368,7 @@ namespace Fling
          * Write all saved components on living entities to a level document. It changes
          * nothing in the storage: an entity that has no EntityGuid (or shares one) gets a
          * new id in the document only, so references between entities save. OutputLevelFile
-         * and the play snapshot use it.
+         * uses it.
          */
         bool SaveToJson(Json& t_OutDoc, StringView t_Title) const;
 
@@ -388,7 +388,7 @@ namespace Fling
         /**
          * Remove all entities, then make the entities in a level document. A component
          * loads after the components that it requires, and one that the document does not
-         * have is added with default values. LoadLevelFile and the play snapshot use it.
+         * have is added with default values. LoadLevelFile uses it.
          */
         bool LoadFromJson(const Json& t_Doc, StringView t_SourceName);
 
@@ -426,6 +426,23 @@ namespace Fling
             Start,
             Stop,
         };
+
+        /** What a document of entities is for. */
+        enum class DocumentUse : uint8
+        {
+            /** A level file: in name order, and every entity gets a name and an EntityGuid. */
+            Level,
+
+            /**
+             * The play snapshot: the entities come back exactly as they were (the order, the
+             * handles, no component added), so each play session starts from the same state.
+             */
+            PlaySnapshot,
+        };
+
+        bool SaveDocument(Json& t_OutDoc, StringView t_Title, DocumentUse t_Use) const;
+
+        bool LoadDocument(const Json& t_Doc, StringView t_SourceName, DocumentUse t_Use);
 
         /** What StopGame does with the entities. */
         enum class RestoreSnapshot : uint8
@@ -514,6 +531,9 @@ namespace Fling
 
         /** The entities as they were when play started. Null when there is no snapshot to restore. */
         Json m_PlaySnapshot;
+
+        /** The handles of the entities in m_PlaySnapshot. */
+        EntityHandles m_PlaySnapshotHandles;
 
         /** @see SetGameQuitStopsPlay */
         bool m_GameQuitStopsPlay = false;

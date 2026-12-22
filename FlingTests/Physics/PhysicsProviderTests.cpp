@@ -1,13 +1,17 @@
 #include "Components/Transform.h"
 #include "DefaultPhysicsProvider.h"
 #include "Ecs/ModuleRegistration.h"
+#include "Ecs/RegisterEngine.h"
 #include "Ecs/SystemBase.h"
 #include "Ecs/SystemRegistry.h"
 #include "Ecs/SystemRunner.h"
+#include "Game.h"
+#include "Json.h"
 #include "Physics.h"
 #include "Strings/String.h"
 #include "Threading/ThreadManager.h"
 #include "TransformUtil.h"
+#include "World.h"
 
 #include <bit>
 #include <catch2/catch_all.hpp>
@@ -583,4 +587,68 @@ TEST_CASE("Physics.Step runs in the schedule, after the systems that append comm
 
     Physics::ShutdownWorld(Reg);
     Runner.Destroy();
+}
+
+namespace
+{
+    /** Physics as the engine sets it up: one scene for the life of the world, not one a session. */
+    class PhysicsGame final : public Fling::Game
+    {
+    public:
+        explicit PhysicsGame(std::shared_ptr<PhysicsProvider> t_Provider) : m_Provider(std::move(t_Provider)) {}
+
+        void Init(Fling::EntityStorage& t_Reg) override { Physics::InitWorld(t_Reg, m_Provider); }
+        void Register(Fling::ModuleRegistration& t_Modules) override
+        {
+            Fling::RegisterEngine(t_Modules);
+            RegisterPhysics(t_Modules);
+        }
+        void OnStartGame(Fling::EntityStorage&) override {}
+        void OnStopGame(Fling::EntityStorage&) override {}
+        void Shutdown(Fling::EntityStorage& t_Reg) override { Physics::ShutdownWorld(t_Reg); }
+
+    private:
+        std::shared_ptr<PhysicsProvider> m_Provider;
+    };
+} // namespace
+
+TEST_CASE("Provider: a second play session gives the same bits, also after the level loads again",
+          "[physics][provider][determinism]")
+{
+    // The bodies are made in entity order, and contacts depend on it. Mutation note: fails if
+    // World::StopGame gives the entities other handles, EntityStorage::Clear keeps the free list
+    // in the order that the entities were destroyed, or Physics.Step keeps the scene.
+    Fling::World World(std::make_shared<PhysicsGame>(GetProviderOrSkip()));
+    Fling::SystemRunnerConfig Config;
+    Config.OneTickPerFrame = true;
+    World.SetSystemRunnerConfig(Config);
+    REQUIRE(World.Init());
+
+    // The level as a file has it. The names make the file's order
+    BuildTumblingScene(World.GetStorage());
+    Fling::Json Level;
+    REQUIRE(World.SaveToJson(Level, "Tumbling"));
+
+    const auto Play = [&World]()
+    {
+        World.RequestGameStart();
+        for (int i = 0; i < 120; ++i)
+        {
+            World.Update(Dt);
+        }
+        REQUIRE(World.IsPlaying());
+        const uint64 Hash = HashBodies(World.GetStorage(), true);
+        World.RequestGameStop();
+        World.Update(Dt);
+        REQUIRE_FALSE(World.IsPlaying());
+        return Hash;
+    };
+
+    REQUIRE(World.LoadFromJson(Level, "Tumbling"));
+    const uint64 First = Play();
+    CHECK(Play() == First);
+    CHECK(Play() == First);
+    REQUIRE(World.LoadFromJson(Level, "Tumbling"));
+    CHECK(Play() == First);
+    World.Shutdown();
 }

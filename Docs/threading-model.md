@@ -529,7 +529,10 @@ data in a published component (see [`input-two-sided.md`](input-two-sided.md)).
 - **The editor in play** shows only published types, and the outline is a flat
   list.
 - **Edit ticks share the input cursor with play.** Play itself starts at tick 1
-  in every session (`SystemRunner::RestartTicks`), however long Edit ticked.
+  in every session (`SystemRunner::RestartTicks`), however long Edit ticked, and
+  from the same entities: Stop puts them back in the same order with the same
+  handles, so the next session has the same state hashes. What a game keeps in a
+  singleton that is not saved is its own to reset, in `OnPlayBegin`.
 - **The headless main thread** never waits for the game thread: it runs its
   frames as fast as the frame cap allows, and the virtual clock may run ahead
   of the ticks. The ticks do not change: a wake on that clock never drops time
