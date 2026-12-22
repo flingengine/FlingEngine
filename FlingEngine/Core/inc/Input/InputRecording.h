@@ -81,7 +81,8 @@ namespace Fling
          * how many of Messages ticks 0..k consumed together (never decreasing, at most
          * Messages.size()). A replay gives tick k exactly those messages, so it gets the
          * same per-tick input at any frame rate (TickInputProvider). Empty for a
-         * hand-written file or an old recording: those replay by time.
+         * hand-written file or an old recording: InputPlayback::Start makes them from the
+         * message times.
          */
         std::vector<uint64> TickCuts;
 
@@ -123,7 +124,7 @@ namespace Fling
 
     /**
      * True if a run at t_SimHz ticks a second can replay the recording: it has no tick cuts
-     * (it replays by time, at any rate), or its cuts were recorded at t_SimHz. A replay at
+     * (it gets them at t_SimHz when it starts), or its cuts were recorded at t_SimHz. A replay at
      * another rate would give each tick the input of a different time, so it is refused.
      *
      * @param t_OutError    Receives a message with both rates and the flag that replays it

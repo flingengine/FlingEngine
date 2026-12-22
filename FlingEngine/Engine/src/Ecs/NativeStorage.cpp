@@ -9,6 +9,7 @@
 #include <deque>
 #include <mutex>
 #include <new>
+#include <numeric>
 
 namespace Fling::Detail
 {
@@ -537,6 +538,44 @@ namespace Fling::Detail
         {
             Destroy(entity);
         }
+        if (m_AliveCount == 0 && !m_ExternalHandles)
+        {
+            // Create takes from the back: the next entities get the indices 0, 1, 2 and so on
+            m_FreeIndices.resize(m_Slots.size());
+            std::iota(m_FreeIndices.rbegin(), m_FreeIndices.rend(), 0u);
+        }
+    }
+
+    EntityHandles NativeStorage::SaveHandles() const
+    {
+        FLING_LANE_CHECK(m_OwnerLane);
+        assert(!m_ExternalHandles && "The storage that this one mirrors has the handles");
+        EntityHandles handles;
+        handles.Generations.reserve(m_Slots.size());
+        for (const Slot& slot : m_Slots)
+        {
+            handles.Generations.push_back(slot.Generation);
+        }
+        // Create takes from the back: the living entities first, in order, then the free ones as they are now
+        handles.FreeIndices = m_FreeIndices;
+        const std::vector<Entity> living = AllEntities();
+        for (size_t i = living.size(); i-- > 0;)
+        {
+            handles.FreeIndices.push_back(living[i].Index);
+        }
+        return handles;
+    }
+
+    void NativeStorage::RestoreHandles(const EntityHandles& handles)
+    {
+        FLING_LANE_CHECK(m_OwnerLane);
+        assert(m_AliveCount == 0 && !m_ExternalHandles && "RestoreHandles needs a storage with no entities: Clear it");
+        m_Slots.assign(handles.Generations.size(), Slot{});
+        for (size_t i = 0; i < m_Slots.size(); ++i)
+        {
+            m_Slots[i].Generation = handles.Generations[i];
+        }
+        m_FreeIndices = handles.FreeIndices;
     }
 
     std::vector<Entity> NativeStorage::AllEntities() const

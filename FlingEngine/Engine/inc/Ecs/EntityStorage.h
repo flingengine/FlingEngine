@@ -178,8 +178,21 @@ namespace Fling
         /** True if the handle points at a living entity. */
         bool IsValid(const Entity entity) const { return m_Native.IsValid(entity); }
 
-        /** Destroy every entity. The Removed hooks run. Singletons stay. */
+        /**
+         * Destroy every entity. The Removed hooks run. Singletons stay. The next entities get the
+         * indices 0, 1, 2 and so on, as in a new storage (with new generations), so a level that
+         * loads again gets the same entity order.
+         */
         void Clear() { m_Native.Clear(); }
+
+        /**
+         * The handles in use now, for RestoreHandles: after it, Create gives the entities that
+         * live now the same handles again, in EachEntity order. The play snapshot uses it.
+         */
+        EntityHandles SaveHandles() const { return m_Native.SaveHandles(); }
+
+        /** Give out handles as SaveHandles described. Call it on a storage with no entities (Clear). */
+        void RestoreHandles(const EntityHandles& handles) { m_Native.RestoreHandles(handles); }
 
         /**
          * Give the memory blocks that hold no rows back to the OS, and return the bytes

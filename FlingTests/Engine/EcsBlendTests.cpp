@@ -280,8 +280,11 @@ namespace
     }
 } // namespace
 
-TEST_CASE("Blend factor: the drawn point moves on by the frame time and stays between the two ticks", "[time][interp]")
+TEST_CASE("Blend factor: the frame's time past BlendTo's window end, over the tick length, between the two ticks",
+          "[time][interp]")
 {
+    // Mutation note: fails if the factor keeps any state from frame to frame (the old drawn
+    // point that moved on by each frame's time): the fresh blends below must agree to the bit.
     const uint32 Hz = GENERATE(30u, 60u, 120u);
     INFO(Hz << " Hz");
     const int64 L = SimRate::StepNs(Hz);
@@ -294,62 +297,93 @@ TEST_CASE("Blend factor: the drawn point moves on by the frame time and stays be
     CHECK(blend.Advance(0)->Alpha == 1.0f);
     CHECK(blend.Advance(L / 2)->FromStamp.Tick == 0);
 
-    // Tick 1 arrives: the point goes on from tick 0, where it was, by the frame time
+    // Tick 1 (its window ends at L): the factor is the time past L, over L
     blend.Show(Ticks(1, L));
-    const BlendFrame* frame = blend.Advance(L / 2 + L / 4);
+    const BlendFrame* frame = blend.Advance(L + L / 4);
     CHECK(frame->FromStamp.Tick == 0);
     CHECK(frame->ToStamp.Tick == 1);
     CHECK(frame->Alpha == Catch::Approx(0.25f));
-    CHECK(blend.Advance(L)->Alpha == Catch::Approx(0.5f));
-    CHECK(blend.Advance(L)->Alpha == Catch::Approx(0.5f));     // no frame time: no move
-    CHECK(blend.Advance(L / 2)->Alpha == Catch::Approx(0.5f)); // a frame clock that went back: no move
+    CHECK(blend.Advance(L + L / 2)->Alpha == Catch::Approx(0.5f));
+    CHECK(blend.Advance(L + L / 2)->Alpha == Catch::Approx(0.5f)); // the same time: the same factor
+    CHECK(blend.Advance(L / 2)->Alpha == 0.0f);                    // before the window end: BlendFrom
     // Never past BlendTo: held at 1 while no newer tick comes (no extrapolation)
-    CHECK(blend.Advance(L / 2 + L)->Alpha == 1.0f);
-    CHECK(blend.Advance(L / 2 + 3 * L)->Alpha == 1.0f);
+    CHECK(blend.Advance(2 * L)->Alpha == 1.0f);
+    CHECK(blend.Advance(5 * L)->Alpha == 1.0f);
 
-    // Tick 2 arrives late: the point goes on from tick 1, where it held, with no jump and no repeat
+    // Tick 2 arrives late: the frame draws where the clock says, at most BlendTo
     blend.Show(Ticks(2, L));
-    CHECK(blend.Advance(L / 2 + 3 * L + L / 4)->Alpha == Catch::Approx(0.25f));
+    CHECK(blend.Advance(2 * L + L / 4)->Alpha == Catch::Approx(0.25f));
+    CHECK(blend.Advance(3 * L + L / 2)->Alpha == 1.0f);
 
-    // Ticks 3 and 4 arrive together: the point moves up to tick 3 (BlendFrom), a skip, never a faster blend
+    // Ticks 3 and 4 arrive together: the latest two, a skip of tick 2 to 3
     blend.Show(Ticks(4, L));
-    frame = blend.Advance(L / 2 + 3 * L + L / 2);
+    frame = blend.Advance(4 * L + L / 4);
     CHECK(frame->FromStamp.Tick == 3);
-    CHECK(frame->Alpha == 0.0f);
-    CHECK(blend.Advance(L / 2 + 3 * L + L / 2 + L / 4)->Alpha == Catch::Approx(0.25f));
+    CHECK(frame->Alpha == Catch::Approx(0.25f));
 
-    SECTION("Interpolation off: BlendTo, factor 1; back on, the point goes on from there")
+    // The same two ticks and the same time give the same factor, to the bit, whatever frames
+    // came before: a fresh blend that drew nothing, and this one that drew many
+    for (int64 k = 0; k <= 74; ++k)
+    {
+        const int64 At = 4 * L + k * L / 37 - L / 3;
+        FrameBlend fresh;
+        fresh.SetTypes({});
+        fresh.Show(Ticks(4, L));
+        const float Want = fresh.Advance(At)->Alpha;
+        INFO("frame at " << At);
+        CHECK(blend.Advance(At)->Alpha == Want);
+    }
+
+    SECTION("Interpolation off: BlendTo, factor 1; back on, the next frame is on the rule at once")
     {
         blend.SetInterpolation(false);
-        frame = blend.Advance(5 * L);
+        frame = blend.Advance(4 * L + L / 2);
         CHECK(frame->FromStamp.Tick == 4);
         CHECK(frame->From == frame->To);
         CHECK(frame->Alpha == 1.0f);
         blend.SetInterpolation(true);
-        CHECK(blend.Advance(5 * L + L / 4)->Alpha == 1.0f);
-        blend.Show(Ticks(5, L));
-        CHECK(blend.Advance(5 * L + L / 2)->Alpha == Catch::Approx(0.25f));
+        CHECK(blend.Advance(4 * L + L / 2)->Alpha == Catch::Approx(0.5f));
     }
     SECTION("A tick that ran on request has no clock window: BlendTo, factor 1")
     {
         ShownTicks request = Ticks(5, L);
         request.Latest.Window.Trigger = TickTrigger::Request;
         blend.Show(request);
-        CHECK(blend.Advance(5 * L)->Alpha == 1.0f);
+        CHECK(blend.Advance(5 * L + L / 2)->Alpha == 1.0f);
     }
     SECTION("An empty window: BlendTo, factor 1")
     {
         ShownTicks empty = Ticks(5, L);
         empty.Latest.Window.EndNs = empty.Latest.Window.StartNs;
         blend.Show(empty);
-        CHECK(blend.Advance(5 * L)->Alpha == 1.0f);
+        CHECK(blend.Advance(5 * L + L / 2)->Alpha == 1.0f);
     }
-    SECTION("A new link starts again: its first frame starts at BlendFrom")
+    SECTION("A new link: the same rule from its first frame")
     {
         blend.Reset();
         blend.Show(Ticks(9, L));
         CHECK(blend.Advance(9 * L)->Alpha == 0.0f);
         CHECK(blend.Advance(9 * L + L / 4)->Alpha == Catch::Approx(0.25f));
+    }
+    SECTION("An exact point is drawn only between its tick and the one before it")
+    {
+        blend.SetExactPoint(BlendPoint{5, 0.75f});
+        CHECK(blend.Advance(4 * L + L / 4)->Alpha == Catch::Approx(0.25f)); // ticks 3 and 4: the rule
+        CHECK_FALSE(blend.DrewExactPoint());
+        blend.Show(Ticks(5, L));
+        frame = blend.Advance(5 * L + L / 4);
+        CHECK(blend.DrewExactPoint());
+        CHECK(frame->FromStamp.Tick == 4);
+        CHECK(frame->Alpha == 0.75f);
+        // Also with interpolation off: the point names both ticks
+        blend.SetInterpolation(false);
+        frame = blend.Advance(9 * L);
+        CHECK(blend.DrewExactPoint());
+        CHECK(frame->From != frame->To);
+        CHECK(frame->Alpha == 0.75f);
+        blend.SetExactPoint(std::nullopt);
+        CHECK(blend.Advance(9 * L)->Alpha == 1.0f);
+        CHECK_FALSE(blend.DrewExactPoint());
     }
 }
 
@@ -519,13 +553,13 @@ TEST_CASE("Blend states: ctx.BlendFrom and ctx.BlendTo give the two ends, or the
     CHECK(SeenFor(rig.Mover).From == 1.0f);
     CHECK(SeenFor(rig.Mover).To == 2.0f);
     CHECK(SeenFor(rig.Mover).Latest == 2.0f);
-    // The point was at tick 0 half a tick ago: it moves up to tick 1, BlendFrom
+    // Before tick 2's window end (20 ms): BlendFrom, tick 1
     CHECK(rig.Time().BlendAlpha == 0.0f);
     // New in the latest state: it starts where it is, not at 0
     CHECK(SeenFor(fresh).From == 8.0f);
     CHECK(SeenFor(fresh).To == 8.0f);
 
-    rig.Frame(15 * Ms);
+    rig.Frame(25 * Ms);
     CHECK(rig.Time().BlendAlpha == 0.5f);
     CHECK(SeenFor(rig.Mover).Drawn == 1.5f);
 
@@ -545,7 +579,8 @@ TEST_CASE("Blend factor: many frames reuse the same two ticks, held at BlendTo, 
     FrameRig rig(Hz, L - L / 8);
     rig.Publish(1);
 
-    // Two tick lengths and no newer tick: the same two ticks
+    // Two tick lengths and no newer tick: the same two ticks. Tick 1's window ends at L, so the
+    // frame at L draws tick 0, and each eighth of a tick after it an eighth more
     std::vector<float> Alphas;
     for (int64 f = 0; f < 16; ++f)
     {
@@ -554,26 +589,26 @@ TEST_CASE("Blend factor: many frames reuse the same two ticks, held at BlendTo, 
         CHECK(rig.Time().BlendFrom.Tick == 0);
         CHECK(rig.Time().BlendTo.Tick == 1);
         Alphas.push_back(rig.Time().BlendAlpha);
-        CHECK(Value.Drawn == Catch::Approx(std::min(1.0, static_cast<double>(f + 1) / 8.0)).margin(1e-6));
+        CHECK(Value.Drawn == Catch::Approx(std::min(1.0, static_cast<double>(f) / 8.0)).margin(1e-6));
     }
-    CHECK(Alphas.front() == Catch::Approx(0.125f));
+    CHECK(Alphas.front() == 0.0f);
     for (size_t f = 8; f < Alphas.size(); ++f)
     {
         CHECK(Alphas[f] == 1.0f); // clamped: the frames repeat
     }
 
-    // Tick 2 arrives: the blend goes on from tick 1, where the frames held, by one frame step
+    // Tick 2 arrives: the factor is the time past its window end (2L), not a point carried on
     rig.Publish(2);
-    rig.Frame(3 * L);
+    rig.Frame(2 * L + L / 8);
     CHECK(rig.Time().BlendFrom.Tick == 1);
     CHECK(rig.Time().BlendTo.Tick == 2);
     CHECK(rig.Time().BlendAlpha == Catch::Approx(0.125f));
     CHECK(SeenFor(rig.Mover).Drawn == Catch::Approx(1.125f));
-    rig.Frame(3 * L + L / 2);
+    rig.Frame(2 * L + L * 5 / 8);
     CHECK(rig.Time().BlendAlpha == Catch::Approx(0.625f));
 }
 
-TEST_CASE("Blend factor: a late tick holds the frames, then the motion goes on, never back and never more than a tick",
+TEST_CASE("Blend factor: a late tick holds the frames, then the point goes where the clock says, never back",
           "[time][interp]")
 {
     // Ticks arrive when they are due (at their window's end), except tick 4, which arrives 0.6
@@ -596,20 +631,20 @@ TEST_CASE("Blend factor: a late tick holds the frames, then the motion goes on, 
         CHECK(Step >= 0.0f);
         CHECK(Step <= 1.0f + 1e-6f);
     }
-    // Tick n arrives on frame 4(n - 1) and is drawn from n - 1 plus one frame step: even motion
+    // Tick n arrives on frame 4(n - 1), at its window end, and is drawn one tick behind the
+    // frame clock: even motion
     for (size_t f = 0; f < 12; ++f)
     {
-        CHECK(Drawn[f] == Catch::Approx(static_cast<double>(f + 1) / 4.0).margin(1e-6));
+        CHECK(Drawn[f] == Catch::Approx(static_cast<double>(f) / 4.0).margin(1e-6));
     }
     // Tick 4 is due at frame 12 and arrives at frame 15: frames 12 to 14 hold tick 3 (never past
-    // the latest), and frame 15 goes on from tick 3 by one frame step: a hold, then no jump
+    // the latest), and frame 15 draws where its time says: a hold, then a step forward
     for (size_t f = 12; f <= 14; ++f)
     {
         CHECK(Drawn[f] == Catch::Approx(3.0f));
     }
-    CHECK(Drawn[15] == Catch::Approx(3.25f));
-    // Tick 5 arrives when due, at frame 16, one frame after tick 4: the point moves up to tick 4
-    // (BlendFrom), the part of the late tick the hold did not draw; then the motion is even again
+    CHECK(Drawn[15] == Catch::Approx(3.75f));
+    // Tick 5 arrives when due, at frame 16: tick 4 then on, and the motion is even again
     CHECK(Drawn[16] == Catch::Approx(4.0f));
     for (size_t f = 17; f < Drawn.size(); ++f)
     {
@@ -666,8 +701,8 @@ TEST_CASE("Blend factor: a renderer slower than the simulation draws between the
         [](const int64 f) { return (f + 1) * 25 * Ms; },
         [L](const uint64 n) { return static_cast<int64>(n) * L; });
 
-    // The first frame: 2.5 ticks after the start state, held at the latest (tick 2)
-    CHECK(Drawn[0] == Catch::Approx(2.0f));
+    // The first frame, at 25 ms, has ticks 1 and 2 and draws one tick behind its time: 1.5
+    CHECK(Drawn[0] == Catch::Approx(1.5f));
     bool bBlended = false;
     for (size_t f = 1; f < Drawn.size(); ++f)
     {

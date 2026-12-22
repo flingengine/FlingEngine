@@ -143,7 +143,11 @@ Systems do not use `EntityStorage`. They use their typed context.
    the C library inside. Presentation code may use std and glm freely. The
    ctest "Simulation math is the same on every platform"
    (`FlingTests/SimMath/CheckSimMath.cmake`) fails when a source outside its
-   presentation list names a banned function. Every first-party target builds
+   presentation list names a banned function. It also fails when simulation
+   code names `std::rand`, `std::random_device` or a standard distribution
+   (`std::uniform_int_distribution` and the others), because each standard
+   library makes its own numbers from the same seed: use `SimRandom`
+   (`Core/inc/SimRandom.h`). Every first-party target builds
    with floating point contraction and fast math off
    (`fling_set_deterministic_math`). Iterate an unordered container only where
    the order cannot change the result, and give `std::sort` a full order (or

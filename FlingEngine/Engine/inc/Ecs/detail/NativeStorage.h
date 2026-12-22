@@ -467,8 +467,14 @@ namespace Fling::Detail
         void Destroy(Entity entity);
         bool IsValid(Entity entity) const;
 
-        /** Destroy every entity (the Removed hooks run). Singletons stay. Entities that a hook makes stay too. */
+        /** @see EntityStorage::Clear. Entities that a hook makes stay too. */
         void Clear();
+
+        /** @see EntityStorage::SaveHandles */
+        EntityHandles SaveHandles() const;
+
+        /** @see EntityStorage::RestoreHandles */
+        void RestoreHandles(const EntityHandles& handles);
 
         size_t EntityCount() const
         {

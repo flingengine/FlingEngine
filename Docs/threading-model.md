@@ -377,9 +377,10 @@ systems it marks the thread (`SimulationCheck::Scope`), and the wall clock
 (`PlatformTime`, `Timing`), the global `Random` and every query of the `Input`
 singleton call `FLING_SIMULATION_FORBID`. It fires in every exec mode, also in
 Direct where the lane check cannot see anything. Test: "Input boundary: a fixed
-system that reads the Input singleton fails the simulation check". Like the lane
-check it is a debug check only: a release build (`NDEBUG`) does not catch a
-fixed system that calls `Input::Get()`. This is a known limit.
+system that reads the Input singleton fails the simulation check". Unlike the lane
+check it runs in every build that is not shipping, Release too: each violation
+is counted, and the engine exits with code `1` if there was one
+(`SimulationCheck::GetViolationCount`).
 
 ## 8. Shared state
 
@@ -527,7 +528,11 @@ data in a published component (see [`input-two-sided.md`](input-two-sided.md)).
   colors and intensities. `ReadBlend<T>` is per entity only (no singletons).
 - **The editor in play** shows only published types, and the outline is a flat
   list.
-- **Edit ticks share the play tick numbers.**
+- **Edit ticks share the input cursor with play.** Play itself starts at tick 1
+  in every session (`SystemRunner::RestartTicks`), however long Edit ticked, and
+  from the same entities: Stop puts them back in the same order with the same
+  handles, so the next session has the same state hashes. What a game keeps in a
+  singleton that is not saved is its own to reset, in `OnPlayBegin`.
 - **The headless main thread** never waits for the game thread: it runs its
   frames as fast as the frame cap allows, and the virtual clock may run ahead
   of the ticks. The ticks do not change: a wake on that clock never drops time

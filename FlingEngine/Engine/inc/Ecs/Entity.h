@@ -5,6 +5,7 @@
 #include <functional>
 #include <limits>
 #include <type_traits>
+#include <vector>
 
 namespace Fling
 {
@@ -47,6 +48,16 @@ namespace Fling
     };
 
     inline constexpr Entity Entity::Null{};
+
+    /** Which handles a storage gives out next (EntityStorage::SaveHandles). */
+    struct EntityHandles
+    {
+        /** The generation of each index. */
+        std::vector<uint32> Generations;
+
+        /** The free indices. The next entity takes the last one. */
+        std::vector<uint32> FreeIndices;
+    };
 
     static_assert(sizeof(Entity) == 8 && std::is_trivially_copyable_v<Entity>);
 } // namespace Fling

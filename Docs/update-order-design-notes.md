@@ -386,7 +386,7 @@ have to be there, and what is likely the hardest part.
 - Hand-built `SystemDesc`s skip `CheckSystem`.
 - The checked-in dump covers Engine and Physics only.
 - Untagged threads pass the lane checks; some read entry points have no check.
-- Edit ticks share the play tick numbers.
+- Edit ticks share the input cursor with play (each play session starts at tick 1).
 - A recorder start or stop racing a tick decides only whether that tick's cut is
   in the file.
 - The `--dump-ticks` `cut` column is a raw queue sequence.

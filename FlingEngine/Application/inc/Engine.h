@@ -244,8 +244,11 @@ namespace Fling
         /** Writes the state dumps that the ticks made since the last call to their --dump-state files (main thread). */
         void WriteStateDumps();
 
-        /** Before the frame is drawn: a Screenshot::Request for each --screenshot tick that it shows. */
+        /** Before the frame is drawn: save it for each --screenshot tick or blend point that it shows. */
         void RequestScreenshots();
+
+        /** Save this frame as the --screenshot file of t_Tick. t_What says what it shows, for the log. */
+        void RequestCapture(uint64 t_Tick, bool t_ManyFiles, String t_What);
 
         /** --dump-state: the ticks whose state has not been written yet. Sorted. */
         std::vector<uint64> m_PendingStateDumps;
@@ -255,6 +258,9 @@ namespace Fling
 
         /** --screenshot: the ticks whose frame has not been saved yet. Sorted. */
         std::vector<uint64> m_PendingScreenshots;
+
+        /** --screenshot-blend: the blend points whose frame has not been saved yet. Sorted by tick. */
+        std::vector<BlendPoint> m_PendingBlendCaptures;
 
         /** --screenshot: captures that failed. */
         uint32 m_ScreenshotsFailed = 0;

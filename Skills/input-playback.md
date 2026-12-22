@@ -30,8 +30,15 @@ source control.
 The playback clock moves by the frame time. Under `--null-render` each tick is
 exactly one tick length (1/30 s at the default simulation rate; `--sim-hz` or
 `[Engine] SimHz` sets it), so a headless replay gives the same result every
-time. A message at time `t` goes out on tick `floor(t * rate)` (counting from
-0). The game sees it on that same tick.
+time.
+
+Every replay goes by tick cuts, so a message reaches a fixed tick in every exec
+mode, at any frame rate, headless or in a window. A hand-written message given
+as `"tick": N` reaches tick `N` (counting from 0) when the run is at the file's
+`tickRate`. At another rate, and for a message given as `"t"` in seconds, the
+message goes to the first tick that starts at or after it: `ceil(t * rate)`,
+with a 1 microsecond margin. The game sees it on that tick. A file longer than
+10 million ticks does not start: it has a wrong time in it.
 
 How a tick takes its input ([`Docs/time-and-ticks.md`](../Docs/time-and-ticks.md)
 has the full rules, and `TickInputProvider` is the code):
@@ -50,9 +57,15 @@ has the full rules, and `TickInputProvider` is the code):
   (plus input from live devices, see "Limits" below),
   whatever the frame rate or the speed of the machine: if the clock has not sent
   a message that a tick needs yet, the tick sends it first. A file with no
-  `tickCuts` line (hand-written, or recorded before cuts existed) replays by
-  time, as above, at any rate. Playback stays connected until every recorded
-  tick took its input.
+  `tickCuts` line (hand-written, or recorded before cuts existed) gets cuts from
+  its message times when it starts, at the run's rate, so it
+  replays the same way, at any rate.
+- A replay ends on a tick too: the end cut. It is the tick after the last cut,
+  or the tick after the one at the file's length (`duration` or the last
+  message) if that is later. That tick takes the playback devices'
+  `DeviceDisconnected` messages (the tick waits for them, as for any cut), so
+  the devices go away on the same tick in every mode. Until then, playback
+  stays connected, so a replay does not end while no ticks run (a pause).
 - Cuts replay only at the rate they were recorded at. A cut belongs to a tick,
   so at another rate each tick would get the input of another time. A run at
   another rate does not start the replay: `--replay-input` exits with code `3`
@@ -181,7 +194,8 @@ A recording ends with one line that holds the input cut of each recorded tick:
 
 A version 1 file has the older form `{"tickCuts":[0,2,2,5]}`, with no rate. It
 still loads, and its cuts are read as 60 Hz. Hand-written files usually have no
-cuts line; they replay by time at any rate.
+cuts line; they get cuts from their message ticks at the run's rate, so they
+replay at any rate.
 
 ### Devices
 

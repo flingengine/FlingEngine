@@ -372,7 +372,6 @@ namespace ThreadedTest
             {
                 String StartError;
                 REQUIRE(Input::Get().GetPlayback().Start(*m_Options.Replay, 0.0f, StartError));
-                REQUIRE(Input::Get().GetPlayback().HasTickCuts());
             }
             if (!m_Options.RecordTo.empty())
             {

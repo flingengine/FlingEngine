@@ -34,7 +34,7 @@ namespace Fling
     {
         bool IsReservedEntityKey(const StringView key)
         {
-            return key == "name" || key == "title" || key == "version" || key == "NameComponent";
+            return key == "name" || key == "guid" || key == "title" || key == "version" || key == "NameComponent";
         }
 
         /** The id of the registered type with this saved-name hash, or InvalidComponentId. */
@@ -365,10 +365,20 @@ namespace Fling
         // Keep the entities as they are now (with unsaved editor changes), so that
         // stop can put them back
         m_PlaySnapshot = Json::Object();
-        if (!SaveToJson(m_PlaySnapshot, "PlaySnapshot"))
+        m_PlaySnapshotHandles = m_Storage.SaveHandles();
+        if (!SaveDocument(m_PlaySnapshot, "PlaySnapshot", DocumentUse::PlaySnapshot))
         {
             F_LOG_ERROR("World: cannot make a play snapshot. Stop will not reset the world.");
             m_PlaySnapshot = Json();
+        }
+
+        // A play session starts at tick 1 however long the editor ticked in Edit, so its tick
+        // numbers, SimTime and SimRandom draws are the same every time (a game with no
+        // editor starts play before any tick, so it is already there)
+        if (m_Runner->TickCount() > 0)
+        {
+            m_Runner->RestartTicks(m_TickClock());
+            m_TickCount.store(0, std::memory_order_release);
         }
 
         // One order in every exec mode: a new link, the simulation begins, then its first state
@@ -454,7 +464,7 @@ namespace Fling
         {
             // Removes every entity that play made or changed, then makes the
             // entities from the start of play again
-            LoadFromJson(m_PlaySnapshot, "PlaySnapshot");
+            LoadDocument(m_PlaySnapshot, "PlaySnapshot", DocumentUse::PlaySnapshot);
         }
         m_PlaySnapshot = Json();
 
@@ -819,10 +829,16 @@ namespace Fling
 
     bool World::OutputLevelFile(const StringView t_LevelToLoad)
     {
-        for (const auto& [Entity, Guid] : MakeMissingEntityGuids())
-        {
-            m_Storage.AddOrReplace<EntityGuid>(Entity, EntityGuid{Guid});
-        }
+        // In entity order, not the map's: the order of the rows is the order that systems read them in
+        const std::unordered_map<Fling::Entity, uint64> NewGuids = MakeMissingEntityGuids();
+        m_Storage.EachEntity(
+            [&](const Fling::Entity t_Entity)
+            {
+                if (const auto Found = NewGuids.find(t_Entity); Found != NewGuids.end())
+                {
+                    m_Storage.AddOrReplace<EntityGuid>(t_Entity, EntityGuid{Found->second});
+                }
+            });
 
         Json root = Json::Object();
         if (!SaveToJson(root, t_LevelToLoad))
@@ -874,6 +890,11 @@ namespace Fling
 
     bool World::SaveToJson(Json& t_OutDoc, const StringView t_Title) const
     {
+        return SaveDocument(t_OutDoc, t_Title, DocumentUse::Level);
+    }
+
+    bool World::SaveDocument(Json& t_OutDoc, const StringView t_Title, const DocumentUse t_Use) const
+    {
         if (!m_TypesBuilt)
         {
             F_LOG_ERROR("Cannot save the world before World::Init");
@@ -881,7 +902,9 @@ namespace Fling
         }
 
         // Every entity needs an id, so that Entity fields in other components can name it
-        const std::unordered_map<Fling::Entity, uint64> NewGuids = MakeMissingEntityGuids();
+        const bool bSnapshot = t_Use == DocumentUse::PlaySnapshot;
+        const std::unordered_map<Fling::Entity, uint64> NewGuids =
+            MakeMissingEntityGuids(/* t_FromHandles */ bSnapshot);
         const TypeDesc* GuidType = m_Types.Find(EntityGuid::Component.Name);
         assert(GuidType != nullptr && "World::Init registers EntityGuid");
         const SaveContext Context{&m_Storage, &NewGuids};
@@ -898,13 +921,16 @@ namespace Fling
                 {
                     name = String(m_Storage.Get<NameComponent>(entity).Name.ToView());
                 }
-                if (name.empty())
+                if (name.empty() && !bSnapshot)
                 {
                     name = "Entity_" + std::to_string(unnamedIndex);
                 }
                 ++unnamedIndex;
 
-                entityJson.Set("name", name);
+                if (!bSnapshot || m_Storage.Has<NameComponent>(entity))
+                {
+                    entityJson.Set("name", name);
+                }
 
                 for (const TypeDesc& type : m_Types.All())
                 {
@@ -925,6 +951,13 @@ namespace Fling
                 }
                 if (const auto Found = NewGuids.find(entity); Found != NewGuids.end())
                 {
+                    if (bSnapshot)
+                    {
+                        // Only for the Entity fields in the document: the entity gets no component
+                        entityJson.SetUInt64("guid", Found->second);
+                        entityEntries.emplace_back(name, std::move(entityJson));
+                        return;
+                    }
                     const EntityGuid Assigned{Found->second};
                     Json GuidJson = Json::Object();
                     SaveObject(*GuidType, &Assigned, GuidJson, Context);
@@ -934,10 +967,13 @@ namespace Fling
                 entityEntries.emplace_back(name, std::move(entityJson));
             });
 
-        std::stable_sort(entityEntries.begin(),
-                         entityEntries.end(),
-                         [](const std::pair<String, Json>& a, const std::pair<String, Json>& b)
-                         { return a.first < b.first; });
+        if (!bSnapshot)
+        {
+            std::stable_sort(entityEntries.begin(),
+                             entityEntries.end(),
+                             [](const std::pair<String, Json>& a, const std::pair<String, Json>& b)
+                             { return a.first < b.first; });
+        }
 
         Json entities = Json::Array();
         for (auto& entry : entityEntries)
@@ -1107,6 +1143,12 @@ namespace Fling
 
     bool World::LoadFromJson(const Json& t_Doc, const StringView t_SourceName)
     {
+        return LoadDocument(t_Doc, t_SourceName, DocumentUse::Level);
+    }
+
+    bool World::LoadDocument(const Json& t_Doc, const StringView t_SourceName, const DocumentUse t_Use)
+    {
+        const bool bSnapshot = t_Use == DocumentUse::PlaySnapshot;
         if (!m_TypesBuilt)
         {
             F_LOG_ERROR("Cannot load '{}': call World::Init first", t_SourceName);
@@ -1122,6 +1164,11 @@ namespace Fling
 
         // Fires the destroy signals, so the renderer lets go of the old entities
         m_Storage.Clear();
+        // (A Removed hook that makes an entity leaves the storage with one: then the handles are new)
+        if (bSnapshot && m_Storage.EntityCount() == 0)
+        {
+            m_Storage.RestoreHandles(m_PlaySnapshotHandles);
+        }
 
         const String title = t_Doc.GetString("title", t_SourceName);
         F_LOG_TRACE("Level Title: {}", title);
@@ -1149,12 +1196,13 @@ namespace Fling
 
             const Fling::Entity entity = m_Storage.Create();
             String name = entityJson.GetString("name");
-            if (name.empty())
+            if (name.empty() && !bSnapshot)
             {
                 name = "Entity_" + std::to_string(i);
             }
 
-            const uint64 Guid = entityJson.Get(EntityGuid::Component.Name).GetUInt64("value", 0);
+            const uint64 Guid =
+                entityJson.GetUInt64("guid", entityJson.Get(EntityGuid::Component.Name).GetUInt64("value", 0));
             if (Guid != 0 && !GuidToEntity.emplace(Guid, entity).second)
             {
                 F_LOG_WARN("{}: entity '{}' has the same EntityGuid as another entity. References use the first one.",
@@ -1169,8 +1217,10 @@ namespace Fling
         const LoadContext Context{&GuidToEntity, String(t_SourceName)};
         for (PendingEntity& Each : Pending)
         {
-            NameComponent& nameComp = m_Storage.Add<NameComponent>(Each.Entity);
-            nameComp.Name = Name(Each.Name);
+            if (!bSnapshot || Each.Data.Contains("name"))
+            {
+                m_Storage.Add<NameComponent>(Each.Entity).Name = Name(Each.Name);
+            }
 
             // What the file has for this entity: the types to load, and the keys that are not types
             struct SavedComponent

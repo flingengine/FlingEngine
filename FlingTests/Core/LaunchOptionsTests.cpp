@@ -306,6 +306,36 @@ TEST_CASE("Launch Options: offscreen rendering and captures", "[Launch Options]"
         }
     }
 
+    SECTION("Exact blend points: TICK:FACTOR, sorted by tick")
+    {
+        REQUIRE(
+            ParseLaunchArgs({"--offscreen", "--screenshot", "b.png", "--screenshot-blend", "60:0.25,20:0.5,30:1,40:0"},
+                            Options,
+                            Error));
+        REQUIRE(Options.ScreenshotBlend.size() == 4);
+        REQUIRE(Options.ScreenshotBlend[0].Tick == 20);
+        REQUIRE(Options.ScreenshotBlend[0].Factor == 0.5f);
+        REQUIRE(Options.ScreenshotBlend[1].Factor == 1.0f);
+        REQUIRE(Options.ScreenshotBlend[2].Factor == 0.0f);
+        REQUIRE(Options.ScreenshotBlend[3].Tick == 60);
+        REQUIRE(Options.ScreenshotBlend[3].Factor == 0.25f);
+
+        for (const char* Bad : {"20", "20:", ":0.5", "0:0.5", "20:1.5", "20:-0.1", "20:half", "20:0.5,20:0.25", "true"})
+        {
+            INFO(Bad);
+            REQUIRE_FALSE(
+                ParseLaunchArgs({"--offscreen", "--screenshot", "b.png", "--screenshot-blend", Bad}, Options, Error));
+            REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("--screenshot-blend"));
+        }
+        REQUIRE_FALSE(ParseLaunchArgs({"--offscreen", "--screenshot-blend", "20:0.5"}, Options, Error));
+        REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("needs --screenshot"));
+        REQUIRE_FALSE(ParseLaunchArgs(
+            {"--offscreen", "--screenshot", "b.png", "--screenshot-blend", "20:0.5", "--screenshot-ticks", "20"},
+            Options,
+            Error));
+        REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("cannot be used together"));
+    }
+
     SECTION("Captures at a tick list, sorted, with no repeats")
     {
         REQUIRE(ParseLaunchArgs({"--offscreen",

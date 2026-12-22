@@ -60,6 +60,8 @@ platform setup (Vulkan SDK, GLFW, etc.).
   state as JSON at chosen ticks (works with `--null-render`), and `--offscreen
   --screenshot <file.png>` renders with Vulkan into offscreen images and saves PNG
   files (no window, no display; a software driver such as llvmpipe is enough).
+  `--screenshot-blend 20:0.5` saves an exact blend point (tick 19 blended toward
+  tick 20 by 0.5): the same pixels in every exec mode and at any frame rate.
   Prefer the state dump; use screenshots for rendering work. From C++ (any
   module, any thread): `Fling::Screenshot::Request(path, callback)` in
   `Screenshot.h`; the editor's GPU Options window has a Take screenshot button. Detail:

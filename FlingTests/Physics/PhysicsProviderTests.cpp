@@ -1,13 +1,17 @@
 #include "Components/Transform.h"
 #include "DefaultPhysicsProvider.h"
 #include "Ecs/ModuleRegistration.h"
+#include "Ecs/RegisterEngine.h"
 #include "Ecs/SystemBase.h"
 #include "Ecs/SystemRegistry.h"
 #include "Ecs/SystemRunner.h"
+#include "Game.h"
+#include "Json.h"
 #include "Physics.h"
 #include "Strings/String.h"
 #include "Threading/ThreadManager.h"
 #include "TransformUtil.h"
+#include "World.h"
 
 #include <bit>
 #include <catch2/catch_all.hpp>
@@ -118,11 +122,28 @@ namespace
     }
 
     /**
-     * A hash of the bits of every position and velocity, in entity order. It
-     * does not use the Transform rotation, because the Euler conversion uses the
-     * platform math library.
+     * Boxes dropped onto the floor at odd angles, so they land on edges and corners and
+     * tumble. The angles go through TransformUtil::FromEulerDegrees (SimMath), as a level's do.
      */
-    uint64 HashBodies(Fling::EntityStorage& t_Reg)
+    void BuildTumblingScene(Fling::EntityStorage& t_Reg)
+    {
+        AddFloor(t_Reg);
+        for (int k = 0; k < 6; ++k)
+        {
+            const float F = static_cast<float>(k);
+            const Fling::Entity Box =
+                AddBody(t_Reg, ColliderShape::Box, glm::vec3(-3.0f + 1.3f * F, 2.0f + 0.9f * F, 0.4f * F), 1.0f);
+            t_Reg.Get<Transform>(Box).Rotation =
+                Fling::TransformUtil::FromEulerDegrees(glm::vec3(17.0f + 23.0f * F, 31.0f * F, 7.0f + 41.0f * F));
+            t_Reg.Get<RigidBody>(Box).m_AngularVelocity = glm::vec3(0.3f * F, -0.2f, 0.1f * F);
+        }
+    }
+
+    /**
+     * A hash of the bits of every position and velocity, in entity order, and of every rotation
+     * with t_WithRotation (the pyramid scene's saved hash was made without them).
+     */
+    uint64 HashBodies(Fling::EntityStorage& t_Reg, const bool t_WithRotation = false)
     {
         uint64 Hash = 14695981039346656037ull;
         auto Mix = [&Hash](float t_Value)
@@ -140,13 +161,17 @@ namespace
         std::sort(Entities.begin(), Entities.end());
         for (const Fling::Entity Entity : Entities)
         {
-            const glm::vec3 Pos = t_Reg.Get<Transform>(Entity).Position;
+            const Transform& Trans = t_Reg.Get<Transform>(Entity);
             const RigidBody& Body = t_Reg.Get<RigidBody>(Entity);
             for (int a = 0; a < 3; ++a)
             {
-                Mix(Pos[a]);
+                Mix(Trans.Position[a]);
                 Mix(Body.m_Velocity[a]);
                 Mix(Body.m_AngularVelocity[a]);
+            }
+            for (int a = 0; t_WithRotation && a < 4; ++a)
+            {
+                Mix(Trans.Rotation[a]);
             }
         }
         return Hash;
@@ -483,6 +508,27 @@ TEST_CASE("Provider: the pyramid scene matches the saved result on every platfor
     REQUIRE(Hash == 0xfc93dbceefb1b6c1ull);
 }
 
+TEST_CASE("Provider: rotated bodies match the saved result on every platform", "[physics][provider][determinism]")
+{
+    // Rotations come from Euler degrees through SimMath and go to the provider as quaternions:
+    // no platform sin, cos or atan2 on the path, so Windows and Linux give the same bits
+    const std::shared_ptr<PhysicsProvider> Provider = GetProviderOrSkip();
+    if (!HasCapability(Provider->GetCapabilities(), PhysicsCapability::CrossPlatformDeterministic))
+    {
+        SKIP("The provider does not claim cross-platform determinism");
+    }
+    const uint32 WorkerCount = GENERATE(0u, 3u);
+    Fling::EntityStorage Reg;
+    Physics::InitWorld(Reg, Provider, WithWorkers(WorkerCount));
+    BuildTumblingScene(Reg);
+    TickFor(Reg, 240);
+
+    // Every platform and compiler must give exactly this hash (see the pyramid scene above)
+    const uint64 Hash = HashBodies(Reg, true);
+    INFO("Provider " << Provider->GetName() << ", " << WorkerCount << " workers, hash 0x" << std::hex << Hash);
+    REQUIRE(Hash == 0xabc02bf04ce450ecull);
+}
+
 namespace
 {
     /** A body that PushSystem pushes on +X each tick. */
@@ -541,4 +587,68 @@ TEST_CASE("Physics.Step runs in the schedule, after the systems that append comm
 
     Physics::ShutdownWorld(Reg);
     Runner.Destroy();
+}
+
+namespace
+{
+    /** Physics as the engine sets it up: one scene for the life of the world, not one a session. */
+    class PhysicsGame final : public Fling::Game
+    {
+    public:
+        explicit PhysicsGame(std::shared_ptr<PhysicsProvider> t_Provider) : m_Provider(std::move(t_Provider)) {}
+
+        void Init(Fling::EntityStorage& t_Reg) override { Physics::InitWorld(t_Reg, m_Provider); }
+        void Register(Fling::ModuleRegistration& t_Modules) override
+        {
+            Fling::RegisterEngine(t_Modules);
+            RegisterPhysics(t_Modules);
+        }
+        void OnStartGame(Fling::EntityStorage&) override {}
+        void OnStopGame(Fling::EntityStorage&) override {}
+        void Shutdown(Fling::EntityStorage& t_Reg) override { Physics::ShutdownWorld(t_Reg); }
+
+    private:
+        std::shared_ptr<PhysicsProvider> m_Provider;
+    };
+} // namespace
+
+TEST_CASE("Provider: a second play session gives the same bits, also after the level loads again",
+          "[physics][provider][determinism]")
+{
+    // The bodies are made in entity order, and contacts depend on it. Mutation note: fails if
+    // World::StopGame gives the entities other handles, EntityStorage::Clear keeps the free list
+    // in the order that the entities were destroyed, or Physics.Step keeps the scene.
+    Fling::World World(std::make_shared<PhysicsGame>(GetProviderOrSkip()));
+    Fling::SystemRunnerConfig Config;
+    Config.OneTickPerFrame = true;
+    World.SetSystemRunnerConfig(Config);
+    REQUIRE(World.Init());
+
+    // The level as a file has it. The names make the file's order
+    BuildTumblingScene(World.GetStorage());
+    Fling::Json Level;
+    REQUIRE(World.SaveToJson(Level, "Tumbling"));
+
+    const auto Play = [&World]()
+    {
+        World.RequestGameStart();
+        for (int i = 0; i < 120; ++i)
+        {
+            World.Update(Dt);
+        }
+        REQUIRE(World.IsPlaying());
+        const uint64 Hash = HashBodies(World.GetStorage(), true);
+        World.RequestGameStop();
+        World.Update(Dt);
+        REQUIRE_FALSE(World.IsPlaying());
+        return Hash;
+    };
+
+    REQUIRE(World.LoadFromJson(Level, "Tumbling"));
+    const uint64 First = Play();
+    CHECK(Play() == First);
+    CHECK(Play() == First);
+    REQUIRE(World.LoadFromJson(Level, "Tumbling"));
+    CHECK(Play() == First);
+    World.Shutdown();
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BlendPoint.h"
 #include "Ecs/Publish/HeldValues.h"
 #include "Ecs/Publish/TickPacket.h"
 #include "Ecs/TickStamp.h"
@@ -41,21 +42,22 @@ namespace Fling
      * gives it what the link shows at each ShowLatest (Show), and moves it on once per Play
      * frame (Advance). Nothing on the simulation side reads it.
      *
-     * The rule, the one place that computes BlendAlpha: the drawn point is a tick number
-     * with a fraction. Each Play frame moves it on by the frame's time over the tick length
-     * (BlendTo's window), on the renderer's own clock, then keeps it between BlendFrom and
-     * BlendTo. BlendAlpha is how far past BlendFrom it is:
+     * The rule, the one place that computes BlendAlpha: a function of the frame's
+     * time and BlendTo's window only, with no state from earlier frames. The frame draws one
+     * tick length behind its own time; BlendTo (tick N) runs when the clock reaches the end
+     * of its window, so:
      *
-     *     Drawn = clamp(DrawnLastFrame + FrameDeltaNs / TickLengthNs, N - 1, N)
-     *     BlendAlpha = Drawn - (N - 1)
+     *     BlendAlpha = clamp((FrameNs - BlendTo.Window.EndNs) / TickLengthNs, 0, 1)
      *
-     * So the motion is continuous while the ticks come one tick length apart; a late tick
-     * holds the frames at BlendTo (never past it: no extrapolation); and when the frame
-     * side receives several new ticks at once (a slower renderer, a wake that ran several
-     * ticks), the point moves up to BlendFrom, a skip of the ticks it did not draw, never a
-     * faster blend. Nothing waits. The first frame of a link starts the point at BlendFrom.
+     * So two frames at the same time after the same two ticks draw the same point, to the
+     * bit, whatever frames came before (any frame rate, any exec mode): the same snapshots
+     * and the same time give the same picture. While the ticks come on time the point moves
+     * at the clock's speed. A late tick holds the frames at BlendTo (factor 1, no
+     * extrapolation); when it comes, the point goes to where the clock says, a step forward of
+     * at most one tick, never back. When the frame side receives several new ticks at once,
+     * it draws between the latest two, a skip of the ticks it did not draw. Nothing waits.
      * With one state (the start of play), with interpolation off, or for a tick with no
-     * clock window, the frame draws BlendTo (factor 1) and the point is there.
+     * clock window, the frame draws BlendTo (factor 1).
      */
     class FrameBlend
     {
@@ -77,8 +79,17 @@ namespace Fling
         /** The ticks held: 0 before the first Show, 1 without tick N - 1, else 2. */
         uint32 Count() const { return m_Count; }
 
-        /** One Play frame at frameNs (the frame clock): move the drawn point on. Null before the first Show. */
+        /** One Play frame at frameNs (the frame clock): the two ticks and the factor. Null before the first Show. */
         const BlendFrame* Advance(int64 frameNs);
+
+        /**
+         * Draw this exact point, instead of the point of the frame time, on each frame that
+         * holds its two ticks (--screenshot-blend). Empty: the rule.
+         */
+        void SetExactPoint(std::optional<BlendPoint> point) { m_ExactPoint = point; }
+
+        /** True if the last Advance drew the exact point. */
+        bool DrewExactPoint() const { return m_DrewExactPoint; }
 
     private:
         HeldValues m_From;
@@ -88,11 +99,8 @@ namespace Fling
         uint32 m_Count = 0;
         bool m_Interpolation = true;
 
-        /** The point the last Play frame drew: BlendTo's tick, the factor, and the frame time. */
-        bool m_HasDrawn = false;
-        uint64 m_DrawnTo = 0;
-        double m_DrawnAlpha = 1.0;
-        int64 m_DrawnNs = 0;
+        std::optional<BlendPoint> m_ExactPoint;
+        bool m_DrewExactPoint = false;
 
         BlendFrame m_Frame;
     };

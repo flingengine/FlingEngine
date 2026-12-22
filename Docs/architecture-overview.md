@@ -287,10 +287,11 @@ a free game thread cuts it by the timeline, for 30000 ticks.
    per-frame key queries (`IsHeld`, `WasPressed` and `GetAxisValue` are on
    `InputState`). A fixed system that calls the `Input` entry points that are
    left (`GetHandler`, `CreateProcessor`, `GetDevice`, `GetDevices`,
-   `IsKeyboardCaptured`, `IsMouseCaptured`) fails the simulation check in a
-   debug build (and the lane check on the game thread). A release build
-   (`NDEBUG`) compiles that check out: there it is not enforced (a known
-   limit, section 9).
+   `IsKeyboardCaptured`, `IsMouseCaptured`) fails the simulation check in
+   every build that is not shipping, Debug and Release (and the lane check on
+   the game thread in a debug build). Each violation is logged and counted,
+   and the engine exits with code `1` if there was one; a debug build also
+   asserts. Shipping builds compile the check out.
 4. **The simulation never reads presentation state** (compile error), and
    nothing crosses from the frame into the simulation except the input stream.
 5. **Systems are stateless.** All state is component data, so a copy of the
@@ -327,19 +328,8 @@ The hooks for rollback are listed in
 
 ## 9. Known limits and open items
 
-- **The per-frame input check is debug only.** A fixed system cannot obtain
-  raw tick input: the context has none and no system can write `InputState`
-  (compile time). `Input` has no per-frame key queries; `IsHeld`,
-  `WasPressed` and `GetAxisValue` are on `InputState`. A fixed system that
-  calls the `Input` entry points that are left (`GetHandler`,
-  `CreateProcessor`, `GetDevice`, `GetDevices`, `IsKeyboardCaptured`,
-  `IsMouseCaptured`) is caught by the simulation check in debug builds only. Release builds (`NDEBUG`) compile the
-  check out, so there it is not enforced.
-- **The late poll of a replay guesses the next frame delta** (it assumes the
-  last one), so a by-time replay in a windowed run can give a message to an
-  earlier tick.
-- **Edit-mode ticks share the play tick numbers** and the input cursor. The
-  first play tick number depends on how long the editor stayed in Edit.
+- **Edit-mode ticks share the input cursor** with play. Play itself starts at
+  tick 1 in every session, however long Edit ticked (`SystemRunner::RestartTicks`).
 - **Interpolation is at most one tick behind the latest published tick, with
   no added delay, no extrapolation and no teleport flag.** A tick that arrives
   late shows as held frames, and the tick after it as a skip of the part the

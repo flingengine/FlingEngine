@@ -17,6 +17,8 @@ namespace Fling
         }
 
         std::atomic<SimulationCheck::ViolationHandler> g_Handler{&DefaultViolation};
+
+        std::atomic<uint64> g_Violations{0};
     } // namespace
 
     bool SimulationCheck::IsActive()
@@ -29,8 +31,14 @@ namespace Fling
         return g_Handler.exchange(handler != nullptr ? handler : &DefaultViolation, std::memory_order_acq_rel);
     }
 
+    uint64 SimulationCheck::GetViolationCount()
+    {
+        return g_Violations.load(std::memory_order_acquire);
+    }
+
     void SimulationCheck::ReportViolation(const char* what)
     {
+        g_Violations.fetch_add(1, std::memory_order_acq_rel);
         g_Handler.load(std::memory_order_acquire)(what);
     }
 

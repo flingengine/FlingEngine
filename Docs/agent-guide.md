@@ -476,9 +476,11 @@ What makes it deterministic:
 - Systems in one stage run by name; queries return storage order; the flush sorts.
 - Fixed systems read no clock. `SimTime` has no wall time. `PlatformTime`, `Timing`,
   the global `Random` and `Input` internals call `FLING_SIMULATION_FORBID`, which asserts
-  in debug builds while fixed systems run or flush (not in release).
+  in every build that is not shipping while fixed systems run or flush.
 - Input reaches a tick only through its cut. Random numbers come from `SimRandom`
   (`Core/inc/SimRandom.h`), a pure function of seed, stream and draw number.
+  The ctest "Simulation math is the same on every platform" fails when simulation code
+  names `std::rand`, `std::random_device` or a standard distribution.
 - The simulation never reads presentation state or frame timing.
 - Floating point contraction is off for every first-party target: MSVC `/fp:precise`,
   clang-cl `/fp:precise` plus `/clang:-ffp-contract=off`, GCC and Clang
@@ -608,7 +610,8 @@ Record and replay: `--record-input <file>` and `--replay-input <file>` use
 `.input.jsonl` files (format in `Skills/input-playback.md`). A recording stores each
 tick's cut and its tick rate (`tickCuts`). A replay gives every tick exactly that input
 in every exec mode and at any frame rate. A replay at another rate is refused with exit
-code 3. A file without cuts replays by time. Replay overrun is an error: when the ring
+code 3. A file without cuts (hand-written) gets cuts from its message ticks when it
+starts, so `"tick": N` reaches tick N in every mode and at any frame rate. Replay overrun is an error: when the ring
 overwrites messages before a tick takes them, both sides drop the same range
 (`TickInputBuilder::Resync` on the tick, `PendingInputReader` on the frame), the tick is
 marked `TickRecord::InputOverran`, and a replay stops with exit code 1
@@ -752,7 +755,8 @@ the input writer calls (`Input::Poll`, `PollLate`, the handler's poll), the tick
 build, and `Timing`, the global `Random`, `Stats` and `ResourceManager` (main thread
 only). Only the main thread (`Lane::Frame`, in `Engine::RunFrames`) and the game thread
 (`Lane::Game`) are tagged; untagged threads and unowned data pass. Lane checks compile
-out under `NDEBUG` or `FLING_SHIPPING`; `SimulationCheck` compiles out under `NDEBUG`.
+out under `NDEBUG` or `FLING_SHIPPING`; `SimulationCheck` compiles out only under
+`FLING_SHIPPING` (a Release run that breaks it exits with code 1).
 
 ## 9. Settings and command line
 
@@ -1024,13 +1028,13 @@ Traps:
 Known limits and open items:
 
 - `--dump-ticks` `cut` is a raw sequence and can differ across a record and replay.
-- Edit-mode ticks share play tick numbers and the input cursor: one `SystemRunner` and
-  one tick counter serve Edit and Play, so the first play tick number depends on how
-  long the editor stayed in Edit.
+- Edit-mode ticks share the input cursor with play. Each play session starts at tick 1,
+  with SimTime from 0, whatever Edit ran before it (`SystemRunner::RestartTicks`).
 - In a replay, the late poll (`InputPlayback::UpdateLate`) sends the messages that the
   next frame would send if its delta equals the last one. Headless every delta is the
-  same. With real frame times this is a guess, so a by-time replay in a windowed run can
-  give a message to an earlier tick (one frame early, never late).
+  same. With real frame times this is a guess, so a frame system can see a message one
+  frame early. Ticks are not affected: every replay goes by tick cuts, so each message
+  reaches its tick in every mode.
 - `--frames N` is a minimum frame count, not an exact one (section 9).
 - Mouse samples are poll-granular (two polls per frame), so real-mouse samples depend on
   frame rate.

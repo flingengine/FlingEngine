@@ -4,6 +4,7 @@
 #include "Ecs/Entity.h"
 #include "FlingMath.h"
 #include "FlingTypes.h"
+#include "SimMath.h"
 #include "TransformUtil.h"
 
 /**
@@ -67,7 +68,9 @@ namespace Fling::Interpolate
             return b;
         }
         const glm::quat sameSide = glm::dot(a, b) < 0.0f ? -b : b;
-        return glm::normalize(glm::slerp(a, sameSide, t));
+        // SimMath::Slerp, not glm::slerp: the platform acos and sin differ in the last bit between
+        // Windows and Linux, and a blend must give the same bits on every platform
+        return glm::normalize(SimMath::Slerp(a, sameSide, t));
     }
 
     /**

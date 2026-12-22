@@ -288,6 +288,19 @@ namespace Fling
         }
     }
 
+    void SystemRunner::RestartTicks(const int64 t_StartNs)
+    {
+        assert(!m_Timeline.IsPaused() && "Restart the ticks only when they are not paused");
+        m_Tick = 0;
+        m_RateBaseTick = 0;
+        m_RateBaseNs = 0;
+        m_DroppedSteps = 0;
+        m_FixedCalls = 0;
+        m_Timeline = TickTimeline(m_Config.FixedStep().count());
+        m_Timeline.Start(t_StartNs);
+        m_Ledger = TickLedger{};
+    }
+
     bool SystemRunner::SetSimHz(const uint32 t_Hz)
     {
         assert(SimRate::IsValidHz(t_Hz));

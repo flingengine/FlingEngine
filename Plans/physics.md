@@ -236,13 +236,13 @@ Rules for the registration:
     platform, compiler, and worker count. The value was measured on Linux with
     Clang Debug and GCC Release, with 0 and 3 workers (all match), and CI
     checks it on MSVC and MinGW. If a change
-    moves it on purpose, update the value in the same change.
+    moves it on purpose, update the value in the same change. A second golden
+    scene drops rotated boxes: `Transform` stores a quaternion, and its
+    Euler-degree conversions use `SimMath`, so no platform trig is on the path.
+  - A second play session, and one after the level loads again, gives the same
+    bits as the first. `Physics.Step` makes a new scene at the start of play,
+    because a scene keeps state from its old bodies.
 - **What is not covered yet:**
-  - The Euler-degrees conversion in the Physics module uses the platform `sin`,
-    `cos`, and `atan2`. Rotations that come from Transform can therefore differ
-    in the last bit across platforms. The golden scene uses zero rotations for
-    this reason. The fix is a quaternion in `Transform`, or deterministic trig
-    functions.
   - Gameplay code that computes forces must follow the same floating point
     rules. The fixed tick of [improve-time.md](improve-time.md) is where that
     gets enforced.

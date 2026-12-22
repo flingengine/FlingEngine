@@ -17,7 +17,7 @@ namespace Fling
         m_From.Clear();
         m_To.Clear();
         m_Count = 0;
-        m_HasDrawn = false;
+        m_DrewExactPoint = false;
     }
 
     void FrameBlend::Show(const ShownTicks& ticks)
@@ -52,27 +52,27 @@ namespace Fling
 
     const BlendFrame* FrameBlend::Advance(const int64 frameNs)
     {
+        m_DrewExactPoint = false;
         if (m_Count == 0)
         {
             return nullptr;
         }
-        const int64 lengthNs = m_ToStamp.Window.EndNs - m_ToStamp.Window.StartNs;
-        const bool blends =
-            m_Interpolation && m_Count == 2 && m_ToStamp.Window.Trigger == TickTrigger::Clock && lengthNs > 0;
-        // Before any frame of this link the point starts at BlendFrom; without a blend it is at BlendTo
-        double alpha = blends ? 0.0 : 1.0;
-        if (blends && m_HasDrawn)
+        const TickWindow& window = m_ToStamp.Window;
+        const int64 lengthNs = window.EndNs - window.StartNs;
+        bool blends = m_Interpolation && m_Count == 2 && window.Trigger == TickTrigger::Clock && lengthNs > 0;
+        double alpha = 1.0;
+        if (m_ExactPoint && m_Count == 2 && m_ToStamp.Tick == m_ExactPoint->Tick &&
+            m_FromStamp.Tick + 1 == m_ToStamp.Tick)
         {
-            // The point drawn last frame, in ticks past this frame's BlendFrom, moved on by this frame's time
-            const double lastPoint = static_cast<double>(static_cast<int64>(m_DrawnTo - m_ToStamp.Tick)) + m_DrawnAlpha;
-            const double moved =
-                static_cast<double>(Math::Max<int64>(frameNs - m_DrawnNs, 0)) / static_cast<double>(lengthNs);
-            alpha = Math::Clamp(lastPoint + moved, 0.0, 1.0);
+            alpha = m_ExactPoint->Factor;
+            blends = true;
+            m_DrewExactPoint = true;
         }
-        m_HasDrawn = true;
-        m_DrawnTo = m_ToStamp.Tick;
-        m_DrawnAlpha = alpha;
-        m_DrawnNs = frameNs;
+        else if (blends)
+        {
+            // One integer difference and one division: the same time after the tick gives the same bits
+            alpha = Math::Clamp(static_cast<double>(frameNs - window.EndNs) / static_cast<double>(lengthNs), 0.0, 1.0);
+        }
 
         m_Frame.ToStamp = m_ToStamp;
         m_Frame.To = &m_To;

@@ -13,6 +13,7 @@
 #include "MathUtils.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CrashHandler.h"
+#include "Misc/SimulationCheck.h"
 #include "Physics.h"
 #include "PresentMode.h"
 #include "Profiler.h"
@@ -480,7 +481,14 @@ namespace Fling
                         m_PendingStateDumps.size(),
                         FlingPaths::ResolveProjectPath(m_Options.DumpState));
         }
-        if (!m_Options.Screenshot.empty())
+        if (!m_Options.ScreenshotBlend.empty())
+        {
+            m_PendingBlendCaptures = m_Options.ScreenshotBlend;
+            F_LOG_TRACE("Saving {} exact blend point(s) to {} (--screenshot-blend)",
+                        m_PendingBlendCaptures.size(),
+                        FlingPaths::ResolveProjectPath(m_Options.Screenshot));
+        }
+        else if (!m_Options.Screenshot.empty())
         {
             m_PendingScreenshots =
                 m_Options.ScreenshotTicks.empty() ? std::vector<uint64>{LastTickOfRun()} : m_Options.ScreenshotTicks;
@@ -607,6 +615,10 @@ namespace Fling
             // threaded play), the ticks' outbox, then the frame systems on what the world shows
             {
                 FLING_PROFILE_SCOPE("Frame.WorldUpdate");
+                // --screenshot-blend: the next blend point is drawn on the frame that holds its two ticks
+                m_World->SetExactBlendPoint(m_PendingBlendCaptures.empty()
+                                                ? std::nullopt
+                                                : std::optional<BlendPoint>(m_PendingBlendCaptures.front()));
                 m_World->Update(DeltaTime);
             }
             DumpNewTicks();
@@ -662,6 +674,14 @@ namespace Fling
                 "--screenshot: no frame showed tick {} (the run showed up to tick {})", Tick, m_World->GetShownTick());
             bCapturesOk = false;
         }
+        for (const BlendPoint& Point : m_PendingBlendCaptures)
+        {
+            F_LOG_ERROR("--screenshot-blend: no frame held ticks {} and {} (the run showed up to tick {})",
+                        Point.Tick - 1,
+                        Point.Tick,
+                        m_World->GetShownTick());
+            bCapturesOk = false;
+        }
         if (!bCapturesOk)
         {
             return ExitCode::Failure;
@@ -674,6 +694,15 @@ namespace Fling
             return ExitCode::Failure;
         }
 #endif
+        // A fixed rate system that read the wall clock, the global random stream or the frame's
+        // input makes a run that is not the same every time: fail it, also in a Release build
+        if (const uint64 Violations = SimulationCheck::GetViolationCount(); Violations > 0)
+        {
+            F_LOG_ERROR("Simulation code broke the determinism rules {} time(s) (see the errors above). "
+                        "Use SimTime, SimRandom and the InputState singleton in fixed rate systems",
+                        Violations);
+            return ExitCode::Failure;
+        }
         return ExitCode::Success;
     }
 
@@ -875,35 +904,58 @@ namespace Fling
 
     void Engine::RequestScreenshots()
     {
-        if (m_PendingScreenshots.empty())
-        {
-            return;
-        }
         // The frame that first shows each tick. With threaded play the frame side can show a
         // later tick than the one asked for; the log line says which tick the file shows.
         const uint64 Shown = m_World->GetShownTick();
-        const bool bManyTicks = m_Options.ScreenshotTicks.size() > 1;
         while (!m_PendingScreenshots.empty() && m_PendingScreenshots.front() <= Shown)
         {
             const uint64 Tick = m_PendingScreenshots.front();
             m_PendingScreenshots.erase(m_PendingScreenshots.begin());
-            // The renderer serves it at this frame's present; the callback runs on this thread
-            Screenshot::Request(CaptureFilePath(m_Options.Screenshot, Tick, bManyTicks),
-                                [this, Tick, Shown](const ScreenshotResult& t_Result)
-                                {
-                                    if (!t_Result.Ok)
-                                    {
-                                        ++m_ScreenshotsFailed;
-                                        return;
-                                    }
-                                    F_LOG_TRACE("Saved the frame of tick {} (it shows tick {}, {}x{}) to {}",
-                                                Tick,
-                                                Shown,
-                                                t_Result.Width,
-                                                t_Result.Height,
-                                                t_Result.Path);
-                                });
+            RequestCapture(Tick,
+                           m_Options.ScreenshotTicks.size() > 1,
+                           fmt::format("the frame of tick {} (it shows tick {})", Tick, Shown));
         }
+
+        // The frame that drew the next exact blend point
+        if (m_PendingBlendCaptures.empty())
+        {
+            return;
+        }
+        const BlendPoint Point = m_PendingBlendCaptures.front();
+        if (m_World->DrewExactBlendPoint())
+        {
+            m_PendingBlendCaptures.erase(m_PendingBlendCaptures.begin());
+            RequestCapture(
+                Point.Tick,
+                m_Options.ScreenshotBlend.size() > 1,
+                fmt::format("tick {} blended toward tick {} by {}", Point.Tick - 1, Point.Tick, Point.Factor));
+        }
+        else if (Shown > Point.Tick)
+        {
+            // Do not hold up the points after it
+            m_PendingBlendCaptures.erase(m_PendingBlendCaptures.begin());
+            F_LOG_ERROR("--screenshot-blend: no frame held ticks {} and {} (the frame side went to tick {})",
+                        Point.Tick - 1,
+                        Point.Tick,
+                        Shown);
+            ++m_ScreenshotsFailed;
+        }
+    }
+
+    void Engine::RequestCapture(const uint64 t_Tick, const bool t_ManyFiles, String t_What)
+    {
+        // The renderer serves it at this frame's present; the callback runs on this thread
+        Screenshot::Request(CaptureFilePath(m_Options.Screenshot, t_Tick, t_ManyFiles),
+                            [this, What = std::move(t_What)](const ScreenshotResult& t_Result)
+                            {
+                                if (!t_Result.Ok)
+                                {
+                                    ++m_ScreenshotsFailed;
+                                    return;
+                                }
+                                F_LOG_TRACE(
+                                    "Saved {}, {}x{}, to {}", What, t_Result.Width, t_Result.Height, t_Result.Path);
+                            });
     }
 
     bool Engine::ShouldTick() const
