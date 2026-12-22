@@ -184,6 +184,7 @@ What is left is small, and that is the aim:
 | **7** | `TriggerVolume`, enter and exit, its debug shape | The goal zone is visible, and a ball gives one enter event |
 | **8** | Hot reload | "Score when the ball goes through the goal", with no restart |
 | **9** | Transparency, particles, asset library (emissive materials and glow are done) | A campfire looks like a campfire |
+| **10** | TODO: global illumination, so that emissive surfaces light the scene by themselves. It replaces the point lights of the `light` key of a `.mat` file (`EmissiveLight`), which are an estimate | Lava lights a wall with the color that its own shader gives |
 
 Steps 1 to 4 are useful without an agent. Steps 2 and 4 do not depend on each other. The ray cast for gameplay is not in this order: nothing here
 needs it.

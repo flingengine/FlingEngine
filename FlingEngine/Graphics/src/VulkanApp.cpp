@@ -673,8 +673,6 @@ namespace Fling
             OffscreenSubpass* Offscreen = static_cast<OffscreenSubpass*>(Subpasses[0].get());
             assert(Offscreen);
             m_MeshPass = Offscreen;
-            FrameBuffer* OffscreenBuf = Offscreen->GetOffscreenFrameBuffer();
-            assert(OffscreenBuf);
 
             // Skybox pass ------
             // Draws before the geometry pass, which discards the pixels that have no geometry
@@ -703,7 +701,7 @@ namespace Fling
                 m_SwapChain,
                 m_State->m_RenderPass,
                 m_Camera,
-                OffscreenBuf,
+                Offscreen,
                 ShaderProgram::Create(Shaders::Deferred::deferred::Desc(), m_LogicalDevice)));
 
             // Glow pass ------

@@ -282,36 +282,6 @@
                 "mesh": "Models/cube.obj",
                 "material": "Materials/Lava.mat"
             }
-        },
-        {
-            "name": "Light of the lava pool",
-            "Transform": {
-                "position": [
-                    0,
-                    -0.7,
-                    -5
-                ],
-                "rotation": [
-                    0,
-                    0,
-                    0
-                ],
-                "scale": [
-                    1,
-                    1,
-                    1
-                ]
-            },
-            "PointLight": {
-                "color": [
-                    1,
-                    0.35,
-                    0.08,
-                    1
-                ],
-                "intensity": 8.0,
-                "range": 5.0
-            }
         }
     ]
 }

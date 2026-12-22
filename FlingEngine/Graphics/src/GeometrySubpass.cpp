@@ -41,12 +41,13 @@ namespace Fling
                                      const Swapchain* t_Swap,
                                      VkRenderPass t_GlobalRenderPass,
                                      FirstPersonCamera* t_Cam,
-                                     FrameBuffer* t_OffscreenDep,
+                                     const OffscreenSubpass* t_Offscreen,
                                      std::shared_ptr<ShaderProgram> t_Program)
         : Subpass(t_Dev, t_Swap, std::move(t_Program)),
           m_GlobalRenderPass(t_GlobalRenderPass),
           m_Camera(t_Cam),
-          m_OffscreenFrameBuf(t_OffscreenDep)
+          m_Offscreen(t_Offscreen),
+          m_OffscreenFrameBuf(t_Offscreen->GetOffscreenFrameBuffer())
     {
         assert(m_GlobalRenderPass != VK_NULL_HANDLE);
 
@@ -154,11 +155,15 @@ namespace Fling
         CurLightCount = 0;
 
         // Point lights, with their world position already set by Graphics.PublishSnapshot
-        for (const PointLight& Light : t_Snapshot.PointLights)
+        // Then the lights of the emissive meshes: when there are too many, a light that somebody placed stays
+        for (const std::vector<PointLight>* Lights : {&t_Snapshot.PointLights, &m_Offscreen->GetEmissiveLights()})
         {
-            if (CurLightCount < DeferredLightSettings::MaxPointLights)
+            for (const PointLight& Light : *Lights)
             {
-                std::memcpy((m_LightingUBO.PointLights + (CurLightCount++)), &Light, sizeof(PointLight));
+                if (CurLightCount < DeferredLightSettings::MaxPointLights)
+                {
+                    std::memcpy((m_LightingUBO.PointLights + (CurLightCount++)), &Light, sizeof(PointLight));
+                }
             }
         }
 

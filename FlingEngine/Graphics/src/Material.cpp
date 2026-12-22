@@ -52,6 +52,7 @@ namespace Fling
         ++m_BindingVersion;
         m_Params.clear();
         m_Textures.clear();
+        ReadLight();
         m_Type = GetTypeFromStr(m_JsonData.GetString("pipeline", "DEFAULT"));
         m_Surface = AssetPath(m_JsonData.GetString("surface", DefaultSurface)).GetText();
 
@@ -86,6 +87,17 @@ namespace Fling
             {
                 F_LOG_ERROR("{}: parameter {} is not a number or a list of numbers", GetAssetPath(), Key);
             }
+        }
+    }
+
+    void Material::ReadLight()
+    {
+        m_Light = EmissiveLight{};
+        if (m_JsonData.Contains("light") && !EmissiveLight::FromJson(m_JsonData.Get("light"), m_Light))
+        {
+            F_LOG_ERROR("{}: \"light\" can have only color (3 numbers), intensity (0 or more), range (more than 0) and "
+                        "offset (3 numbers). The material throws no light",
+                        GetAssetPath());
         }
     }
 

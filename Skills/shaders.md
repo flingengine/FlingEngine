@@ -73,11 +73,28 @@ o.Emissive = params.hotColor * params.heat * crack;
 - It also glows: the light spreads over the pixels around it (`GlowSubpass`). More light gives more glow.
 - `[Graphics] GlowStrength` in `Config/EngineConf.ini` (default 1) makes all glow stronger or weaker, and 0 turns it off.
   The editor's GPU Options window has a slider for it. From C++: `VulkanApp::SetGlowStrength`.
-- It does **not** light other meshes. Put a point light at the same place, as `SurfaceTest.json` does for its lava.
+- It does **not** light other meshes by itself: add a `light` to the `.mat` file, see below.
 - The glow comes from the pixels on the screen. A mesh that is out of view, or behind another one, gives none.
 - Only `Emissive` glows, and not a bright reflection or the sky.
 - The glow pass costs nothing in a scene where no surface has the word `Emissive`, or an `#include`, which can hide it.
   So do not write `o.Emissive = vec3(0.0)`: that is the default.
+
+To light what is around the mesh, give the material a `light`. Every mesh with the material then gets point lights, which
+move with it, so do not place them in the level:
+
+```json
+"light": { "color": [1.0, 0.35, 0.08], "intensity": 20.0, "range": 4.0, "offset": [0.0, 0.6, 0.0] }
+```
+
+- Pick the color and the intensity by eye: the engine does not read them from the shader, so they do not follow the pattern or a
+  `SetParam`. From C++: `Material::SetLight`.
+- `intensity` (1) is for the whole mesh. A long mesh shares it between up to 4 lights in a row.
+- `range` (5) is from the surface of the mesh, and `offset` (0) moves the lights, both in world units. A flat mesh on a floor
+  needs an offset, or the light comes from inside the floor.
+- They are point lights, so they have no shadows, and shiny materials show a highlight and not a mirror image.
+- A frame has at most 128 point lights. The ones that are placed in the level go first. Those of emissive meshes that reach
+  nothing in the view do not count.
+- They are a stand-in until there is global illumination ([`Plans/live-iteration.md`](../Plans/live-iteration.md), step 10).
 
 ### Moving vertices
 

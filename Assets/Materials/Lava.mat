@@ -7,5 +7,6 @@
         "heat": 1.5,
         "cracks": 0.35,
         "speed": 0.4
-    }
+    },
+    "light": { "color": [1.0, 0.35, 0.08], "intensity": 20.0, "range": 4.0, "offset": [0.0, 0.6, 0.0] }
 }

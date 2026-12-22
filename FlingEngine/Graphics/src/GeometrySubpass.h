@@ -11,6 +11,7 @@ namespace Fling
     class CommandBuffer;
     class LogicalDevice;
     class FrameBuffer;
+    class OffscreenSubpass;
     class Swapchain;
     class FirstPersonCamera;
 
@@ -27,7 +28,7 @@ namespace Fling
                         const Swapchain* t_Swap,
                         VkRenderPass t_GlobalRenderPass,
                         FirstPersonCamera* t_Cam,
-                        FrameBuffer* t_OffscreenDep,
+                        const OffscreenSubpass* t_Offscreen,
                         std::shared_ptr<ShaderProgram> t_Program);
 
         virtual ~GeometrySubpass();
@@ -51,6 +52,9 @@ namespace Fling
         VkRenderPass m_GlobalRenderPass = VK_NULL_HANDLE;
 
         const FirstPersonCamera* m_Camera;
+
+        /** Has the lights of the emissive meshes. It draws before this pass. */
+        const OffscreenSubpass* m_Offscreen = nullptr;
 
         /** The offscreen frame buffer that has the G Buffer attachments */
         FrameBuffer* m_OffscreenFrameBuf = nullptr;

@@ -52,6 +52,12 @@ namespace Fling
         static constexpr uint32 EmissiveAttachment = 5;
         static constexpr uint32 DepthAttachment = 6;
 
+        /**
+         * The lights that the emissive meshes of this frame throw (EmissiveLight), without those that reach nothing
+         * in the view. Made in Draw.
+         */
+        const std::vector<PointLight>& GetEmissiveLights() const { return m_EmissiveLights; }
+
         /** True when a mesh of the scene has a surface that can give light (Surface::HasEmissive), in view or not */
         bool HasEmissive() const { return m_HasEmissive; }
 
@@ -162,6 +168,9 @@ namespace Fling
          */
         void CullMeshes(const RenderSnapshot& t_Snapshot);
 
+        /** Make m_EmissiveLights and m_LightReach */
+        void MakeEmissiveLights(const RenderSnapshot& t_Snapshot);
+
         /** True if this frame blends the moving meshes on the GPU (the setting is on and the cull pass runs) */
         bool GpuBlendActive() const { return m_GpuBlend && OcclusionActive(); }
 
@@ -266,6 +275,12 @@ namespace Fling
 
         /** @see SortDraws */
         std::vector<uint32> m_DrawOrder;
+
+        /** @see GetEmissiveLights */
+        std::vector<PointLight> m_EmissiveLights;
+
+        /** The farthest that the light of a material in use goes from its mesh */
+        float m_LightReach = 0.0f;
 
         /** @see HasEmissive */
         bool m_HasEmissive = false;

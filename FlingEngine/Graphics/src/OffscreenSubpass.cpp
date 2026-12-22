@@ -167,12 +167,14 @@ namespace Fling
 
         // The view volume of exactly the matrices the shader uses this frame
         m_CameraViewProjection = Frame.projection * Frame.view;
+        m_View = Frustum::FromViewProjection(m_CameraViewProjection);
         {
             FLING_PROFILE_SCOPE("Offscreen.ResolveWorlds");
             ResolveWorlds(t_Snapshot);
         }
         {
             FLING_PROFILE_SCOPE("Offscreen.Cull");
+            MakeEmissiveLights(t_Snapshot);
             CullMeshes(t_Snapshot);
         }
 
@@ -381,14 +383,39 @@ namespace Fling
         }
     }
 
+    void OffscreenSubpass::MakeEmissiveLights(const RenderSnapshot& t_Snapshot)
+    {
+        m_EmissiveLights.clear();
+        m_LightReach = 0.0f;
+        for (size_t i = 0; i < t_Snapshot.Meshes.size() && i < m_ItemSlots.size(); ++i)
+        {
+            const GpuMesh& Mesh = m_GpuMeshes[m_ItemSlots[i]];
+            if (!IsDrawable(Mesh) || !Mesh.MeshMaterial->GetLight().IsOn())
+            {
+                continue;
+            }
+            const EmissiveLight& Light = Mesh.MeshMaterial->GetLight();
+            m_LightReach = std::max(m_LightReach, Light.Range + glm::length(Light.Offset));
+            // Not m_Worlds: it has no matrix for a mesh that the GPU blends
+            Light.AddLights(Mesh.MeshModel->GetLocalBounds(),
+                            t_Snapshot.Meshes[i].ResolveWorld(t_Snapshot.BlendAlpha),
+                            m_EmissiveLights);
+        }
+        // The number of lights has a limit, so do not spend it on light that no pixel can get
+        std::erase_if(m_EmissiveLights,
+                      [this](const PointLight& t_Light)
+                      { return !m_View.IntersectsWorldBox(glm::vec3(t_Light.Pos), glm::vec3(t_Light.Range)); });
+    }
+
     void OffscreenSubpass::CullMeshes(const RenderSnapshot& t_Snapshot)
     {
         // A change of the visible set needs no new recording: WriteDrawCommands gives each
         // recorded indirect draw its instance count (0 or 1) for this frame
-        const Frustum& View = m_View = Frustum::FromViewProjection(m_CameraViewProjection);
+        const Frustum& View = m_View;
         m_Culler.Cull(t_Snapshot.Meshes, m_ItemSlots, m_Worlds, m_FrustumCulling ? &View : nullptr);
-        // The next frame's Graphics.PublishSnapshot skips the blend of what is far outside this view
-        PreCullView::Set(m_FrustumCulling ? &View : nullptr, m_MaxOffset);
+        // The next frame's Graphics.PublishSnapshot skips the blend of what is far outside this view. The light of a
+        // mesh can come into the view from farther away than the mesh
+        PreCullView::Set(m_FrustumCulling ? &View : nullptr, std::max(m_MaxOffset, m_LightReach));
     }
 
     void OffscreenSubpass::WriteOcclusionSlots(const RenderSnapshot& t_Snapshot)
