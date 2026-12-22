@@ -181,6 +181,9 @@ into `Skills/`.
 - Live iteration (a designer and an agent in the running game): the missing features (picking,
   debug shapes, triggers, edit commands, remote control, hot reload), and which code is runtime,
   dev tools or editor: [`Plans/live-iteration.md`](Plans/live-iteration.md).
+- Shader programs: C++ structs, bindings and layouts generated from the compiled shaders with
+  SPIRV-Cross, the `ShaderProgram` class that uses them, and material shaders made at run time:
+  [`Plans/shader-programs.md`](Plans/shader-programs.md).
 
 ## Contribution conventions
 
