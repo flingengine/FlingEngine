@@ -165,10 +165,12 @@ shipping (`DEFINE_SHIPPING=ON`). `ON` builds it anywhere, for example to profile
 shipping build locally; `OFF` compiles it out of a dev build.
 
 Code reads it as `WITH_PROFILER` (a PUBLIC definition on Core, 0 or 1). When it is 0
-there is no `Profiler` class, `FLING_PROFILE_SCOPE` is nothing, and `--profile` exits
-with code 3. Guard any code that calls `Profiler` directly with `#if WITH_PROFILER`;
-`FLING_PROFILE_SCOPE` needs no guard. The configure output says what was chosen
-(`FLING_PROFILER=AUTO (enabled: ON)`).
+the macros and functions of `Profiler.h` do nothing, so game code needs no guard;
+`--profile` and `--profile-capture` exit with code 3; and `FlingProf` is not built. Only
+engine code that uses `Profiling/ProfilerBackend.h` needs `#if WITH_PROFILER`. The
+configure output says what was chosen (`FLING_PROFILER=AUTO (enabled: ON)`). The link of
+Sandbox then fails if the binary still has code of the profiler (GCC and Clang).
+How to use it: [`profiling.md`](profiling.md).
 
 ## `FLING_PHYSICS_PROVIDER`
 

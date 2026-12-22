@@ -15,6 +15,8 @@ endif()
 add_executable( ${PROJECT_NAME} ${_source_list} )
 fling_configure_target( ${PROJECT_NAME} )
 fling_set_bin_output( ${PROJECT_NAME} )
+fling_profile_memory( ${PROJECT_NAME} )
+fling_check_no_profiler( ${PROJECT_NAME} )
 
 target_include_directories( ${PROJECT_NAME} PRIVATE Gameplay/inc )
 
@@ -390,6 +392,42 @@ if( FLING_BUILD_TESTS )
                 PASS_REGULAR_EXPRESSION "Blend points are the same in every exec mode and at every frame rate"
                 TIMEOUT 600
             )
+        endif()
+    endif()
+
+    # Profile captures (Skills/profiling.md): they are whole and in the declared order, and to record one
+    # changes no tick
+    if( FLING_PROFILER_ENABLED )
+        set( _ProfileReplay ON )
+        if( DEFINE_SHIPPING )
+            set( _ProfileReplay OFF )
+        endif()
+        add_test( NAME "Sandbox: profile capture"
+            COMMAND ${CMAKE_COMMAND}
+                -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}> -DFLINGPROF=$<TARGET_FILE:FlingProf>
+                -DROOT=${FLING_ROOT_DIR} -DOUT=${CMAKE_BINARY_DIR}/TestOutput/ProfileCapture -DREPLAY=${_ProfileReplay}
+                -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckProfileCapture.cmake"
+        )
+        set( _ProfileOut "${CMAKE_CURRENT_BINARY_DIR}/TickDumps/profile" )
+        add_test( NAME "Sandbox: tick dump with a profile capture"
+            COMMAND ${CMAKE_COMMAND}
+                -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}> -DROOT=${FLING_ROOT_DIR}
+                -DOUT=${_ProfileOut} -DTICKS=120 -DSIM_HZ=30
+                "-DVARIANTS=--exec direct --profile-capture '${_ProfileOut}/direct'|--exec inline --profile-capture '${_ProfileOut}/inline'|--exec threaded --profile-capture '${_ProfileOut}/threaded'"
+                -P "${FLING_ROOT_DIR}/Sandbox/Tests/CompareExecModes.cmake"
+        )
+        set_tests_properties( "Sandbox: profile capture" "Sandbox: tick dump with a profile capture" PROPERTIES
+            TIMEOUT 300
+        )
+        if( FLING_TEST_OFFSCREEN )
+            add_test( NAME "Sandbox: offscreen profile capture"
+                COMMAND ${CMAKE_COMMAND}
+                    -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}> -DFLINGPROF=$<TARGET_FILE:FlingProf>
+                    -DROOT=${FLING_ROOT_DIR} -DOUT=${CMAKE_BINARY_DIR}/TestOutput/ProfileCaptureOffscreen
+                    -DOFFSCREEN=ON -DREPLAY=OFF
+                    -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckProfileCapture.cmake"
+            )
+            set_tests_properties( "Sandbox: offscreen profile capture" PROPERTIES TIMEOUT 600 )
         endif()
     endif()
 

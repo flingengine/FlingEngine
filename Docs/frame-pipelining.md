@@ -74,7 +74,7 @@ pipelining.
 
 ## Checking it
 
-- `--profile`: `Vk.WaitForGpu` (the fence at the start of the frame), `Vk.Acquire`, `Vk.Submit`,
+- `--profile`, or a capture, which has the GPU passes too ([`Skills/profiling.md`](../Skills/profiling.md)): `Vk.WaitForGpu` (the fence at the start of the frame), `Vk.Acquire`, `Vk.Submit`,
   `Vk.QueuePresent` (handing the present over), `Present.Thread` and `Present.Acquire` (on the present thread),
   `Upload.Record`.
 - The validation layers (`EnableValidationLayers=true` in `Config/EngineConf.ini`) report nothing in a run,

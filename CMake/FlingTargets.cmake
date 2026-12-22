@@ -79,6 +79,27 @@ function(fling_configure_target TARGET)
 	fling_source_groups(${TARGET})
 endfunction()
 
+# Count the allocations of a game in its profile captures: compiles the global operator new
+# and delete of Core/hooks into TARGET. Only for an executable: a program can have one operator
+# new. The file is empty when the profiler is compiled out.
+function(fling_profile_memory TARGET)
+	target_sources(${TARGET} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../FlingEngine/Core/hooks/ProfilerMemoryHook.cpp")
+endfunction()
+
+# In a build with the profiler compiled out (shipping), check after the link that TARGET has none of
+# its code. GCC and Clang only (the check reads the symbols with nm), and not in Debug, which keeps the
+# empty functions that stand in for the profiler.
+function(fling_check_no_profiler TARGET)
+	if(FLING_PROFILER_ENABLED OR MSVC OR NOT CMAKE_NM)
+		return()
+	endif()
+	add_custom_command(TARGET ${TARGET} POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -DBINARY=$<TARGET_FILE:${TARGET}> -DNM=${CMAKE_NM} -DCONFIG=$<CONFIG>
+			-P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/CheckNoProfiler.cmake"
+		VERBATIM
+	)
+endfunction()
+
 # Executables land in <build>/<Target>/bin (plus /<Config> on multi-config
 # generators); CI and FlingEngine.code-workspace depend on this layout.
 function(fling_set_bin_output TARGET)

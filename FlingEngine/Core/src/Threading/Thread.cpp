@@ -1,3 +1,4 @@
+#include "Profiling/ProfilerBackend.h"
 #include "Strings/String.h"
 #include "Threading/CommandRunnable.h"
 #include "Threading/ConditionVariable.h"
@@ -121,6 +122,9 @@ namespace Fling
 
         t_CurrentId = Self.m_Id;
         t_CurrentName = Self.m_Desc.Name;
+#if WITH_PROFILER
+        ProfilerBackend::NameThisThread(Self.m_Desc.Name);
+#endif
         Self.m_NativeId = NativeThread::CurrentNativeId();
         Self.m_Running.store(true, std::memory_order_release);
 
@@ -186,6 +190,9 @@ namespace Fling
     {
         t_CurrentId = MainThreadId;
         t_CurrentName = String(t_Name);
+#if WITH_PROFILER
+        ProfilerBackend::NameThisThread(t_Name);
+#endif
         NativeThread::SetCurrentName(t_Name);
         ThreadManager::Register(MainThreadId, t_Name, NativeThread::CurrentNativeId());
     }

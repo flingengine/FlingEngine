@@ -4,92 +4,152 @@
 #include "FlingTypes.h"
 #include "Strings/String.h"
 
-#include <chrono>
+#include <atomic>
 
-#if WITH_PROFILER
+/**
+ * The profiler, for engine and game code. Three things to know:
+ *
+ *     FLING_PROFILE_SCOPE("Ai.PickTarget");              // times the rest of the block
+ *     FLING_PROFILE_COUNTER("Ai.Agents", Agents.size()); // one sample of a number
+ *     Fling::Profiler::StartCapture();                   // or --profile-capture, or F9
+ *
+ * All of it works on any thread, in fixed rate systems too, and needs no #if: when the
+ * profiler is compiled out (WITH_PROFILER is 0, as in shipping builds) the macros are
+ * nothing and the functions do nothing. How to read a capture: Skills/profiling.md.
+ */
 
 namespace Fling
 {
-    /**
-     * Instrumented timing for the engine. A FLING_PROFILE_SCOPE("Name") at the top of a
-     * block times that block, on any thread. Scopes with the same name add up, so a scope in
-     * a loop shows its total, its call count and its slowest call.
-     *
-     * It is off until --profile (or Profiler::SetEnabled) turns it on. An off scope costs one
-     * relaxed atomic load. An on scope costs two clock reads and three stores into the
-     * calling thread's own table: no lock, no allocation after the first call on a thread.
-     * Shipping builds compile every scope out.
-     *
-     * Profiler::Report gives the table: Engine prints it at exit with --profile.
-     */
-    class Profiler
+#if WITH_PROFILER
+
+    /** Captures of a running game. Every function is safe on any thread. */
+    class CORE_API Profiler
     {
     public:
-        /** The most scopes (different names) that one run can have. */
-        static constexpr uint32 MaxScopes = 256;
-
-        static CORE_API bool IsEnabled();
-        static CORE_API void SetEnabled(bool t_On);
-
-        /** The id of a scope name. The name must stay valid for the whole run (a string literal). */
-        static CORE_API uint32 Register(const char* t_Name);
-
-        /** Add one timed call to the calling thread's table. */
-        static CORE_API void Record(uint32 t_Id, int64 t_Nanoseconds);
-
-        /** Forget every recorded call (the names stay). */
-        static CORE_API void Reset();
-
         /**
-         * A table of every scope, slowest total first: calls, total, average and max in
-         * milliseconds, and each total as a share of t_WallSeconds when that is above 0.
-         * Times add up across threads, so a total can pass the wall time.
+         * Start to record. The capture is t_Path (.flingprof) with a summary next to it
+         * (.summary.json). A relative path is in the project folder. Empty: a new file in Saved/Profiles.
+         *
+         * @return The full path of the capture. Empty if one is already recording, or if the
+         *         file cannot be written (the log says which)
          */
-        static CORE_API String Report(double t_WallSeconds);
+        static String StartCapture(StringView t_Path = {});
+
+        /** Stop recording. The files are finished in the background, and the log says when. */
+        static void StopCapture();
+
+        static bool IsCapturing();
     };
 
-    /** The timer behind FLING_PROFILE_SCOPE. */
-    class ProfileScope
+    namespace Detail
     {
-    public:
-        explicit ProfileScope(const uint32 t_Id) : m_Id(t_Id), m_On(Profiler::IsEnabled())
+        /** What the scopes do now: 0 is nothing. Bit 0: totals (--profile). The other bits: the number of the capture.
+         */
+        extern CORE_API std::atomic<uint32> g_ProfilerMode;
+
+        /** One FLING_PROFILE_SCOPE or FLING_PROFILE_COUNTER in the code. */
+        struct ProfileSite
         {
-            if (m_On)
-            {
-                m_Start = std::chrono::steady_clock::now();
-            }
-        }
+            const char* Name;
+            /** The id of the name. 0 until the first call that records. */
+            std::atomic<uint32> Id{0};
+        };
 
-        ~ProfileScope()
+        /** The timer behind FLING_PROFILE_SCOPE. Off, it costs one relaxed atomic load. */
+        class ProfileScope
         {
-            if (m_On)
+        public:
+            explicit ProfileScope(ProfileSite& t_Site) : m_Mode(g_ProfilerMode.load(std::memory_order_relaxed))
             {
-                const auto Elapsed = std::chrono::steady_clock::now() - m_Start;
-                Profiler::Record(m_Id, std::chrono::duration_cast<std::chrono::nanoseconds>(Elapsed).count());
+                if (m_Mode != 0) [[unlikely]]
+                {
+                    Begin(SiteId(t_Site), 0);
+                }
             }
-        }
 
-        ProfileScope(const ProfileScope&) = delete;
-        ProfileScope& operator=(const ProfileScope&) = delete;
+            /** t_Id is from ProfilerBackend::RegisterName. t_Number is a frame or tick number, or 0. */
+            explicit ProfileScope(const uint32 t_Id, const uint64 t_Number = 0)
+                : m_Mode(g_ProfilerMode.load(std::memory_order_relaxed))
+            {
+                if (m_Mode != 0) [[unlikely]]
+                {
+                    Begin(t_Id, t_Number);
+                }
+            }
 
-    private:
-        uint32 m_Id;
-        bool m_On;
-        std::chrono::steady_clock::time_point m_Start;
-    };
-} // namespace Fling
+            ~ProfileScope()
+            {
+                if (m_Mode != 0) [[unlikely]]
+                {
+                    End();
+                }
+            }
 
-#define FLING_PROFILE_CONCAT_INNER(A, B) A##B
-#define FLING_PROFILE_CONCAT(A, B) FLING_PROFILE_CONCAT_INNER(A, B)
-/** Time the rest of the enclosing block. Name is a string literal. */
-#define FLING_PROFILE_SCOPE(Name)                                                                                      \
-    static const uint32 FLING_PROFILE_CONCAT(FlingProfileId, __LINE__) = ::Fling::Profiler::Register(Name);            \
-    ::Fling::ProfileScope FLING_PROFILE_CONCAT(FlingProfileScope,                                                      \
-                                               __LINE__)(FLING_PROFILE_CONCAT(FlingProfileId, __LINE__))
+            ProfileScope(const ProfileScope&) = delete;
+            ProfileScope& operator=(const ProfileScope&) = delete;
+
+        private:
+            static CORE_API uint32 SiteId(ProfileSite& t_Site);
+            CORE_API void Begin(uint32 t_Id, uint64 t_Number);
+            CORE_API void End();
+
+            // Only m_Mode is set when the profiler is off
+            uint32 m_Mode;
+            uint32 m_Id;
+            uint64 m_Number;
+            int64 m_StartNs;
+            uint64 m_Allocations;
+            uint64 m_Frees;
+            uint64 m_AllocatedBytes;
+        };
+
+        CORE_API void RecordCounter(ProfileSite& t_Site, double t_Value);
+    } // namespace Detail
 
 #else
 
-// Compiled out (WITH_PROFILER is 0): a scope is nothing, and there is no Profiler class
+    // Compiled out: the calls stay valid and do nothing
+    class Profiler
+    {
+    public:
+        static String StartCapture(StringView = {}) { return {}; }
+        static void StopCapture() {}
+        static constexpr bool IsCapturing() { return false; }
+    };
+
+#endif
+} // namespace Fling
+
+#if WITH_PROFILER
+
+#define FLING_PROFILE_CONCAT_INNER(A, B) A##B
+#define FLING_PROFILE_CONCAT(A, B) FLING_PROFILE_CONCAT_INNER(A, B)
+
+/** Time the rest of the enclosing block. Name is a string literal. Scopes with one name add up. */
+#define FLING_PROFILE_SCOPE(Name)                                                                                      \
+    static constinit ::Fling::Detail::ProfileSite FLING_PROFILE_CONCAT(FlingProfileSite, __LINE__){"" Name};           \
+    const ::Fling::Detail::ProfileScope FLING_PROFILE_CONCAT(FlingProfileScope, __LINE__)                              \
+    {                                                                                                                  \
+        FLING_PROFILE_CONCAT(FlingProfileSite, __LINE__)                                                               \
+    }
+
+/**
+ * Record one sample of a number (an entity count, a queue length). Name is a string literal.
+ * Value is evaluated only while a capture records.
+ */
+#define FLING_PROFILE_COUNTER(Name, Value)                                                                             \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (::Fling::Detail::g_ProfilerMode.load(std::memory_order_relaxed) > 1) [[unlikely]]                          \
+        {                                                                                                              \
+            static constinit ::Fling::Detail::ProfileSite FlingProfileSite{"" Name};                                   \
+            ::Fling::Detail::RecordCounter(FlingProfileSite, static_cast<double>(Value));                              \
+        }                                                                                                              \
+    } while (false)
+
+#else
+
 #define FLING_PROFILE_SCOPE(Name) ((void)0)
+#define FLING_PROFILE_COUNTER(Name, Value) ((void)sizeof(Value))
 
 #endif

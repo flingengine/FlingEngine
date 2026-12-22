@@ -1,5 +1,6 @@
 #include "FlingIntegers.h"
 #include "FrameSync.h"
+#include "GpuProfiler.h"
 #include "Instance.h"
 #include "Logger.h"
 #include "LogicalDevice.h"
@@ -128,8 +129,10 @@ namespace Fling
         CreateInfo.pEnabledFeatures = &DevicesFeatures;
 
         // Set the enabled extensions
-        CreateInfo.enabledExtensionCount = static_cast<uint32>(m_Instance->GetEnabledExtensions().size());
-        CreateInfo.ppEnabledExtensionNames = m_Instance->GetEnabledExtensions().data();
+        std::vector<const char*> Extensions = m_Instance->GetEnabledExtensions();
+        GpuProfiler::AddDeviceExtensions(m_PhysicalDevice->GetVkPhysicalDevice(), Extensions);
+        CreateInfo.enabledExtensionCount = static_cast<uint32>(Extensions.size());
+        CreateInfo.ppEnabledExtensionNames = Extensions.data();
 
         if (m_Instance->IsValidationEnabled())
         {

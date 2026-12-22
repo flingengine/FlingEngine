@@ -59,6 +59,9 @@ namespace Fling
          * Shared, so a result that arrives after the editor is gone writes nowhere.
          */
         std::shared_ptr<String> m_ScreenshotStatus = std::make_shared<String>();
+
+        /** The last profile capture started with the GPU Options button. */
+        String m_ProfilePath;
         bool m_DisplayComponentEditor = true;
         bool m_DisplayWorldOutline = true;
         bool m_DisplayWindowOptions = false;
