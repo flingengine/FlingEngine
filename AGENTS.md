@@ -23,7 +23,9 @@ platform setup (Vulkan SDK, GLFW, etc.).
   (e.g. `cmake --build build --parallel`).
 - `-DDEFINE_SHIPPING=ON` strips dev-only code gated behind `#ifdef FLING_SHIPPING`.
 - The build compiles shaders to `build/Shaders` (`fling_add_shaders`). Do not
-  commit `.spv` files.
+  commit `.spv` files. It also generates the C++ side of each shader program.
+  Shaders, `.surface` files (the look of a material) and live changes to both:
+  [`Skills/shaders.md`](Skills/shaders.md).
 - Full detail: [`Skills/building.md`](Skills/building.md).
 
 ## Tests
@@ -181,8 +183,8 @@ into `Skills/`.
 - Live iteration (a designer and an agent in the running game): the missing features (picking,
   debug shapes, triggers, edit commands, remote control, hot reload), and which code is runtime,
   dev tools or editor: [`Plans/live-iteration.md`](Plans/live-iteration.md).
-- Shader programs: C++ structs, bindings and layouts generated from the compiled shaders with
-  SPIRV-Cross, the `ShaderProgram` class that uses them, and material shaders made at run time:
+- Shader programs (done): why the C++ side of a shader is generated, and how surfaces were designed.
+  The rules are in [`Skills/shaders.md`](Skills/shaders.md):
   [`Plans/shader-programs.md`](Plans/shader-programs.md).
 
 ## Contribution conventions

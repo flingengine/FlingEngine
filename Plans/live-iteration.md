@@ -50,7 +50,7 @@ not go in Editor. A panel that has logic of its own is a sign that the logic is 
 | Rays and bounds | `Aabb` and `Frustum` are in Graphics. No ray type | `Ray`, `Aabb`, intersection tests in Core | | |
 | Pick a mesh | None. `Model` keeps its vertices on the CPU, and `MeshDrawItem::Key` is the entity | | `ScenePick` in Graphics | Click and hover |
 | Ray casts for gameplay | None in the provider interface | Physics queries | | |
-| Debug shapes | None. `DebugSubpass` draws meshes that have a Debug material, its pipeline is commented out, and its shaders are not in the repo | | `DebugDraw`, and a pass in Graphics | Toggles, labels |
+| Debug shapes | None. The old `DebugSubpass`, which nothing used, is deleted | | `DebugDraw`, and a pass in Graphics | Toggles, labels |
 | Trigger zones | None. Every collider is solid | `TriggerVolume`, enter and exit events | Draws its shape | Resize handles |
 | Game camera | A game sets only yaw and pitch (`CameraView`). FOV is a constant in `FirstPersonCamera`, and the debug camera owns the position | A camera component | | Fly camera |
 | Edit commands, undo | None. Panels write the storage, and are read only in play | | Engine | Panels use them |
@@ -58,7 +58,7 @@ not go in Editor. A panel that has logic of its own is a sign that the logic is 
 | Remote control | None | | `Remote` module, `fling` CLI | |
 | Placement on a surface | None | Pure function in Engine | `spawn --on-surface` | Ghost preview |
 | Fire, smoke, glow | No particles, no emissive materials, no transparent pass | Graphics, later | | |
-| Hot reload | `DynamicLibrary` only | | Engine, Application | A status line |
+| Hot reload | Shaders, surfaces and materials are done ([`Skills/shaders.md`](../Skills/shaders.md)). For C++: `DynamicLibrary` only | | Engine, Application | A status line |
 
 ## Design
 

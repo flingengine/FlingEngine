@@ -829,6 +829,7 @@ ctest --test-dir build            # add -C <Debug|Release> for Visual Studio
 Options: `-DDEFINE_SHIPPING=ON` (sets `FLING_SHIPPING`, removes input recording),
 `-DFLING_BUILD_TESTS=OFF`, `-DFLING_PHYSICS_PROVIDER=Jolt|Bullet|None`,
 `-DFLING_VALIDATE_SCHEDULE=OFF`. Shaders compile to `build/Shaders`; never commit `.spv`.
+C++ uses a shader through its generated header, and a material names a `.surface` file (`Skills/shaders.md`).
 
 On Windows, run these from a Developer Command Prompt (MSVC tools and the Vulkan SDK on
 the path). With Ninja (`cmake -G Ninja ...`) the Sandbox binary is

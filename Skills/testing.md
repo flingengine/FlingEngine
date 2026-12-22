@@ -13,7 +13,8 @@ Graphics relinks `ApplicationTests` and leaves `CoreTests` alone.
 | `EngineTests` | `Fling::Engine` | `FlingTests/Engine/`: reflection, the type registry, world save/load, `Transform`, ECS systems |
 | `PhysicsTests` | `Fling::Physics` + the selected provider | `FlingTests/Physics/`: `PhysicsCoreTests.cpp`: the clock, requests, and body bookkeeping, with a recording provider. `PhysicsProviderTests.cpp`: tests every provider must pass, including determinism, save/restore, and a golden hash that must match on every platform |
 | `ApplicationTests` | `Fling::Application` | `FlingTests/Application/`: `Fling::Engine` smoke test (`Engine.h` lives in Application) |
-| `GraphicsTests` | `Fling::Graphics` | `FlingTests/Graphics/`: interpolation in every exec mode, the present mode choice, render proxies |
+| `GraphicsTests` | `Fling::Graphics` | `FlingTests/Graphics/`: interpolation in every exec mode, the present mode choice, render proxies, culling, shader programs, surfaces and materials |
+| `ShaderReflectTests` | `Fling::ShaderReflect` | `FlingTests/ShaderReflect/`: reflection of SPIR-V, the generated C++ header (compared with `Golden/`), and `.surface` files. It runs `glslangValidator` |
 | `SandboxExampleTests` | `Fling::Engine` plus four Sandbox system sources | `FlingTests/SandboxExample/`: the Sandbox look camera and stasis (`LookCameraTests.cpp`, `StasisTests.cpp`). It compiles `CameraStatusSystem.cpp`, `LookCameraSystem.cpp`, `LookCameraViewSystem.cpp` and `StasisSystem.cpp` from `Sandbox/Gameplay/src/Systems/`; no engine test target compiles Sandbox code |
 
 Editor has no test executable. Add one only when that module has a real test: a `.cpp` under `FlingTests/<Module>/` is enough, once `fling_add_module_tests` is called for that module. `SandboxExampleTests` is the one test target added by hand (`add_executable` in `FlingTests/CMakeLists.txt`).
@@ -219,7 +220,9 @@ old file.
 `--offscreen` needs a Vulkan driver, but a software one is enough: Mesa's lavapipe
 (`llvmpipe`, package `mesa-vulkan-drivers` on Ubuntu) renders the Sandbox at 640x360
 in about 5 s for 30 ticks. The same flags give the same image in every exec mode.
-`FLING_TEST_OFFSCREEN=ON` adds the CTest `Sandbox: offscreen screenshots`; it is off by
+`FLING_TEST_OFFSCREEN=ON` adds the CTests `Sandbox: offscreen screenshots`,
+`Sandbox: offscreen blend points` and `Sandbox: offscreen surfaces` (moving surfaces, with and
+without culling); it is off by
 default because CI machines may have no Vulkan driver. `Sandbox: headless state dump`
 always runs.
 

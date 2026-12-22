@@ -1,6 +1,8 @@
 # Shader programs: C++ bindings generated from the shaders
 
-Status: not started. This plan replaces the hand-written C++ copy of each shader's interface.
+Status: done, all six phases. The rules for daily work are in [`Skills/shaders.md`](../Skills/shaders.md). This file keeps
+the reasons. "What exists today" describes the code before this work, and the names in the examples below can differ from
+the code: `Deferred/mrt` is now the surface template in `Assets/Shaders/Surface/`.
 
 ## Goal
 
@@ -368,6 +370,15 @@ When phase 3 is done, move the rules to `Skills/` (how to add a shader and a pro
   the level loads. Do not add options that multiply the number of variants.
 
 ## Open questions
+
+Decided while this was built:
+
+1. `PBRDefault` and `CubeMapReflections` stay, with generated headers. No code loads them.
+2. `DebugSubpass` is deleted. Nothing made one, and `feature/debug-draw` deletes it too.
+3. `ShaderProgram` stays private to Graphics. Surfaces are the way for a game to add shaders, so `Material.h` is now a
+   public header. A public interface for passes waits for a game that needs one.
+
+The questions as they were:
 
 1. `PBRDefault` and `CubeMapReflections` are compiled but no code loads them. Delete them, or keep them for a forward
    pass? The plan generates headers for them until that is decided.

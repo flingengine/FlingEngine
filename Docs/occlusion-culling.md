@@ -38,7 +38,8 @@ frame (or a new buffer) draws everything in the second pass.
 The test must never hide a visible mesh. It uses the nearest depth of the mesh's bounding box,
 the farthest depth under the box's screen rectangle (a pyramid level that covers it with 2 x 2
 texels), and a small bias (`Occlusion::DepthBias`). A box that reaches the camera's plane is never
-hidden. Both phases write every slot's command, so the recorded draw calls do not change from frame
+hidden. The surface of a mesh can move its vertices (`Skills/shaders.md`): `BoundsMax.w` is the farthest that it
+moves one, and every test grows the world box by it. Both phases write every slot's command, so the recorded draw calls do not change from frame
 to frame. A resize makes the pyramid again (`OffscreenSubpass::OnSwapchainResized`).
 
 ## Blending on the GPU
