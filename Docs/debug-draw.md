@@ -23,7 +23,7 @@ Shipping builds have no debug shapes.
    `Physics.DrawColliders`. It uses the drawn position, between two ticks
    (`Interpolate::DrawnWorld`), so a shape stays on its mesh.
 3. `Graphics.PublishSnapshot` moves the lines to `RenderSnapshot::DebugLines`. A shape lasts one frame.
-4. `DebugLineSubpass` draws each line as a quad (`Assets/Shaders/Debug/`), with a width in pixels.
+4. `DebugLineSubpass` draws each line as a quad (`Assets/Shaders/DebugDraw/`), with a width in pixels.
    The fragment shader compares its depth with the depth of the G-buffer.
 
 Debug shapes are presentation, not simulation state: no tick can read them, and the state hash is

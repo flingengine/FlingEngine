@@ -685,9 +685,9 @@ namespace Fling
             if (t_Conf & PipelineFlags::DEBUG)
             {
                 std::shared_ptr<Fling::Shader> DebugVert =
-                    Shader::Create(AssetPath("Debug/debug_line.vert.spv"), m_LogicalDevice);
+                    Shader::Create(AssetPath("DebugDraw/debug_line.vert.spv"), m_LogicalDevice);
                 std::shared_ptr<Fling::Shader> DebugFrag =
-                    Shader::Create(AssetPath("Debug/debug_line.frag.spv"), m_LogicalDevice);
+                    Shader::Create(AssetPath("DebugDraw/debug_line.frag.spv"), m_LogicalDevice);
                 Subpasses.emplace_back(std::make_unique<DebugLineSubpass>(
                     m_LogicalDevice, m_SwapChain, m_State->m_RenderPass, m_Camera, OffscreenBuf, DebugVert, DebugFrag));
             }

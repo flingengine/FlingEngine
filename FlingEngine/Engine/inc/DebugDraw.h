@@ -11,7 +11,7 @@ namespace Fling
 {
     /**
      * One wide line in world space. The GPU reads an array of these: the std430 layout of
-     * DebugLine in Assets/Shaders/Debug/debug_line.vert.
+     * DebugLine in Assets/Shaders/DebugDraw/debug_line.vert.
      */
     struct DebugLine
     {
