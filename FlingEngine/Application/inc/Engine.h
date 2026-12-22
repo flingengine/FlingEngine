@@ -16,6 +16,7 @@
 #include "RunSettings.h"
 #include "Stats.h"
 #include "Threading/FrameLimiter.h"
+#include "Threading/JobSystem.h"
 #include "Timing.h"
 #include "World.h"
 
@@ -173,6 +174,9 @@ namespace Fling
          * Persistent world object that can be used to load levels, entities, etc. The engine
          * owns it. The game and the debug UI keep a weak_ptr to it.
          */
+        /** The workers of parallel loops (--workers). Above m_World, so it is destroyed after it. */
+        std::unique_ptr<JobSystem> m_Jobs;
+
         std::shared_ptr<World> m_World;
 
         /**

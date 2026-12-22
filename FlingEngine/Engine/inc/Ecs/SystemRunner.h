@@ -21,6 +21,7 @@ namespace Fling
     class DeferredCommands;
     class HeldValues;
     struct BlendFrame;
+    class JobSystem;
     class SystemRegistry;
 
     struct SystemRunnerConfig
@@ -146,6 +147,13 @@ namespace Fling
 
         /** Calls OnPlayEnd on each system that runs in the role. */
         void PlayEnd(WorldRole role);
+
+        /**
+         * Set the workers that the systems' parallel loops run on. With none (the default),
+         * they run on the thread of the system. It must outlive the runner. Call it with no
+         * system running.
+         */
+        void SetJobSystem(JobSystem* t_Jobs) { m_Jobs = t_Jobs; }
 
         /**
          * Set the function that fills the input of each fixed tick. The runner calls it once
@@ -287,6 +295,10 @@ namespace Fling
         uint64 m_RateBaseTick = 0;
         int64 m_RateBaseNs = 0;
 
+        JobSystem* m_Jobs = nullptr;
+
+        /** The profiler scope of each system, by system index. */
+        std::vector<uint32> m_ProfileIds;
         TickInputSource m_TickInputSource;
 
         StateHasher m_StateHasher;

@@ -11,6 +11,7 @@
 #include "MathUtils.h"
 #include "Misc/SimulationCheck.h"
 #include "PlatformTime.h"
+#include "Profiler.h"
 
 #include <algorithm>
 #include <cassert>
@@ -68,6 +69,14 @@ namespace Fling
 
     void SystemRunner::Create()
     {
+#if WITH_PROFILER
+        // One profiler scope for each system, named for it, so --profile shows where the time goes
+        m_ProfileIds.resize(m_Systems.Size());
+        for (uint32 i = 0; i < m_Systems.Size(); ++i)
+        {
+            m_ProfileIds[i] = Profiler::Register(m_Systems.At(i).Describe().Info.Name);
+        }
+#endif
         assert(!m_Created);
         AddSingletons(m_Storage, RunnerWritten<UpdateRate::Fixed>{});
         m_Storage.Singleton<SimTime>() = SimTime{.Tick = 0, .FixedDeltaNs = m_Config.FixedStep().count()};
@@ -213,9 +222,9 @@ namespace Fling
         // A variable rate system gets its own storage and no commands, as in a frame
         if (IsFixed(system))
         {
-            return SystemContextBase(m_Storage, &m_Commands[system]);
+            return SystemContextBase(m_Storage, &m_Commands[system], nullptr, nullptr, m_Jobs);
         }
-        return SystemContextBase(*m_FrameStorage, nullptr, m_BlendFrom, m_BlendTo);
+        return SystemContextBase(*m_FrameStorage, nullptr, m_BlendFrom, m_BlendTo, m_Jobs);
     }
 
     uint32 SystemRunner::RunFixed(const std::chrono::nanoseconds realDelta, const WorldRole role)
@@ -438,7 +447,11 @@ namespace Fling
                     SystemContextBase ctx(fixed ? m_Storage : *m_FrameStorage,
                                           fixed ? &m_Commands[i] : nullptr,
                                           fixed ? nullptr : m_BlendFrom,
-                                          fixed ? nullptr : m_BlendTo);
+                                          fixed ? nullptr : m_BlendTo,
+                                          m_Jobs);
+#if WITH_PROFILER
+                    const ProfileScope timer(m_ProfileIds[i]);
+#endif
                     if (fixed)
                     {
                         m_Systems.At(i).RunFixedUpdate(ctx);

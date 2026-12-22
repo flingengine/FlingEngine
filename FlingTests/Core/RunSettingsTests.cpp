@@ -3,6 +3,7 @@
 #include "RunSettings.h"
 #include "SimRate.h"
 #include "Strings/String.h"
+#include "Threading/JobSystem.h"
 
 #include <catch2/catch_all.hpp>
 #include <map>
@@ -166,7 +167,8 @@ TEST_CASE("Run settings: the command line wins over the config file, which wins 
     REQUIRE(Settings.Describe() ==
             "tick rate 20 Hz (command line), exec inline (command line), frame cap 75 fps "
             "(command line), vsync on (command line), interpolation on (command line), "
-            "frustum culling on (command line), occlusion culling on (command line), gpu blend on (default)");
+            "frustum culling on (command line), occlusion culling on (command line), gpu blend on (default), workers " +
+                std::to_string(JobSystem::DefaultWorkerCount()) + " (default)");
 
     // A key with no value is the default
     REQUIRE(Resolve({}, RunSettingsConfig{}, Settings, Error));
@@ -174,7 +176,8 @@ TEST_CASE("Run settings: the command line wins over the config file, which wins 
     REQUIRE(Settings.Describe() ==
             "tick rate 30 Hz (default), exec threaded (default), frame cap 144 fps (the "
             "monitor's refresh rate), vsync on (default), interpolation on (default), "
-            "frustum culling on (default), occlusion culling on (default), gpu blend on (default)");
+            "frustum culling on (default), occlusion culling on (default), gpu blend on (default), workers " +
+                std::to_string(JobSystem::DefaultWorkerCount()) + " (default)");
 }
 
 TEST_CASE("Run settings: every config key is read by its name", "[RunSettings]")
@@ -355,4 +358,24 @@ TEST_CASE("Run settings: the frame limiter keeps the lower of the cap and the di
         Settings.ResolveFrameCap(0u);
         REQUIRE_FALSE(Settings.MonitorHz.has_value());
     }
+}
+
+TEST_CASE("Run settings: the worker threads", "[RunSettings]")
+{
+    RunSettings Settings;
+    String Error;
+    REQUIRE(Resolve({}, {}, Settings, Error));
+    REQUIRE(Settings.Workers == JobSystem::DefaultWorkerCount());
+
+    REQUIRE(Resolve({}, RunSettingsConfig{.Workers = "3"}, Settings, Error));
+    REQUIRE(Settings.Workers == 3);
+    REQUIRE(Settings.WorkersSource == SettingSource::Config);
+
+    // The flag wins, and 0 is valid
+    REQUIRE(Resolve({"--workers", "0"}, RunSettingsConfig{.Workers = "3"}, Settings, Error));
+    REQUIRE(Settings.Workers == 0);
+    REQUIRE(Settings.WorkersSource == SettingSource::CommandLine);
+
+    REQUIRE_FALSE(Resolve({"--workers", "64"}, {}, Settings, Error));
+    REQUIRE_FALSE(Resolve({}, RunSettingsConfig{.Workers = "many"}, Settings, Error));
 }

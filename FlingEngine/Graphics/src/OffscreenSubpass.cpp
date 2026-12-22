@@ -15,13 +15,21 @@
 #include "PreCullView.h"
 #include "Profiler.h"
 #include "SwapChain.h"
+#include "Threading/JobSystem.h"
 #include "UniformBufferObject.h"
+#include "VulkanApp.h"
 
 #include <algorithm>
 #include <cstring>
 
 namespace Fling
 {
+    namespace
+    {
+        /** The meshes that one job of a loop over the snapshot does. */
+        constexpr size_t MeshesPerJob = 1024;
+    } // namespace
+
     namespace
     {
         /** The binding of the world matrix buffer in mrt.vert */
@@ -292,15 +300,21 @@ namespace Fling
         // (With the GPU blend, the cull shader makes it: this keeps no matrix for that mesh.)
         const bool bGpuBlend = GpuBlendActive();
         m_Worlds.resize(t_Snapshot.Meshes.size());
-        for (size_t i = 0; i < t_Snapshot.Meshes.size(); ++i)
-        {
-            const MeshDrawItem& Item = t_Snapshot.Meshes[i];
-            if (bGpuBlend && Item.HasBlend)
-            {
-                continue;
-            }
-            m_Worlds[i] = Item.ResolveWorld(t_Snapshot.BlendAlpha);
-        }
+        JobSystem::ParallelFor(VulkanApp::Get().GetJobSystem(),
+                               t_Snapshot.Meshes.size(),
+                               MeshesPerJob,
+                               [&](const size_t t_Begin, const size_t t_End)
+                               {
+                                   for (size_t i = t_Begin; i < t_End; ++i)
+                                   {
+                                       const MeshDrawItem& Item = t_Snapshot.Meshes[i];
+                                       if (bGpuBlend && Item.HasBlend)
+                                       {
+                                           continue;
+                                       }
+                                       m_Worlds[i] = Item.ResolveWorld(t_Snapshot.BlendAlpha);
+                                   }
+                               });
     }
 
     void OffscreenSubpass::CullMeshes(const RenderSnapshot& t_Snapshot)
@@ -308,7 +322,11 @@ namespace Fling
         // A change of the visible set needs no new recording: WriteDrawCommands gives each
         // recorded indirect draw its instance count (0 or 1) for this frame
         const Frustum& View = m_View = Frustum::FromViewProjection(m_CameraViewProjection);
-        m_Culler.Cull(t_Snapshot.Meshes, m_ItemSlots, m_Worlds, m_FrustumCulling ? &View : nullptr);
+        m_Culler.Cull(t_Snapshot.Meshes,
+                      m_ItemSlots,
+                      m_Worlds,
+                      m_FrustumCulling ? &View : nullptr,
+                      VulkanApp::Get().GetJobSystem());
         // The next frame's Graphics.PublishSnapshot skips the blend of what is far outside this view
         PreCullView::Set(m_FrustumCulling ? &View : nullptr);
     }
@@ -325,40 +343,49 @@ namespace Fling
             Empty.Info = glm::uvec4(IsDrawable(Mesh) ? Mesh.MeshModel->GetIndexCount() : 0u, 0u, 0u, 0u);
             Slots[Slot] = Empty;
         }
-        for (size_t i = 0; i < t_Snapshot.Meshes.size() && i < m_ItemSlots.size(); ++i)
-        {
-            const uint32 Slot = m_ItemSlots[i];
-            const GpuMesh& Mesh = m_GpuMeshes[Slot];
-            if (!IsDrawable(Mesh))
+        // Each item writes its own slot
+        JobSystem::ParallelFor(
+            VulkanApp::Get().GetJobSystem(),
+            std::min(t_Snapshot.Meshes.size(), m_ItemSlots.size()),
+            MeshesPerJob,
+            [&](const size_t t_Begin, const size_t t_End)
             {
-                continue;
-            }
-            const Aabb& Bounds = Mesh.MeshModel->GetLocalBounds();
-            const MeshDrawItem& Item = t_Snapshot.Meshes[i];
-            OcclusionSlot& Out = Slots[Slot];
-            Out.BoundsMin = glm::vec4(Bounds.Min, 0.0f);
-            Out.BoundsMax = glm::vec4(Bounds.Max, 0.0f);
-            uint32 Flags = Bounds.IsValid() ? OcclusionSlot::HasBounds : 0u;
-            if (bGpuBlend && Item.HasBlend)
-            {
-                // The shader makes the matrix from the two ends and the factor, and with frustum culling on it
-                // also finds out if the mesh is in the view (the CPU has no matrix for it)
-                Flags |= OcclusionSlot::Blend;
-                Flags |= m_FrustumCulling ? OcclusionSlot::TestFrustum : OcclusionSlot::InView;
-                Out.FromPos = glm::vec4(Item.From.Position, 0.0f);
-                Out.FromRot =
-                    glm::vec4(Item.From.Rotation.x, Item.From.Rotation.y, Item.From.Rotation.z, Item.From.Rotation.w);
-                Out.FromScale = glm::vec4(Item.From.Scale, 0.0f);
-                Out.ToPos = glm::vec4(Item.To.Position, 0.0f);
-                Out.ToRot = glm::vec4(Item.To.Rotation.x, Item.To.Rotation.y, Item.To.Rotation.z, Item.To.Rotation.w);
-                Out.ToScale = glm::vec4(Item.To.Scale, 0.0f);
-            }
-            else if (m_Culler.IsVisible(Slot))
-            {
-                Flags |= OcclusionSlot::InView;
-            }
-            Out.Info.y = Flags;
-        }
+                for (size_t i = t_Begin; i < t_End; ++i)
+                {
+                    const uint32 Slot = m_ItemSlots[i];
+                    const GpuMesh& Mesh = m_GpuMeshes[Slot];
+                    if (!IsDrawable(Mesh))
+                    {
+                        continue;
+                    }
+                    const Aabb& Bounds = Mesh.MeshModel->GetLocalBounds();
+                    const MeshDrawItem& Item = t_Snapshot.Meshes[i];
+                    OcclusionSlot& Out = Slots[Slot];
+                    Out.BoundsMin = glm::vec4(Bounds.Min, 0.0f);
+                    Out.BoundsMax = glm::vec4(Bounds.Max, 0.0f);
+                    uint32 Flags = Bounds.IsValid() ? OcclusionSlot::HasBounds : 0u;
+                    if (bGpuBlend && Item.HasBlend)
+                    {
+                        // The shader makes the matrix from the two ends and the factor, and with frustum culling on it
+                        // also finds out if the mesh is in the view (the CPU has no matrix for it)
+                        Flags |= OcclusionSlot::Blend;
+                        Flags |= m_FrustumCulling ? OcclusionSlot::TestFrustum : OcclusionSlot::InView;
+                        Out.FromPos = glm::vec4(Item.From.Position, 0.0f);
+                        Out.FromRot = glm::vec4(
+                            Item.From.Rotation.x, Item.From.Rotation.y, Item.From.Rotation.z, Item.From.Rotation.w);
+                        Out.FromScale = glm::vec4(Item.From.Scale, 0.0f);
+                        Out.ToPos = glm::vec4(Item.To.Position, 0.0f);
+                        Out.ToRot =
+                            glm::vec4(Item.To.Rotation.x, Item.To.Rotation.y, Item.To.Rotation.z, Item.To.Rotation.w);
+                        Out.ToScale = glm::vec4(Item.To.Scale, 0.0f);
+                    }
+                    else if (m_Culler.IsVisible(Slot))
+                    {
+                        Flags |= OcclusionSlot::InView;
+                    }
+                    Out.Info.y = Flags;
+                }
+            });
     }
 
     void OffscreenSubpass::SetOcclusionDepth()

@@ -89,6 +89,9 @@ namespace Fling
      *                       (off). Overrides [Engine] OcclusionCulling
      *   --gpu-blend on|off  Blend the meshes that move between two ticks on the GPU (on) or on the CPU
      *                       (off). Needs occlusion culling. Overrides [Engine] GpuBlend
+     *   --workers N         N worker threads for the parallel loops of systems, 0 to 63. 0: each
+     *                       loop runs on the thread of its system. The result is the same with
+     *                       any number. Overrides [Engine] Workers
      *   --profile           Time the FLING_PROFILE_SCOPE scopes and print a table of them at exit
      *   --thread-jitter S:U --exec threaded only: sleep a random 0..U microseconds (seed S) before each wake
      *                       and after each publish on the game thread, and before each frame
@@ -183,6 +186,9 @@ namespace Fling
 
         /** --gpu-blend on or off. Empty: not on the command line. */
         std::optional<bool> GpuBlend;
+
+        /** --workers: the job system's worker threads. Empty: not on the command line. RunSettings checks the range. */
+        std::optional<uint32> Workers;
 
         /** --thread-jitter: the seed and the longest sleep in microseconds. 0 microseconds means off. */
         uint32 JitterSeed = 0;

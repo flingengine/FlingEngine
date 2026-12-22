@@ -317,6 +317,7 @@ a free game thread cuts it by the timeline, for 30000 ticks.
 | Built and tested | Not built |
 | --- | --- |
 | Typed order API, groups, one graph, checked-in schedule dump | A parallel executor for stages |
+| Job system, parallel loops inside a system (`ctx.ParallelForEach`) | |
 | Tick timeline, `TickStamp`, ledger, state hash, `--dump-ticks` | State snapshots and a resimulation runner |
 | Input by time and by recorded cut; two-sided input | Remote input, player mapping |
 | Published set, packet, mirror, three execution modes, interpolation between the latest two published states (`ReadBlend<T>`) | Extrapolation past the latest tick, teleport flags |

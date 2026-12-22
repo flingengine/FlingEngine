@@ -1,7 +1,6 @@
 #include "Interpolate.h"
 #include "Platform.h"
 #include "PreCullView.h"
-#include "Profiler.h"
 #include "Systems/PublishSnapshotSystem.h"
 #include "TransformUtil.h"
 
@@ -103,11 +102,39 @@ namespace Fling
             return true;
         }
 
+        /** Every field of one mesh's item. It runs in a job: it writes only item. */
+        template <typename Ctx>
+        void WriteMeshItem(Ctx& ctx,
+                           const Entity entity,
+                           const Transform& transform,
+                           const MeshRenderer& mesh,
+                           const Frustum* view,
+                           const float alpha,
+                           MeshDrawItem& item)
+        {
+            item.Key = entity.ToBits();
+            item.Mesh = mesh.Mesh;
+            item.Material = mesh.Material;
+            item.HasBlend = false;
+            if (LatestIfFarOutside(ctx, view, entity, item.World, item.WorldVersion))
+            {
+                return;
+            }
+            if (BlendPairOf(ctx, entity, item.From, item.To))
+            {
+                // The renderer makes the matrix: it changes every frame
+                item.HasBlend = true;
+                item.WorldVersion = 0;
+                return;
+            }
+            WorldOf(ctx, entity, transform, alpha, item.World, item.WorldVersion);
+        }
+
         /**
          * The next item of the frame. Items are reused, not cleared, so their path strings keep
          * their buffers and a steady frame does not allocate. Every field is written.
          */
-        MeshDrawItem& NextItem(std::vector<MeshDrawItem>& meshes, size_t& count)
+        [[maybe_unused]] MeshDrawItem& NextItem(std::vector<MeshDrawItem>& meshes, size_t& count)
         {
             if (count == meshes.size())
             {
@@ -119,7 +146,6 @@ namespace Fling
 
     void PublishSnapshotSystem::Update(Context& ctx) const
     {
-        FLING_PROFILE_SCOPE("Graphics.PublishSnapshot");
         RenderSnapshot& snapshot = ctx.Singleton<RenderSnapshot>();
         const float alpha = ctx.Singleton<const RealFrameTime>().BlendAlpha;
         size_t meshCount = 0;
@@ -129,25 +155,25 @@ namespace Fling
         snapshot.BlendAlpha = alpha;
         const Frustum* view = PreCullView::Get();
 
-        for (auto [entity, transform, mesh] : ctx.Query<const Transform, const MeshRenderer>())
         {
-            MeshDrawItem& item = NextItem(snapshot.Meshes, meshCount);
-            item.Key = entity.ToBits();
-            item.Mesh = mesh.Mesh;
-            item.Material = mesh.Material;
-            item.HasBlend = false;
-            if (LatestIfFarOutside(ctx, view, entity, item.World, item.WorldVersion))
+            // Item i is the i-th mesh of the query, whichever thread makes it. Grow only: the items
+            // past the meshes (the light gizmos) are written again below, and keep their strings
+            auto meshes = ctx.ParallelQuery<const Transform, const MeshRenderer>();
+            meshCount = meshes.Size();
+            if (snapshot.Meshes.size() < meshCount)
             {
-                continue;
+                snapshot.Meshes.resize(meshCount);
             }
-            if (BlendPairOf(ctx, entity, item.From, item.To))
-            {
-                // The renderer makes the matrix: it changes every frame
-                item.HasBlend = true;
-                item.WorldVersion = 0;
-                continue;
-            }
-            WorldOf(ctx, entity, transform, alpha, item.World, item.WorldVersion);
+            MeshDrawItem* items = snapshot.Meshes.data();
+            meshes.ForEach(
+                [items, view, alpha](auto& chunk)
+                {
+                    size_t index = chunk.FirstIndex();
+                    for (auto [entity, transform, mesh] : chunk)
+                    {
+                        WriteMeshItem(chunk, entity, transform, mesh, view, alpha, items[index++]);
+                    }
+                });
         }
 
         for (auto [entity, transform, light] : ctx.Query<const Transform, const PointLight>())

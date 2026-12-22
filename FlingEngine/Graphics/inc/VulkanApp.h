@@ -13,6 +13,8 @@
 
 namespace Fling
 {
+    class JobSystem;
+
     /** Configuration that can determine what render pipelines will be added to this application */
     enum PipelineFlags
     {
@@ -112,6 +114,13 @@ namespace Fling
          */
         void Update(float DeltaTime, const Fling::EntityStorage& t_Reg);
 
+        /**
+         * The workers that the passes' loops over the meshes run on. Null (the default): on
+         * the main thread. It must outlive the last Update.
+         */
+        void SetJobSystem(JobSystem* t_Jobs) { m_Jobs = t_Jobs; }
+        JobSystem* GetJobSystem() const { return m_Jobs; }
+
         inline FlingWindow* GetCurrentWindow() const { return m_CurrentWindow; }
         inline LogicalDevice* GetLogicalDevice() const { return m_LogicalDevice; }
         inline PhysicalDevice* GetPhysicalDevice() const { return m_PhysicalDevice; }
@@ -189,6 +198,8 @@ namespace Fling
         void Shutdown() override {}
 
     private:
+        JobSystem* m_Jobs = nullptr;
+
         /**
          * Prepare logical, physical and swap chain devices.
          * Prepares window based on the Fling Config

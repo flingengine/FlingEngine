@@ -9,6 +9,7 @@
 #include "FlingTypes.h"
 #include "HierarchyUtil.h"
 #include "Systems/TransformSystem.h"
+#include "Threading/JobSystem.h"
 
 #include <array>
 #include <catch2/catch_all.hpp>
@@ -235,4 +236,41 @@ TEST_CASE("Engine.Transform takes no memory from the global heap in a steady tic
 
     CHECK(g_Allocations.load() == 0);
     runner.Destroy();
+}
+
+TEST_CASE("A steady tick with a parallel loop takes no memory from the global heap", "[ecs][allocation][parallel]")
+{
+#if !FLING_TEST_COUNT_ALLOCATIONS
+    SKIP("ThreadSanitizer has its own global operator new");
+#else
+    const uint32 workers = GENERATE(0u, 3u);
+    JobSystem jobs(workers);
+    EntityStorage storage;
+    SystemRegistry systems;
+    systems.Add<TransformSystem>();
+    for (int i = 0; i < 4000; ++i)
+    {
+        const Entity e = storage.Create();
+        storage.Add<Transform>(e);
+        storage.Add<LocalToWorld>(e);
+    }
+    ScheduleResult schedule = systems.BuildSchedule();
+    REQUIRE(schedule.ErrorReport() == "");
+    SystemRunner runner(systems, std::move(schedule.Value), storage);
+    runner.SetJobSystem(&jobs);
+    runner.Create();
+    for (int i = 0; i < 100; ++i)
+    {
+        runner.RunTick(WorldRole::Play);
+    }
+
+    g_Allocations = 0;
+    g_CountAllocations = true;
+    for (int i = 0; i < 100; ++i)
+    {
+        runner.RunTick(WorldRole::Play);
+    }
+    g_CountAllocations = false;
+    REQUIRE(g_Allocations.load() == 0);
+#endif
 }

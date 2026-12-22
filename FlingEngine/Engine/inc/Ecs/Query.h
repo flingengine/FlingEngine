@@ -386,6 +386,89 @@ namespace Fling
             }
         }
 
+        /** True if a row of this query can fail a check (a Sparse or Enableable type). */
+        static constexpr bool ChecksRows = MayCheckRows;
+
+        /** True if the query can be cut into slices: it walks archetypes, not a sparse set. */
+        static constexpr bool CanSlice = !SparseDriven;
+
+        /** A run of rows of one chunk, for a parallel loop. Valid while the query is, with no structural change. */
+        struct Slice
+        {
+            const Detail::Archetype* Arch = nullptr;
+            const Detail::Chunk* Chunk = nullptr;
+            uint32 Begin = 0;
+            uint32 End = 0;
+            /** The rows of the query in the slices before this one. */
+            size_t FirstRow = 0;
+            std::array<std::byte*, GetCount == 0 ? 1 : GetCount> Columns{};
+        };
+
+        /**
+         * Append the query's rows to t_Out, in the order that the query visits them, as slices
+         * of at most t_MaxRows rows. A slice does not cross a chunk. The slices depend only on
+         * the storage, so they are the same whatever runs them.
+         */
+        void AppendSlices(std::vector<Slice>& t_Out, const uint32 t_MaxRows) const
+        {
+            static_assert(CanSlice, "A query that needs a Sparse component cannot be cut into slices. Use Query.");
+            size_t firstRow = 0;
+            for (size_t a = 0; a < m_ArchCount; ++a)
+            {
+                const Detail::Archetype& arch = *(*m_Matches)[a];
+                size_t rowsLeft = Detail::QueryRowLimit(m_RowStart, a);
+                for (size_t c = 0; c < arch.Chunks.size() && rowsLeft > 0; ++c)
+                {
+                    const Detail::Chunk& chunk = *arch.Chunks[c];
+                    const uint32 count = static_cast<uint32>(Math::Min<size_t>(chunk.Count, rowsLeft));
+                    rowsLeft -= count;
+                    Slice slice{&arch, &chunk, 0, 0, 0, {}};
+                    for (size_t i = 0; i < GetCount; ++i)
+                    {
+                        const int32 column = arch.ColumnOf(m_GetIds[i]);
+                        slice.Columns[i] = column >= 0 ? chunk.Columns[static_cast<size_t>(column)] : nullptr;
+                    }
+                    for (uint32 begin = 0; begin < count; begin += slice.End - slice.Begin)
+                    {
+                        slice.Begin = begin;
+                        slice.End = begin + Math::Min(t_MaxRows, count - begin);
+                        slice.FirstRow = firstRow;
+                        firstRow += slice.End - slice.Begin;
+                        t_Out.push_back(slice);
+                    }
+                }
+            }
+        }
+
+        /** True if a row of a slice passes the query's per-row checks. */
+        FLING_QUERY_INLINE bool SlicePasses(const Slice& t_Slice, const uint32 t_Row) const
+        {
+            if constexpr (MayCheckRows)
+            {
+                return !m_PerRowChecks ||
+                       RowPassesChecks(*t_Slice.Arch, *t_Slice.Chunk, t_Slice.Chunk->Entities[t_Row], t_Row);
+            }
+            else
+            {
+                (void)t_Slice;
+                (void)t_Row;
+                return true;
+            }
+        }
+
+        /** The item of one row of a slice. */
+        FLING_QUERY_INLINE Item SliceItem(const Slice& t_Slice, const uint32 t_Row) const
+        {
+            return SliceItem(t_Slice, t_Row, std::index_sequence_for<Ts...>{});
+        }
+
+        /** As Each, for the rows of one slice. */
+        template <typename Fn>
+        void EachInSlice(const Slice& t_Slice, Fn&& fn) const
+        {
+            EachInSlice(t_Slice, fn, std::index_sequence_for<Ts...>{});
+        }
+
         Iterator begin() const { return Iterator(this, false); }
 
         Iterator end() const { return Iterator(this, true); }
@@ -482,6 +565,38 @@ namespace Fling
                 if constexpr (TakesEntity)
                 {
                     fn(chunk.Entities[row], std::get<I>(bases)[row]...);
+                }
+                else
+                {
+                    fn(std::get<I>(bases)[row]...);
+                }
+            }
+        }
+
+        template <size_t... I>
+        Item SliceItem(const Slice& t_Slice, const uint32 t_Row, std::index_sequence<I...>) const
+        {
+            return Item{t_Slice.Chunk->Entities[t_Row],
+                        reinterpret_cast<std::remove_const_t<Ts>*>(t_Slice.Columns[I])[t_Row]...};
+        }
+
+        template <typename Fn, size_t... I>
+        void EachInSlice(const Slice& t_Slice, Fn& fn, std::index_sequence<I...>) const
+        {
+            constexpr bool TakesEntity = std::is_invocable_v<Fn&, Entity, Ts&...>;
+            [[maybe_unused]] const std::tuple<std::remove_const_t<Ts>*...> bases{
+                reinterpret_cast<std::remove_const_t<Ts>*>(t_Slice.Columns[I])...};
+
+            const uint32 end = t_Slice.End;
+            for (uint32 row = t_Slice.Begin; row < end; ++row)
+            {
+                if (!SlicePasses(t_Slice, row))
+                {
+                    continue;
+                }
+                if constexpr (TakesEntity)
+                {
+                    fn(t_Slice.Chunk->Entities[row], std::get<I>(bases)[row]...);
                 }
                 else
                 {
