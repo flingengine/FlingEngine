@@ -611,7 +611,6 @@ namespace Fling
 
                 ParsedMessage Message;
                 Message.Recorded.TimeSeconds = Time;
-                Message.Recorded.FileTick = Tick ? *Tick : -1;
                 Message.Recorded.Message.Type = Type;
 
                 // Key
@@ -781,8 +780,6 @@ namespace Fling
                     ParsedMessage Up = Message;
                     Up.Recorded.Message.Type = InputMessageType::KeyUp;
                     Up.Recorded.TimeSeconds = Time + Hold;
-                    // A press given in ticks and held for ticks ends on an exact tick
-                    Up.Recorded.FileTick = (Tick && !Duration) ? *Tick + (Ticks ? *Ticks : 0) : -1;
                     m_Messages.push_back(std::move(Down));
                     m_Messages.push_back(std::move(Up));
                     return {};
@@ -1098,53 +1095,6 @@ namespace Fling
                      std::to_string(t_SimHz) + ". Replay it with --sim-hz " + Rate + " (or [Engine] SimHz=" + Rate +
                      ")";
         return false;
-    }
-
-    int64 GetMessageTick(const InputRecording& t_Recording, const InputRecordedMessage& t_Message, const uint32 t_SimHz)
-    {
-        if (t_Message.FileTick >= 0 && t_Recording.TickRate > 0)
-        {
-            if (t_Recording.TickRate == t_SimHz)
-            {
-                return t_Message.FileTick;
-            }
-            // Integer math, so a tick at one rate maps to the same tick every time: the first
-            // tick at t_SimHz that starts at or after it, ceil(tick * sim / rate). The split into
-            // whole and part keeps the product in range
-            const uint64 Tick = static_cast<uint64>(t_Message.FileTick);
-            const uint64 Whole = Tick / t_Recording.TickRate;
-            const uint64 Part = Tick % t_Recording.TickRate;
-            return static_cast<int64>(Whole * t_SimHz +
-                                      (Part * t_SimHz + t_Recording.TickRate - 1) / t_Recording.TickRate);
-        }
-        // The first tick that starts at or after the message, with the 1 microsecond margin of
-        // InputPlayback's clock: the tick that a replay by time gave it with one frame per tick
-        constexpr double TimeEpsilon = 1e-6;
-        const double Ticks = std::ceil((t_Message.TimeSeconds - TimeEpsilon) * static_cast<double>(t_SimHz));
-        return Ticks <= 0.0 ? 0 : static_cast<int64>(Ticks);
-    }
-
-    std::vector<uint64> MakeTickCuts(const InputRecording& t_Recording, const uint32 t_SimHz)
-    {
-        std::vector<uint64> Cuts;
-        if (t_Recording.Messages.empty() || t_SimHz == 0)
-        {
-            return Cuts;
-        }
-        // Messages are sorted by time, so their ticks never go down: a cut is a running count
-        uint64 Taken = 0;
-        for (const InputRecordedMessage& Message : t_Recording.Messages)
-        {
-            // Never before the tick of the message before it, so the cuts never go down
-            const uint64 Tick = std::max<uint64>(static_cast<uint64>(GetMessageTick(t_Recording, Message, t_SimHz)),
-                                                 Cuts.empty() ? 0 : Cuts.size() - 1);
-            while (Cuts.size() <= Tick)
-            {
-                Cuts.push_back(Taken);
-            }
-            Cuts.back() = ++Taken;
-        }
-        return Cuts;
     }
 
     bool SaveInputRecording(const StringView t_Path, const InputRecording& t_Recording, String& t_OutError)

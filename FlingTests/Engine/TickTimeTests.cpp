@@ -526,7 +526,6 @@ TEST_CASE("Tick time: a replay by recorded cuts gives the same ticks at another 
         TimeRig Rig;
         String StartError;
         REQUIRE(Rig.Playback->Start(Recording, 0.0f, StartError));
-        REQUIRE(Rig.Playback->HasTickCuts());
         for (uint64 f = 1; Rig.Runner->TickCount() < Live.size(); ++f)
         {
             Rig.Frame(static_cast<int64>(f * Step / 3), PlaybackSpeed * static_cast<double>(Step) / 3e9);
@@ -557,7 +556,6 @@ TEST_CASE("Tick time: a replay by recorded cuts gives the same ticks at another 
         TimeRig Rig;
         String StartError;
         REQUIRE(Rig.Playback->Start(Old, 0.0f, StartError));
-        REQUIRE(Rig.Playback->HasTickCuts());
         for (uint64 f = 1; f <= 200; ++f)
         {
             Rig.Frame(static_cast<int64>(f) * Step);
@@ -575,7 +573,7 @@ TEST_CASE("Tick time: a replay by recorded cuts gives the same ticks at another 
 TEST_CASE("Tick time: a hand-written message for tick N reaches tick N at any frame rate and playback speed", "[time]")
 {
     // Mutation note: fails (messages move to other ticks as the frames and the playback
-    // clock change) if InputPlayback::Start does not give a file with no cuts its MakeTickCuts.
+    // clock change) if InputPlayback::Start does not make cuts for a file that has none.
     const uint32 Hz = SystemRunnerConfig{}.SimHz;
     const int64 Step = SystemRunnerConfig{}.FixedStep().count();
     const String Rate = std::to_string(Hz);
@@ -599,7 +597,7 @@ TEST_CASE("Tick time: a hand-written message for tick N reaches tick N at any fr
 
     std::vector<std::vector<InputRow>> Runs;
     // Frames per tick: 3, 1, and bursts of two or three ticks a frame
-    for (const std::pair<int64, int64> TicksPerFrame : {std::pair<int64, int64>{1, 3}, {1, 1}, {5, 2}})
+    for (const auto& TicksPerFrame : {std::pair<int64, int64>{1, 3}, {1, 1}, {5, 2}})
     {
         const int64 FrameNs = Step * TicksPerFrame.first / TicksPerFrame.second;
         // The playback clock far behind the ticks, on time, and far ahead
@@ -609,7 +607,6 @@ TEST_CASE("Tick time: a hand-written message for tick N reaches tick N at any fr
             TimeRig Rig;
             String StartError;
             REQUIRE(Rig.Playback->Start(Recording, 0.0f, StartError));
-            REQUIRE(Rig.Playback->HasTickCuts());
             for (int64 f = 1; Rig.Runner->TickCount() < Ticks; ++f)
             {
                 Rig.Frame(f * FrameNs, PlaybackSpeed * static_cast<double>(FrameNs) / 1e9);

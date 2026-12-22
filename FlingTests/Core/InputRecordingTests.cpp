@@ -231,63 +231,6 @@ TEST_CASE("InputRecording expands Press", "[Input][Recording]")
         REQUIRE(Recording.Messages.size() == 2);
         CHECK(Recording.Messages[0].TimeSeconds == Catch::Approx(1.0));
         CHECK(Recording.Messages[1].TimeSeconds == Catch::Approx(1.5));
-        CHECK(Recording.Messages[0].FileTick == 30);
-        CHECK(Recording.Messages[1].FileTick == 45);
-    }
-}
-
-TEST_CASE("InputRecording puts each message of a file with no cuts on its tick", "[Input][Recording]")
-{
-    SECTION("A tick at the file's rate is that tick, also where tick / rate is not exact in binary")
-    {
-        String Text = "{\"format\":\"fling-input\",\"version\":1,\"tickRate\":30}\n";
-        for (int Tick = 0; Tick < 3000; ++Tick)
-        {
-            Text += "{\"tick\":" + std::to_string(Tick) + ",\"type\":\"MouseMove\",\"dx\":1,\"dy\":0}\n";
-        }
-        const InputRecording Recording = MustParse(Text);
-        for (const InputRecordedMessage& Message : Recording.Messages)
-        {
-            REQUIRE(GetMessageTick(Recording, Message, 30) == Message.FileTick);
-        }
-        const std::vector<uint64> Cuts = MakeTickCuts(Recording, 30);
-        REQUIRE(Cuts.size() == 3000);
-        for (size_t Tick = 0; Tick < Cuts.size(); ++Tick)
-        {
-            REQUIRE(Cuts[Tick] == Tick + 1);
-        }
-    }
-
-    SECTION("At another rate: the first tick that starts at or after the message, in integer math")
-    {
-        const InputRecording Recording = MustParse("{\"format\":\"fling-input\",\"version\":1,\"tickRate\":120}\n"
-                                                   "{\"tick\":5,\"type\":\"MouseMove\",\"dx\":1,\"dy\":0}\n"
-                                                   "{\"tick\":8,\"type\":\"MouseMove\",\"dx\":1,\"dy\":0}\n"
-                                                   "{\"tick\":9,\"type\":\"MouseMove\",\"dx\":1,\"dy\":0}\n");
-        // 5/120 s is 1.25 ticks at 30 Hz, 8/120 s is 2, 9/120 s is 2.25
-        CHECK(GetMessageTick(Recording, Recording.Messages[0], 30) == 2);
-        CHECK(GetMessageTick(Recording, Recording.Messages[1], 30) == 2);
-        CHECK(GetMessageTick(Recording, Recording.Messages[2], 30) == 3);
-        CHECK(MakeTickCuts(Recording, 30) == std::vector<uint64>{0, 0, 2, 3});
-        CHECK(GetMessageTick(Recording, Recording.Messages[2], 120) == 9);
-        CHECK(GetMessageTick(Recording, Recording.Messages[2], 240) == 18);
-    }
-
-    SECTION("A time in seconds: the first tick that starts at or after it")
-    {
-        const InputRecording Recording =
-            MustParse(String(Header) + "{\"t\":0,\"type\":\"KeyDown\",\"key\":\"A\"}\n"
-                                       "{\"t\":0.1,\"type\":\"KeyDown\",\"key\":\"B\"}\n"
-                                       "{\"t\":0.11,\"type\":\"KeyDown\",\"key\":\"C\"}\n");
-        CHECK(Recording.Messages[0].FileTick == -1);
-        CHECK(GetMessageTick(Recording, Recording.Messages[0], 30) == 0);
-        CHECK(GetMessageTick(Recording, Recording.Messages[1], 30) == 3);
-        CHECK(GetMessageTick(Recording, Recording.Messages[2], 30) == 4);
-    }
-
-    SECTION("A file with no messages has no cuts")
-    {
-        CHECK(MakeTickCuts(MustParse(String(Header)), 30).empty());
     }
 }
 
@@ -597,7 +540,7 @@ TEST_CASE("Input recordings with tick cuts replay only at the rate they were rec
     REQUIRE_FALSE(Playback.IsActive());
     Playback.SetTickRate(60);
     REQUIRE(Playback.Start(Recording, 0.0f, Error));
-    REQUIRE(Playback.HasTickCuts());
+    REQUIRE(Playback.IsActive());
     Playback.Stop();
 
     // From a file, the message names the file
@@ -817,6 +760,114 @@ TEST_CASE("InputRecorder reports a save that fails", "[Input][Recorder]")
     CHECK_FALSE(Recorder.Stop());
     CHECK_FALSE(Recorder.GetLastError().empty());
     CHECK(Recorder.GetSaveCount() == 0);
+}
+
+TEST_CASE("InputPlayback puts each message of a file with no cuts on its tick", "[Input][Playback]")
+{
+    // Mutation note: fails if the cuts round tick / rate down, or have no margin for its rounding.
+    // How many messages each tick takes. Every frame runs one tick, and the playback clock never
+    // moves, so only the cuts can bring a message to its tick.
+    const auto Replay = [](const StringView t_Text, const uint32 t_Hz)
+    {
+        const std::shared_ptr<InputMessageHandler> Handler = InputMessageHandler::Create();
+        InputPlayback Playback(Handler);
+        REQUIRE(Playback.SetTickRate(t_Hz));
+        TickInputProvider Provider(Handler, &Playback, nullptr);
+        String Error;
+        REQUIRE(Playback.Start(MustParse(t_Text), 0.0f, Error));
+        std::vector<size_t> Taken;
+        TickInput Tick;
+        while (Playback.IsActive() && Taken.size() < 5000)
+        {
+            Provider.Build(Tick, TickWindow{});
+            Taken.push_back(Tick.Slice.MouseSamples.size());
+        }
+        REQUIRE(Playback.GetFinishedCount() == 1);
+        // The last tick took the end cut
+        Taken.pop_back();
+        return Taken;
+    };
+    const auto Move = [](const StringView t_When)
+    {
+        return "{" + String(t_When) + ",\"type\":\"MouseMove\",\"dx\":1,\"dy\":0}\n";
+    };
+    const auto AtRate = [](const uint32 t_Rate)
+    {
+        return "{\"format\":\"fling-input\",\"version\":1,\"tickRate\":" + std::to_string(t_Rate) + "}\n";
+    };
+
+    SECTION("A tick at the file's rate is that tick, also where tick / rate is not exact in binary")
+    {
+        for (const uint32 Rate : {30u, 49u, 60u, 144u, 1000u})
+        {
+            INFO("rate " << Rate);
+            String Text = AtRate(Rate);
+            for (int Tick = 0; Tick < 3000; ++Tick)
+            {
+                Text += Move("\"tick\":" + std::to_string(Tick));
+            }
+            REQUIRE(Replay(Text, Rate) == std::vector<size_t>(3000, 1));
+        }
+    }
+
+    SECTION("At another rate: the first tick that starts at or after the message")
+    {
+        const String Text = AtRate(120) + Move("\"tick\":5") + Move("\"tick\":8") + Move("\"tick\":9");
+        // 5/120 s is 1.25 ticks at 30 Hz, 8/120 s is 2, 9/120 s is 2.25
+        CHECK(Replay(Text, 30) == std::vector<size_t>{0, 0, 2, 1});
+        CHECK(Replay(Text, 240) == std::vector<size_t>{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1});
+    }
+
+    SECTION("A time in seconds: the first tick that starts at or after it")
+    {
+        const String Text = AtRate(30) + Move("\"t\":0") + Move("\"t\":0.1") + Move("\"t\":0.11");
+        CHECK(Replay(Text, 30) == std::vector<size_t>{1, 0, 0, 1, 1});
+    }
+
+    SECTION("A file with no messages also ends on a tick: the one after its length")
+    {
+        const String Text = "{\"format\":\"fling-input\",\"version\":1,\"duration\":0.1}\n";
+        CHECK(Replay(Text, 30) == std::vector<size_t>(4, 0));
+    }
+}
+
+TEST_CASE("InputPlayback refuses a file that is far too long", "[Input][Playback]")
+{
+    // Mutation note: without the check, the cuts of the first file ask for more memory than there is
+    InputPlayback Playback(InputMessageHandler::Create());
+    const String Text = String(Header);
+    for (const String& Bad : {Text + "{\"tick\":9223372036854775807,\"type\":\"KeyDown\",\"key\":\"A\"}\n",
+                              Text + "{\"t\":1e300,\"type\":\"KeyDown\",\"key\":\"A\"}\n",
+                              String("{\"format\":\"fling-input\",\"version\":1,\"duration\":1e12}\n")})
+    {
+        String Error;
+        CHECK_FALSE(Playback.Start(MustParse(Bad), 0.0f, Error));
+        CHECK_THAT(Error, Catch::Matchers::ContainsSubstring("too long"));
+        CHECK_FALSE(Playback.IsActive());
+    }
+}
+
+TEST_CASE("A replay whose last ticks lose input fails, also when the same wake reaches its end", "[Input][Playback]")
+{
+    // Mutation note: fails (the replay counts as finished) if InputPlayback::FinishAtEndCut does
+    // not look for an overrun
+    const std::shared_ptr<InputMessageHandler> Handler = InputMessageHandler::Create(8);
+    InputPlayback Playback(Handler);
+    TickInputProvider Provider(Handler, &Playback, nullptr);
+    String Text = "{\"format\":\"fling-input\",\"version\":1}\n";
+    for (int i = 0; i < 20; ++i)
+    {
+        Text += "{\"t\":0,\"type\":\"MouseMove\",\"dx\":1,\"dy\":0}\n";
+    }
+    String Error;
+    REQUIRE(Playback.Start(MustParse(Text), 0.0f, Error));
+    TickInput Tick;
+    Provider.Build(Tick, TickWindow{});
+    REQUIRE(Tick.Slice.Overran);
+    Provider.Build(Tick, TickWindow{});
+    CHECK_FALSE(Playback.IsActive());
+    CHECK(Playback.HasOverrun());
+    CHECK(Playback.GetFinishedCount() == 0);
 }
 
 TEST_CASE("InputPlayback sends each message on the right update", "[Input][Playback]")

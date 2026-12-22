@@ -30,13 +30,6 @@ namespace Fling
         double TimeSeconds = 0.0;
 
         /**
-         * The tick of a hand-written message given in ticks ("tick", and a "Press" held for
-         * "ticks"), at the file's TickRate. -1 if the time was given in seconds or recorded.
-         * MakeTickCuts uses it, so the message goes to exactly that tick with no float error.
-         */
-        int64 FileTick = -1;
-
-        /**
          * The message. Message.Device holds an InputRecordingDevice::Id, not a live
          * device ID. Sequence and TimeNs are not used.
          */
@@ -88,8 +81,8 @@ namespace Fling
          * how many of Messages ticks 0..k consumed together (never decreasing, at most
          * Messages.size()). A replay gives tick k exactly those messages, so it gets the
          * same per-tick input at any frame rate (TickInputProvider). Empty for a
-         * hand-written file or an old recording: InputPlayback::Start gives those cuts from
-         * their message ticks (MakeTickCuts).
+         * hand-written file or an old recording: InputPlayback::Start makes them from the
+         * message times.
          */
         std::vector<uint64> TickCuts;
 
@@ -137,22 +130,6 @@ namespace Fling
      * @param t_OutError    Receives a message with both rates and the flag that replays it
      */
     bool CheckTickCutRate(const InputRecording& t_Recording, uint32 t_SimHz, String& t_OutError);
-
-    /**
-     * The tick at t_SimHz that takes a message of a file with no tick cuts: the first tick
-     * that starts at or after the message. Its FileTick converted from the file's TickRate
-     * with integer math (rounded up) if it has one, else ceil(TimeSeconds * t_SimHz) with a
-     * 1 microsecond margin. At the file's own rate, "tick": N gives tick N.
-     */
-    int64 GetMessageTick(const InputRecording& t_Recording, const InputRecordedMessage& t_Message, uint32 t_SimHz);
-
-    /**
-     * Tick cuts for a file that has none (a hand-written file), at t_SimHz: entry k is how
-     * many messages ticks 0..k take, with each message on its GetMessageTick. InputPlayback
-     * replays every file by its cuts, so a message given for tick N reaches tick N in every
-     * exec mode and at any frame rate, with or without a window. Empty if it has no messages.
-     */
-    std::vector<uint64> MakeTickCuts(const InputRecording& t_Recording, uint32 t_SimHz);
 
     /** Write an input recording to a file. Makes the parent folders if they do not exist. */
     bool SaveInputRecording(StringView t_Path, const InputRecording& t_Recording, String& t_OutError);

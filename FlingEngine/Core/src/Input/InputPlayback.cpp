@@ -19,6 +19,31 @@ namespace Fling
         constexpr double TimeEpsilon = 1e-6;
 
         std::atomic<uint64> g_CutTableLocks{0};
+
+        /**
+         * The longest replay, in ticks: 92 hours at 30 Hz. A longer file is a mistake (a wrong "t"
+         * or "tick"), and its cuts would take all the memory.
+         */
+        constexpr uint64 MaxReplayTicks = 10'000'000;
+
+        /**
+         * Tick cuts for a file that has none (a hand-written file). Each message goes to the first
+         * tick that starts at or after it. TimeEpsilon is much larger than the rounding of
+         * tick / rate and much smaller than a tick, so "tick": N gives tick N at the file's own rate.
+         */
+        std::vector<uint64> MakeTickCuts(const std::vector<InputRecordedMessage>& t_Messages, const uint32 t_Hz)
+        {
+            std::vector<uint64> Cuts{0};
+            // The messages are sorted by time, so their ticks never go down: a cut is a running count
+            for (const InputRecordedMessage& Message : t_Messages)
+            {
+                const double Tick = std::ceil((Message.TimeSeconds - TimeEpsilon) * static_cast<double>(t_Hz));
+                const size_t Count = static_cast<size_t>(std::max(Tick, 0.0)) + 1;
+                Cuts.resize(std::max(Cuts.size(), Count), Cuts.back());
+                ++Cuts.back();
+            }
+            return Cuts;
+        }
     } // namespace
 
     bool InputPlayback::Start(const StringView t_Path, float t_StartDelay, String& t_OutError)
@@ -46,12 +71,19 @@ namespace Fling
             return false;
         }
 
-        // A file with no cuts (hand-written) gets them from its message ticks at this rate, so
-        // every replay goes by cuts: a message for tick N reaches tick N whatever the frame times
+        if (!(t_Recording.GetLength() * static_cast<double>(m_TickRate) < static_cast<double>(MaxReplayTicks)))
+        {
+            t_OutError = "it is too long: more than " + std::to_string(MaxReplayTicks) + " ticks. Check its \"t\", " +
+                         "\"tick\" and \"duration\" values";
+            m_Log.Add("Cannot play: " + t_OutError);
+            return false;
+        }
+
+        // Every replay goes by cuts: a message for tick N reaches tick N whatever the frame times
         if (t_Recording.TickCuts.empty())
         {
-            t_Recording.TickCuts = MakeTickCuts(t_Recording, m_TickRate);
-            t_Recording.TickCutRate = t_Recording.TickCuts.empty() ? 0 : m_TickRate;
+            t_Recording.TickCuts = MakeTickCuts(t_Recording.Messages, m_TickRate);
+            t_Recording.TickCutRate = m_TickRate;
         }
 
         if (IsActive())
@@ -226,22 +258,6 @@ namespace Fling
             return;
         }
 
-        // Messages are sent by the next Poll, which runs after this Update. Stop only on
-        // the Update after the last messages were queued, or they would be lost.
-        // With per-tick cuts, also wait until every recorded tick has taken its input
-        const Detail::PlaybackCutTable* Cuts = m_CutTable.get();
-        // With an end cut, the tick that claims it ends the replay (FinishAtEndCut), never this clock
-        const bool AllCutsClaimed = !Cuts || Cuts->Claimed.load(std::memory_order_acquire) >= Cuts->Counts.size();
-        const bool EndsByTick = Cuts && Cuts->LastIsEnd;
-        if (!EndsByTick && m_NextMessage == m_Recording.Messages.size() &&
-            m_Time >= m_Recording.GetLength() - TimeEpsilon && AllCutsClaimed)
-        {
-            ++m_FinishedCount;
-            m_Log.Add("Finished");
-            Stop();
-            return;
-        }
-
         m_LastDelta = t_DeltaSeconds;
         if (m_IsFirstUpdate)
         {
@@ -357,7 +373,7 @@ namespace Fling
         {
             return;
         }
-        if (Cuts->LastIsEnd && Claimed == Cuts->Counts.size())
+        if (Claimed == Cuts->Counts.size())
         {
             FinishAtEndCut();
             return;
@@ -385,6 +401,11 @@ namespace Fling
         if (!Cuts || !Handler)
         {
             Stop();
+            return;
+        }
+        // An earlier tick of the same wake lost input: the replay failed, it did not finish
+        if (StopIfOverran())
+        {
             return;
         }
         // Every file message goes out and gets its sequence, so every cut before the end resolves
@@ -426,8 +447,7 @@ namespace Fling
         const auto PublishReady = [&]()
         {
             // The end cut resolves only in FinishAtEndCut, with the disconnect messages
-            const size_t Resolvable = Cuts->Counts.size() - (Cuts->LastIsEnd ? 1 : 0);
-            while (m_ResolvedCuts < Resolvable && Cuts->Counts[m_ResolvedCuts] <= m_Delivered)
+            while (m_ResolvedCuts + 1 < Cuts->Counts.size() && Cuts->Counts[m_ResolvedCuts] <= m_Delivered)
             {
                 Cuts->Sequences[m_ResolvedCuts].store(m_LastDeliveredSequence, std::memory_order_release);
                 ++m_ResolvedCuts;
@@ -448,7 +468,7 @@ namespace Fling
     void InputPlayback::ResetCutTable(const bool t_ForNewPlayback)
     {
         std::shared_ptr<Detail::PlaybackCutTable> Table;
-        if (t_ForNewPlayback && !m_Recording.TickCuts.empty())
+        if (t_ForNewPlayback)
         {
             Table = std::make_shared<Detail::PlaybackCutTable>();
             Table->Counts = m_Recording.TickCuts;
@@ -456,12 +476,10 @@ namespace Fling
             // length: the ticks up to the one at the length (or the last cut) keep the last
             // count, then the tick after them takes the end cut with the disconnect messages
             // (the tick that a replay by time sent them to with one frame per tick)
-            const double LengthTicks =
-                std::floor((m_Recording.GetLength() + TimeEpsilon) * static_cast<double>(m_TickRate));
-            const size_t EndIndex = std::max(Table->Counts.size(), static_cast<size_t>(std::max(LengthTicks, 0.0)) + 1);
-            Table->Counts.resize(EndIndex, Table->Counts.back());
+            const size_t LengthTick =
+                static_cast<size_t>((m_Recording.GetLength() + TimeEpsilon) * static_cast<double>(m_TickRate));
+            Table->Counts.resize(std::max(Table->Counts.size(), LengthTick + 1), Table->Counts.back());
             Table->Counts.push_back(m_Recording.Messages.size());
-            Table->LastIsEnd = true;
             Table->Sequences = std::make_unique<std::atomic<uint64>[]>(Table->Counts.size());
             for (size_t i = 0; i < Table->Counts.size(); ++i)
             {

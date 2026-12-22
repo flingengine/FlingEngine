@@ -36,10 +36,9 @@ Every replay goes by tick cuts, so a message reaches a fixed tick in every exec
 mode, at any frame rate, headless or in a window. A hand-written message given
 as `"tick": N` reaches tick `N` (counting from 0) when the run is at the file's
 `tickRate`. At another rate, and for a message given as `"t"` in seconds, the
-message goes to the first tick that starts at or after it: `ceil(t * rate)`
-(integer math for ticks, a 1 microsecond margin for seconds). The game sees it
-on that tick. `GetMessageTick` and `MakeTickCuts` in `InputRecording.h` have the
-rule.
+message goes to the first tick that starts at or after it: `ceil(t * rate)`,
+with a 1 microsecond margin. The game sees it on that tick. A file longer than
+10 million ticks does not start: it has a wrong time in it.
 
 How a tick takes its input ([`Docs/time-and-ticks.md`](../Docs/time-and-ticks.md)
 has the full rules, and `TickInputProvider` is the code):
@@ -59,14 +58,14 @@ has the full rules, and `TickInputProvider` is the code):
   whatever the frame rate or the speed of the machine: if the clock has not sent
   a message that a tick needs yet, the tick sends it first. A file with no
   `tickCuts` line (hand-written, or recorded before cuts existed) gets cuts from
-  its message ticks when it starts (`MakeTickCuts`, at the run's rate), so it
+  its message times when it starts, at the run's rate, so it
   replays the same way, at any rate.
 - A replay ends on a tick too: the end cut. It is the tick after the last cut,
   or the tick after the one at the file's length (`duration` or the last
   message) if that is later. That tick takes the playback devices'
   `DeviceDisconnected` messages (the tick waits for them, as for any cut), so
   the devices go away on the same tick in every mode. Until then, playback
-  stays connected.
+  stays connected, so a replay does not end while no ticks run (a pause).
 - Cuts replay only at the rate they were recorded at. A cut belongs to a tick,
   so at another rate each tick would get the input of another time. A run at
   another rate does not start the replay: `--replay-input` exits with code `3`

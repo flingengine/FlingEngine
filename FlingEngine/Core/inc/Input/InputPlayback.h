@@ -27,7 +27,11 @@ namespace Fling
         {
             static constexpr uint64 NotSent = ~uint64(0);
 
-            /** InputRecording::TickCuts: file message counts. Never changes. */
+            /**
+             * InputRecording::TickCuts (file message counts), then the end cut: the tick that takes
+             * the last entry also takes the playback devices' disconnect messages, so the replay
+             * ends on that tick in every exec mode (InputPlayback::FinishAtEndCut). Never changes.
+             */
             std::vector<uint64> Counts;
 
             /** For each cut, the sequence of its last file message once every message of the cut is sent, else NotSent.
@@ -39,13 +43,6 @@ namespace Fling
 
             /** Set when playback stops: a claimed cut that was not sent will never be. */
             std::atomic<bool> Abandoned{false};
-
-            /**
-             * True if the last entry of Counts is the end cut: the tick that takes it also takes
-             * the playback devices' disconnect messages, so the replay ends on that tick in every
-             * exec mode (InputPlayback::FinishAtEndCut).
-             */
-            bool LastIsEnd = false;
         };
     } // namespace Detail
 
@@ -113,8 +110,9 @@ namespace Fling
          * @param t_Path        The file to play. Relative paths are not changed here
          * @param t_StartDelay  Seconds to wait before playback starts
          * @param t_OutError    Receives the reason if the file cannot be loaded or played
-         * @return False if the file cannot be loaded, or its tick cuts were recorded at another
-         *         rate than SetTickRate (CheckTickCutRate). Nothing plays then
+         * @return False if the file cannot be loaded, is too long (10 million ticks), or has tick
+         *         cuts recorded at another rate than SetTickRate (CheckTickCutRate). Nothing
+         *         plays then
          */
         bool Start(StringView t_Path, float t_StartDelay, String& t_OutError);
 
@@ -139,8 +137,9 @@ namespace Fling
         /**
          * Advance the countdown or the playback clock, and queue every message that is due.
          * Call this once per frame, before the interfaces are polled. On the first Update
-         * of playback the clock is 0, so messages at time 0 go out on that frame. When the
-         * clock reaches the recording length, playback stops.
+         * of playback the clock is 0, so messages at time 0 go out on that frame. Playback
+         * stops when a tick takes the end cut, not when the clock reaches the length, so it
+         * waits while no ticks run (a pause).
          */
         void Update(float t_DeltaSeconds);
 
@@ -158,11 +157,9 @@ namespace Fling
         /**
          * Tick lane, thread safe: claim the recorded cut of the next tick. Call once for
          * each tick that runs (TickInputProvider does). Empty when there is no cut (no
-         * playback, a file with no messages, or a tick after the end cut): the tick then
-         * takes its input by time. The writer sends the messages of the cut at its next Update,
-         * UpdateLate or SendClaimedCuts; then InputPlaybackCut::GetSequence is the sequence
-         * of the cut's last file message, and the tick consumes up to it
-         * (TickInputLimit::UntilSequence).
+         * playback, or a tick after the end cut): the tick then takes its input by time. The writer sends the messages
+         * of the cut at its next Update, UpdateLate or SendClaimedCuts; then InputPlaybackCut::GetSequence is the
+         * sequence of the cut's last file message, and the tick consumes up to it (TickInputLimit::UntilSequence).
          */
         std::optional<InputPlaybackCut> ClaimTickCut();
 
@@ -186,9 +183,6 @@ namespace Fling
 
         /** Any thread: true if a tick of the last playback overran the queue (NoteTickOverran). */
         bool HasOverrun() const { return m_TickOverran.load(std::memory_order_acquire); }
-
-        /** True while playing a file that has per-tick cuts. */
-        bool HasTickCuts() const { return IsActive() && !m_Recording.TickCuts.empty(); }
 
         InputPlaybackState GetState() const { return m_State; }
 
