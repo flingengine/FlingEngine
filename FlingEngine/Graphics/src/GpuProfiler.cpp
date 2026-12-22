@@ -233,6 +233,7 @@ namespace Fling
     {
         m_Passes.clear();
         m_Open.clear();
+        m_Ended.clear();
         if (!GpuProfiler::IsOn())
         {
             return;
@@ -272,6 +273,7 @@ namespace Fling
         if (Index != NotTimed)
         {
             vkCmdWriteTimestamp(t_Commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_Pool, Index * 2 + 1);
+            m_Ended.push_back(Index);
         }
     }
 
@@ -297,7 +299,7 @@ namespace Fling
                               Results,
                               sizeof(Result),
                               VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
-        for (uint32 i = 0; i < m_Passes.size(); ++i)
+        for (const uint32 i : m_Ended)
         {
             const Result& Start = Results[i * 2];
             const Result& End = Results[i * 2 + 1];

@@ -40,7 +40,10 @@ namespace Fling::ProfilerBackend
     CORE_API void SetCurrentFrame(uint64 t_Frame);
     CORE_API uint64 CurrentFrame();
 
-    /** One GPU pass, on the time line of PlatformTime::SteadyNanoseconds. t_Frame is the number of its Frame scope. */
+    /**
+     * One GPU pass, on the time line of PlatformTime::SteadyNanoseconds. t_Frame is the number of its Frame scope.
+     * Record a pass after the passes inside it, as a scope is recorded when it ends.
+     */
     CORE_API void RecordGpuScope(uint32 t_NameId, int64 t_StartNs, int64 t_DurationNs, uint32 t_Depth, uint64 t_Frame);
 
     /** A fact about the run that every capture stores: the GPU, the level, the seed. The same key replaces it. */

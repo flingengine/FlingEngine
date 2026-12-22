@@ -162,37 +162,67 @@ namespace Fling
             int64 m_LastNs = 0;
         };
 
-        /** Sort the scopes of a thread, find the parent of each, and what is its own. */
+        /**
+         * Put the scopes of a thread in start order, a parent before its children, and find the
+         * parent of each and what is its own.
+         *
+         * A scope is recorded when it ends, so in the file it comes right after what is inside it, and the depths
+         * give the exact tree. The times alone do not: a clock can give a scope and the next one the same time.
+         */
         void LinkScopes(ProfileCapture::ThreadData& t_Thread)
         {
-            std::vector<ProfileCapture::Scope>& Scopes = t_Thread.Scopes;
-            std::stable_sort(Scopes.begin(),
-                             Scopes.end(),
-                             [](const ProfileCapture::Scope& A, const ProfileCapture::Scope& B)
-                             { return A.StartNs != B.StartNs ? A.StartNs < B.StartNs : A.Depth < B.Depth; });
-            std::vector<uint32> Open;
-            for (uint32 i = 0; i < Scopes.size(); ++i)
+            using Scope = ProfileCapture::Scope;
+            const std::vector<Scope> Ended = std::move(t_Thread.Scopes);
+            std::vector<std::vector<uint32>> Children(Ended.size());
+            // Scopes with no parent yet
+            std::vector<uint32> Roots;
+            for (uint32 i = 0; i < Ended.size(); ++i)
             {
-                ProfileCapture::Scope& Each = Scopes[i];
-                Each.SelfNs = Each.DurationNs;
-                Each.SelfAllocations = Each.Allocations;
-                Each.SelfAllocatedBytes = Each.AllocatedBytes;
-                // The scope around a scope has a smaller depth and ends after it. The depth alone is not
-                // enough: a parent that was still open when the capture stopped is not in the file
-                while (!Open.empty() &&
-                       (Scopes[Open.back()].Depth >= Each.Depth || Scopes[Open.back()].EndNs() < Each.EndNs()))
+                // The time is for a scope whose parent is not in the file (it was open when the capture
+                // stopped, or it was dropped): a later scope is not its parent
+                size_t First = Roots.size();
+                while (First > 0 && Ended[Roots[First - 1]].Depth > Ended[i].Depth &&
+                       Ended[Roots[First - 1]].StartNs >= Ended[i].StartNs)
                 {
-                    Open.pop_back();
+                    --First;
                 }
-                if (!Open.empty())
+                Children[i].assign(Roots.begin() + static_cast<std::ptrdiff_t>(First), Roots.end());
+                Roots.resize(First);
+                Roots.push_back(i);
+            }
+            std::ranges::stable_sort(Roots, {}, [&](const uint32 t_Root) { return Ended[t_Root].StartNs; });
+
+            std::vector<Scope>& Scopes = t_Thread.Scopes;
+            Scopes.clear();
+            Scopes.reserve(Ended.size());
+            // What to add next is at the back: the index in Ended, and the parent in Scopes
+            std::vector<std::pair<uint32, uint32>> Next;
+            for (const uint32 Root : Roots)
+            {
+                Next.emplace_back(Root, ProfileCapture::NoParent);
+                while (!Next.empty())
                 {
-                    ProfileCapture::Scope& Parent = Scopes[Open.back()];
-                    Each.Parent = Open.back();
-                    Parent.SelfNs -= Each.DurationNs;
-                    Parent.SelfAllocations -= std::min(Parent.SelfAllocations, Each.Allocations);
-                    Parent.SelfAllocatedBytes -= std::min(Parent.SelfAllocatedBytes, Each.AllocatedBytes);
+                    const auto [From, Parent] = Next.back();
+                    Next.pop_back();
+                    const uint32 Index = static_cast<uint32>(Scopes.size());
+                    Scope Each = Ended[From];
+                    Each.Parent = Parent;
+                    Each.SelfNs = Each.DurationNs;
+                    Each.SelfAllocations = Each.Allocations;
+                    Each.SelfAllocatedBytes = Each.AllocatedBytes;
+                    if (Parent != ProfileCapture::NoParent)
+                    {
+                        Scope& Around = Scopes[Parent];
+                        Around.SelfNs -= Each.DurationNs;
+                        Around.SelfAllocations -= std::min(Around.SelfAllocations, Each.Allocations);
+                        Around.SelfAllocatedBytes -= std::min(Around.SelfAllocatedBytes, Each.AllocatedBytes);
+                    }
+                    Scopes.push_back(Each);
+                    for (auto Child = Children[From].rbegin(); Child != Children[From].rend(); ++Child)
+                    {
+                        Next.emplace_back(*Child, Index);
+                    }
                 }
-                Open.push_back(i);
             }
         }
     } // namespace

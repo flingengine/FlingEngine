@@ -343,14 +343,42 @@ TEST_CASE("GPU passes are on a thread of their own, with their frame", "[Profile
     const ProfileCapture Capture = Record(File,
                                           [&]()
                                           {
-                                              ProfilerBackend::RecordGpuScope(Pass, 5000, 3000, 0, 7);
                                               ProfilerBackend::RecordGpuScope(Part, 6000, 1000, 1, 7);
+                                              ProfilerBackend::RecordGpuScope(Pass, 5000, 3000, 0, 7);
                                               ProfilerBackend::RecordGpuScope(Pass, 9000, 1000, 0, 7);
                                           });
     REQUIRE(Capture.Gpu.Scopes.size() == 3);
     REQUIRE(Capture.Gpu.Scopes[1].Parent == 0);
     REQUIRE(Capture.Gpu.Scopes[0].SelfNs == 2000);
     REQUIRE(ProfileGpuFrames(Capture) == std::map<uint64, int64>{{7, 5000}});
+}
+
+TEST_CASE("Scopes with the same time keep their parents", "[Profiler]")
+{
+    // A clock with large steps, as on Windows: everything starts and ends at one time
+    const TempCapture File("same_time");
+    const uint32 Outer = ProfilerBackend::RegisterName("ProfilerTest.SameOuter");
+    const uint32 Inner = ProfilerBackend::RegisterName("ProfilerTest.SameInner");
+    const ProfileCapture Capture = Record(File,
+                                          [&]()
+                                          {
+                                              for (uint64 i = 1; i <= 3; ++i)
+                                              {
+                                                  ProfilerBackend::RecordGpuScope(Inner, 5000, 0, 1, i);
+                                                  ProfilerBackend::RecordGpuScope(Inner, 5000, 0, 1, i);
+                                                  ProfilerBackend::RecordGpuScope(Outer, 5000, 0, 0, i);
+                                              }
+                                              // Its parent never ended
+                                              ProfilerBackend::RecordGpuScope(Inner, 5000, 0, 1, 4);
+                                          });
+    REQUIRE(Capture.Gpu.Scopes.size() == 10);
+    for (uint32 i = 0; i < 9; ++i)
+    {
+        const ProfileCapture::Scope& Each = Capture.Gpu.Scopes[i];
+        REQUIRE(Each.Number == i / 3 + 1);
+        REQUIRE(Each.Parent == (i % 3 == 0 ? ProfileCapture::NoParent : i / 3 * 3));
+    }
+    REQUIRE(Capture.Gpu.Scopes[9].Parent == ProfileCapture::NoParent);
 }
 
 TEST_CASE("The loader refuses what it cannot read, and keeps what a crash left", "[Profiler]")

@@ -25,6 +25,7 @@
  *   GpuScope   the same
  *   Counter    8 bytes: a double
  *
+ * The scopes of a thread are in the order they ended, so a scope comes after what is inside it.
  * Meta, Thread and Order blocks come again at the end of the capture, and the last one counts.
  * A change to any of this raises Version.
  */

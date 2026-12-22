@@ -84,6 +84,8 @@ namespace Fling
         VkQueryPool m_Pool = VK_NULL_HANDLE;
         std::vector<Pass> m_Passes;
         std::vector<uint32> m_Open;
+        /** The passes in the order they ended. */
+        std::vector<uint32> m_Ended;
         /** The last submission: the renderer's frame, the profiler's frame, and the CPU time. */
         uint64 m_Frame = 0;
         uint64 m_ProfileFrame = 0;
