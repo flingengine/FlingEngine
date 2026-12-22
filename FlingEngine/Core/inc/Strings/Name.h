@@ -62,12 +62,21 @@ namespace Fling
          * Adds the text of one literal to the name table at static initialization,
          * before main. operator""_name uses it, so every literal name in the program
          * is in the table before any code runs.
+         *
+         * Keep the definition of Registered outside the class. No runtime code reads it, so
+         * the MSVC linker can remove it (/OPT:REF, the default in Release). For a definition
+         * outside the class, MSVC tells the linker to keep it. For a "static inline" member,
+         * MSVC 19.52 does not, and the literal names then have no text.
          */
         template <NameLiteral Literal>
         struct NameLiteralRegistrar
         {
-            static inline const bool Registered = RegisterLiteralName(HashText(Literal.View()), Literal.View());
+            static const bool Registered;
         };
+
+        template <NameLiteral Literal>
+        const bool NameLiteralRegistrar<Literal>::Registered =
+            RegisterLiteralName(HashText(Literal.View()), Literal.View());
     } // namespace Detail
 
     /** The size of the name table, for memory stats. */
