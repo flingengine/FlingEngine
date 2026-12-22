@@ -1,4 +1,5 @@
 #include "ShaderReflect.h"
+#include "SurfaceSource.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -12,6 +13,12 @@
  *   --stage    A compiled stage: its name relative to the compiled shader folder, then where it is now
  *   --program  Where to write the .program file, which the engine checks when it loads the program
  *   --header   Where to write the C++ header. The file is written only when its text changes
+ *
+ * For a surface (a .surface file, whose name ends with .surface) there are two steps, and the build compiles the
+ * two texts between them:
+ *
+ *   --name <name> --surface <file.surface> --templates <folder> --assemble <out>    writes <out>.vert and <out>.frag
+ *   --name <name> --surface <file.surface> --templates <folder> --program ... --stage ... [--header ...]
  *
  * It exits with 1 and writes nothing when the shaders break a rule (Skills/shaders.md).
  */
@@ -27,7 +34,7 @@ namespace
         return 1;
     }
 
-    bool WriteText(const String& t_Path, const StringView t_Text, const bool t_OnlyWhenChanged)
+    bool WriteText(const StringView t_Path, const StringView t_Text, const bool t_OnlyWhenChanged)
     {
         String Old;
         String Ignored;
@@ -49,6 +56,9 @@ int main(const int t_Count, char** t_Arguments)
     String Name;
     String HeaderPath;
     String ProgramPath;
+    String SurfacePath;
+    String TemplateDir;
+    String AssemblePath;
     std::vector<String> Files;
     std::vector<String> Paths;
     for (int i = 1; i < t_Count; ++i)
@@ -72,6 +82,18 @@ int main(const int t_Count, char** t_Arguments)
         {
             ProgramPath = Value;
         }
+        else if (Option == "--surface")
+        {
+            SurfacePath = Value;
+        }
+        else if (Option == "--templates")
+        {
+            TemplateDir = Value;
+        }
+        else if (Option == "--assemble")
+        {
+            AssemblePath = Value;
+        }
         else if (Option == "--stage")
         {
             Files.push_back(Value);
@@ -82,12 +104,27 @@ int main(const int t_Count, char** t_Arguments)
             return Fail("unknown option " + String(Option));
         }
     }
+
+    String Error;
+    SurfaceSource Surface;
+    if (!SurfacePath.empty() && !SurfaceSource::Load(SurfacePath, TemplateDir, Name, Surface, Error))
+    {
+        return Fail(Error);
+    }
+    if (!AssemblePath.empty())
+    {
+        if (!WriteText(AssemblePath + ".vert", Surface.VertexText, false) ||
+            !WriteText(AssemblePath + ".frag", Surface.FragmentText, false))
+        {
+            return Fail("cannot write " + AssemblePath);
+        }
+        return 0;
+    }
     if (Name.empty() || ProgramPath.empty() || Files.empty())
     {
         return Fail("it needs --name, --program and at least one --stage");
     }
 
-    String Error;
     std::vector<std::vector<uint32>> Codes(Files.size());
     std::vector<ShaderReflect::StageCode> Stages;
     for (size_t i = 0; i < Files.size(); ++i)
@@ -101,7 +138,8 @@ int main(const int t_Count, char** t_Arguments)
 
     ProgramFile File;
     if (!ShaderReflect::ReflectProgram(Name, Stages, File.Desc, Error) ||
-        !ShaderReflect::CheckEngineSets(File.Desc, Error))
+        !(SurfacePath.empty() ? ShaderReflect::CheckEngineSets(File.Desc, Error)
+                              : ShaderReflect::CheckSurfaceSets(File.Desc, Error)))
     {
         return Fail(Error);
     }
@@ -115,6 +153,12 @@ int main(const int t_Count, char** t_Arguments)
                 File.CodeHashes.push_back(ShaderCodeHash(Codes[i]));
             }
         }
+    }
+
+    if (!SurfacePath.empty())
+    {
+        File.SourceHash = Surface.Hash();
+        File.MaxOffset = Surface.MaxOffset;
     }
 
     if (!HeaderPath.empty())

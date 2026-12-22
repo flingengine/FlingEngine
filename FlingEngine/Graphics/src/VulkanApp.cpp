@@ -16,12 +16,15 @@
 #include "Instance.h"
 #include "Logger.h"
 #include "LogicalDevice.h"
+#include "Material.h"
 #include "OffscreenSubpass.h"
 #include "PhyscialDevice.h"
 #include "Profiler.h"
 #include "RenderPipeline.h"
 #include "RenderSnapshot.h"
+#include "ResourceManager.h"
 #include "Screenshot.h"
+#include "ShaderReloader.h"
 #include "Shaders/imgui/ui.h"
 #include "SkyboxSubpass.h"
 #include "Strings/String.h"
@@ -135,7 +138,30 @@ namespace Fling
 
         // #TODO Build VMA allocator
 
+#if WITH_SHADER_RELOAD
+        if (m_ShaderReload)
+        {
+            m_State->m_Reloader = std::make_unique<ShaderReloader>(ShaderReloader::Compiler());
+        }
+#endif
         BuildRenderPipelines(t_Conf, t_Reg, t_DebugUI);
+#if WITH_SHADER_RELOAD
+        if (m_State->m_Reloader)
+        {
+            std::vector<const ProgramDesc*> Programs;
+            for (const RenderPipeline* Pipeline : m_RenderPipelines)
+            {
+                for (const std::unique_ptr<Subpass>& Pass : Pipeline->GetSubpasses())
+                {
+                    Pass->GatherPrograms(Programs);
+                }
+            }
+            for (const ProgramDesc* Each : Programs)
+            {
+                m_State->m_Reloader->WatchProgram(*Each);
+            }
+        }
+#endif
 
         // Set the window icon for this application
         if (m_CurrentWindow)
@@ -637,7 +663,8 @@ namespace Fling
                 m_LogicalDevice,
                 m_SwapChain,
                 m_Camera,
-                ShaderProgram::Create(Shaders::Deferred::mrt::Desc(), m_LogicalDevice)));
+                ShaderProgram::Create(Shaders::Materials::Default::Desc(), m_LogicalDevice),
+                m_State->Reloader()));
 
             // Create geometry pass ------
             // These shaders do not have any vertex input and do the final processing to the screen
@@ -711,6 +738,48 @@ namespace Fling
         }
     }
 
+    void VulkanApp::ApplyShaderChanges()
+    {
+#if WITH_SHADER_RELOAD
+        if (!m_State->m_Reloader)
+        {
+            return;
+        }
+        const ShaderReloader::Changes Changes = m_State->m_Reloader->Take();
+        for (const String& File : Changes.Files)
+        {
+            const std::shared_ptr<Material> Changed =
+                ResourceManager::Get().GetResourceOfType<Material>(AssetPath(File).GetId());
+            if (Changed && Changed->Reload())
+            {
+                F_LOG_TRACE("Read {} again", File);
+            }
+        }
+        for (const ShaderReloader::Result& Each : Changes.Programs)
+        {
+            String Error = Each.Error;
+            for (const RenderPipeline* Pipeline : m_RenderPipelines)
+            {
+                for (const std::unique_ptr<Subpass>& Pass : Pipeline->GetSubpasses())
+                {
+                    if (Error.empty())
+                    {
+                        Pass->OnProgramCompiled(Each.Program, Error);
+                    }
+                }
+            }
+            if (Error.empty())
+            {
+                F_LOG_TRACE("Compiled {} again", Each.Name);
+            }
+            else
+            {
+                F_LOG_ERROR("{} keeps its last version:\n{}", Each.Name, Error);
+            }
+        }
+#endif
+    }
+
     void VulkanApp::Update(float DeltaTime, const Fling::EntityStorage& t_Reg)
     {
         // The passes read only the snapshot that Graphics.PublishSnapshot wrote this frame
@@ -777,6 +846,7 @@ namespace Fling
                             std::numeric_limits<uint64>::max());
         }
         FrameSync::Begin(Frame);
+        ApplyShaderChanges();
 
         // A screenshot's copy was in the frame of this slot: it is done, so the writer thread takes it
         if (m_State->m_CaptureFrame >= 0 && FrameSync::IsDone(static_cast<uint64>(m_State->m_CaptureFrame)))
@@ -1075,6 +1145,9 @@ namespace Fling
             m_LogicalDevice->SetBeforeIdle(nullptr);
         }
         m_State->m_PresentThread.reset();
+#if WITH_SHADER_RELOAD
+        m_State->m_Reloader.reset();
+#endif
         DestroyAcquireSemaphores();
         if (m_State->m_CaptureFrame >= 0 && m_Capturer)
         {

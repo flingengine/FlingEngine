@@ -1,0 +1,14 @@
+// The surface of a material that names no surface: four PBR textures. The names are the keys of a .mat file.
+
+layout(set = 1, binding = 0) uniform sampler2D albedo;
+layout(set = 1, binding = 1) uniform sampler2D normal;
+layout(set = 1, binding = 2) uniform sampler2D metal;
+layout(set = 1, binding = 3) uniform sampler2D rough;
+
+void Surface(in SurfaceInput i, inout SurfaceOutput o)
+{
+    o.Albedo = texture(albedo, i.UV).rgb;
+    o.Normal = PerturbNormal(i, texture(normal, i.UV).xyz * 2.0 - 1.0);
+    o.Metal = texture(metal, i.UV).x;
+    o.Roughness = texture(rough, i.UV).x;
+}

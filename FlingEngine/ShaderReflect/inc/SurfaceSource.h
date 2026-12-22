@@ -18,6 +18,9 @@ namespace Fling
         /** The line of a template that the text of the surface replaces */
         static constexpr const char* Marker = "#pragma fling surface";
 
+        /** The end of the name of every surface */
+        static constexpr const char* Extension = ".surface";
+
         String VertexText;
         String FragmentText;
 
@@ -46,5 +49,15 @@ namespace Fling
                              StringView t_FragmentTemplate,
                              SurfaceSource& t_Out,
                              String& t_OutError);
+
+        /**
+         * Read a surface and the templates, and put them together.
+         *
+         * @param t_Path         The .surface file
+         * @param t_TemplateDir  The folder of Surface.vert and Surface.frag
+         * @param t_File         The name for messages
+         */
+        static bool
+        Load(StringView t_Path, StringView t_TemplateDir, StringView t_File, SurfaceSource& t_Out, String& t_OutError);
     };
 } // namespace Fling

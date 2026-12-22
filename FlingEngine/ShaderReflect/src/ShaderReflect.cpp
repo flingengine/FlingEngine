@@ -610,11 +610,17 @@ namespace Fling::ShaderReflect
         uint32 Blocks = 0;
         for (const ShaderBinding& Each : t_Desc.Bindings)
         {
+            const String What = t_Desc.Name + ": " + Each.Name;
             if (Each.Set == 0)
             {
+                // A layout with no "set" is in set 0
+                if (!Each.Name.starts_with("fling"))
+                {
+                    t_OutError = What + " is in descriptor set 0, which is the engine's. Write layout(set = 1, ...)";
+                    return false;
+                }
                 continue;
             }
-            const String What = t_Desc.Name + ": " + Each.Name;
             if (Each.Set > 1)
             {
                 t_OutError = What + " is in descriptor set " + std::to_string(Each.Set) + ". A surface uses set 1";

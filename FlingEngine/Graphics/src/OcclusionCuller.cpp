@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstring>
 #include <initializer_list>
+#include <utility>
 
 namespace Fling
 {
@@ -118,6 +119,8 @@ namespace Fling
         const VkDevice Dev = m_Device->GetVkDevice();
         DestroyPyramid();
         m_Retired.ReleaseAll([](Buffer* t_Buffer) { delete t_Buffer; });
+        m_RetiredPipelines.ReleaseAll([Dev](const VkPipeline t_Pipeline)
+                                      { vkDestroyPipeline(Dev, t_Pipeline, nullptr); });
         for (Buffer* Each : m_Readback)
         {
             delete Each;
@@ -293,6 +296,39 @@ namespace Fling
     void OcclusionCuller::ReleaseRetired()
     {
         m_Retired.Release([](Buffer* t_Buffer) { delete t_Buffer; });
+        m_RetiredPipelines.Release([this](const VkPipeline t_Pipeline)
+                                   { vkDestroyPipeline(m_Device->GetVkDevice(), t_Pipeline, nullptr); });
+    }
+
+    std::vector<const ProgramDesc*> OcclusionCuller::Programs() const
+    {
+        return m_Cull && m_Downsample ? std::vector{&m_Cull->GetDesc(), &m_Downsample->GetDesc()}
+                                      : std::vector<const ProgramDesc*>();
+    }
+
+    bool OcclusionCuller::Reload(const CompiledProgram& t_Program, String& t_OutError)
+    {
+        for (const auto& [Program, Pipeline] :
+             {std::pair(m_Cull.get(), &m_CullPipeline), std::pair(m_Downsample.get(), &m_DownsamplePipeline)})
+        {
+            if (Program == nullptr || Program->GetDesc().Name != t_Program.File.Desc.Name)
+            {
+                continue;
+            }
+            if (Program->Reload(t_Program, t_OutError))
+            {
+                const VkPipeline Fresh = Program->CreateComputePipeline();
+                if (Fresh == VK_NULL_HANDLE)
+                {
+                    t_OutError = "the driver refused the pipeline";
+                    return true;
+                }
+                m_RetiredPipelines.Add(*Pipeline);
+                *Pipeline = Fresh;
+            }
+            return true;
+        }
+        return false;
     }
 
     void OcclusionCuller::WriteCullDescriptors() const

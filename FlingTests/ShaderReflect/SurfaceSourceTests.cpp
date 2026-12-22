@@ -1,5 +1,9 @@
+#include "ProgramCompiler.h"
 #include "ReflectHelpers.h"
 #include "SurfaceSource.h"
+
+#include <filesystem>
+#include <fstream>
 
 using namespace Fling;
 using namespace ReflectTest;
@@ -113,6 +117,30 @@ TEST_CASE("A surface with a wrong form is refused", "[shaders][surface]")
         INFO(Pragma);
         CHECK(Has(Assemble("\n#pragma fling " + String(Pragma) + "\n" + Surface).Error, "Materials/T.surface:2:"));
     }
+}
+
+TEST_CASE("The engine templates take a surface with both functions", "[shaders][surface]")
+{
+    // The templates have comments that name the marker line
+    const ProgramCompiler Compiler(FLING_GLSLANG_VALIDATOR, FLING_TEST_SHADER_SOURCE_DIR, "Logs/SurfaceSourceTests");
+    std::filesystem::create_directories("Logs/SurfaceSourceTests");
+    const auto Compile = [&](const StringView t_Text, String& t_OutError)
+    {
+        std::ofstream("Logs/SurfaceSourceTests/T.surface", std::ios::binary) << t_Text;
+        CompiledProgram Out;
+        return Compiler.CompileSurface("T.surface", Out, t_OutError) && Out.File.MaxOffset == 2.5f;
+    };
+    String Error;
+    const bool bCompiled = Compile(Moves, Error);
+    INFO(Error);
+    CHECK(bCompiled);
+
+    // Set 0 is the engine's
+    CHECK_FALSE(
+        Compile("layout(set = 0, binding = 7) uniform sampler2D mine;\n"
+                "void Surface(in SurfaceInput i, inout SurfaceOutput o) { o.Albedo = texture(mine, i.UV).rgb; }",
+                Error));
+    CHECK(Has(Error, "mine"));
 }
 
 TEST_CASE("The hash of a surface follows its text, not the line ends", "[shaders][surface]")

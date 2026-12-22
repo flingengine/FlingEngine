@@ -110,9 +110,9 @@ TEST_CASE("Compiled shaders that are missing, damaged or old are an error with t
 
     SECTION("a .spv of another build")
     {
-        std::filesystem::copy_file(PathFromUtf8(FLING_TEST_SHADER_DIR) / "skybox" / "skybox.frag.spv",
-                                   Fragment,
-                                   std::filesystem::copy_options::overwrite_existing);
+        // Not copy_options::overwrite_existing: the library of MinGW refuses a file that exists
+        std::filesystem::remove(Fragment);
+        std::filesystem::copy_file(PathFromUtf8(FLING_TEST_SHADER_DIR) / "skybox" / "skybox.frag.spv", Fragment);
         const Loaded Files = Load(Dir, Desc);
         CHECK_FALSE(Files.Ok);
         CHECK(Has(Files.Error, "deferred.frag.spv does not match"));

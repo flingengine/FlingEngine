@@ -88,6 +88,16 @@ namespace Fling
          */
         virtual void OnSwapchainResized() {}
 
+        /** Add the engine programs of this pass, so that their sources are watched (development builds) */
+        virtual void GatherPrograms(std::vector<const ProgramDesc*>& t_Out) const;
+
+        /**
+         * A program was compiled again because its source changed (development builds). Called between two frames.
+         *
+         * @return True if this pass uses it. t_OutError then says why the last version stays, or is empty.
+         */
+        virtual bool OnProgramCompiled(const CompiledProgram& t_Program, String& t_OutError);
+
         inline const std::vector<VkClearValue>& GetClearValues() const { return m_ClearValues; }
 
     protected:

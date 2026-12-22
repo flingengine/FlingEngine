@@ -26,7 +26,11 @@
 #
 #   fling_add_shaders(Sandbox BASE_DIR ... PROGRAM WaterFar SOURCES Shaders/Water.vert Shaders/Far.frag)
 #
-# How to write and use a program: Skills/shaders.md.
+# Compile the surfaces of materials (Assets/Materials/*.surface) the same way:
+#
+#   fling_add_surfaces(Sandbox BASE_DIR "${FLING_ROOT_DIR}/Assets" SOURCES ${_surfaces})
+#
+# How to write and use a program or a surface: Skills/shaders.md.
 #
 # A shader recompiles when its source or a file it includes changes
 # (glslangValidator --depfile). The engine shader folder (Assets/Shaders) is
@@ -71,6 +75,23 @@ function(_fling_find_shader_gen OUT_COMMAND OUT_DEPENDS)
 		set(${OUT_COMMAND} FlingShaderGen PARENT_SCOPE)
 		set(${OUT_DEPENDS} FlingShaderGen PARENT_SCOPE)
 	endif()
+endfunction()
+
+# The custom target that builds the outputs of one call. A target can have more than one.
+function(_fling_add_shader_target TARGET BASE_DIR OUTPUTS SOURCES)
+	set(_shader_target "${TARGET}Shaders")
+	set(_number 1)
+	while(TARGET ${_shader_target})
+		math(EXPR _number "${_number} + 1")
+		set(_shader_target "${TARGET}Shaders${_number}")
+	endwhile()
+	add_custom_target(${_shader_target} ALL
+		DEPENDS ${OUTPUTS}
+		SOURCES ${SOURCES}
+	)
+	source_group(TREE "${BASE_DIR}" PREFIX "Shaders" FILES ${SOURCES})
+	set_target_properties(${_shader_target} PROPERTIES FOLDER "Fling/Shaders")
+	add_dependencies(${TARGET} ${_shader_target})
 endfunction()
 
 function(fling_add_shaders TARGET)
@@ -172,18 +193,100 @@ function(fling_add_shaders TARGET)
 	endforeach()
 	target_include_directories(${TARGET} PRIVATE "${_header_dir}")
 
-	# One target can call this more than once
-	set(_shader_target "${TARGET}Shaders")
-	set(_number 1)
-	while(TARGET ${_shader_target})
-		math(EXPR _number "${_number} + 1")
-		set(_shader_target "${TARGET}Shaders${_number}")
-	endwhile()
-	add_custom_target(${_shader_target} ALL
-		DEPENDS ${_outputs}
-		SOURCES ${_sources}
-	)
-	source_group(TREE "${_base_dir}" PREFIX "Shaders" FILES ${_sources})
-	set_target_properties(${_shader_target} PROPERTIES FOLDER "Fling/Shaders")
-	add_dependencies(${TARGET} ${_shader_target})
+	_fling_add_shader_target(${TARGET} "${_base_dir}" "${_outputs}" "${_sources}")
+endfunction()
+
+# Compile .surface files: a surface is the author's part of a G-buffer shader, and FlingShaderGen puts it into the
+# templates in Assets/Shaders/Surface. BASE_DIR is the assets folder. Each surface makes
+# ${FLING_SHADER_OUTPUT_DIR}/<path>.surface.vert.spv, .surface.frag.spv and .surface.program. HEADER also makes
+# a C++ header (Shaders/<path>.h), which only the default surface needs: every surface has the same set 0.
+#
+# A shipped game has only the surfaces that the build compiled. A development build compiles a surface that is new or
+# changed while it runs.
+function(fling_add_surfaces TARGET)
+	cmake_parse_arguments(SURFACES "HEADER" "BASE_DIR" "SOURCES" ${ARGN})
+	if(NOT TARGET ${TARGET})
+		message(FATAL_ERROR "fling_add_surfaces(${TARGET}): target does not exist. Call this after creating it.")
+	endif()
+	if(NOT SURFACES_BASE_DIR OR NOT SURFACES_SOURCES)
+		message(FATAL_ERROR "fling_add_surfaces(${TARGET}) requires BASE_DIR and SOURCES")
+	endif()
+
+	_fling_find_glslang()
+	_fling_find_shader_gen(_gen _gen_depends)
+	get_filename_component(_base_dir "${SURFACES_BASE_DIR}" ABSOLUTE)
+	set(_templates "${FLING_ENGINE_SHADER_DIR}/Surface/Surface.vert" "${FLING_ENGINE_SHADER_DIR}/Surface/Surface.frag")
+	set(_header_dir "${FLING_SHADER_HEADER_DIR}/${TARGET}")
+
+	set(_sources)
+	set(_outputs)
+	foreach(_src IN LISTS SURFACES_SOURCES)
+		get_filename_component(_src "${_src}" ABSOLUTE)
+		file(RELATIVE_PATH _name "${_base_dir}" "${_src}")
+		if(_name MATCHES "^\\.\\./" OR NOT _name MATCHES "\\.surface$")
+			message(FATAL_ERROR
+				"fling_add_surfaces(${TARGET}): ${_src} is not a .surface file under BASE_DIR ${_base_dir}")
+		endif()
+		set(_program_file "${FLING_SHADER_OUTPUT_DIR}/${_name}.program")
+		get_property(_owner GLOBAL PROPERTY "FLING_SHADER_OUTPUT_${_program_file}")
+		if(_owner)
+			message(FATAL_ERROR "fling_add_surfaces(${TARGET}): ${_name} is already compiled by ${_owner}")
+		endif()
+		set_property(GLOBAL PROPERTY "FLING_SHADER_OUTPUT_${_program_file}" "${TARGET}")
+
+		get_filename_component(_src_dir "${_src}" DIRECTORY)
+		set(_text "${CMAKE_CURRENT_BINARY_DIR}/SurfaceSources/${_name}")
+		set(_surface_flags --surface "${_src}" --templates "${FLING_ENGINE_SHADER_DIR}/Surface")
+		add_custom_command(
+			OUTPUT "${_text}.vert" "${_text}.frag"
+			COMMAND ${_gen} --name "${_name}" ${_surface_flags} --assemble "${_text}"
+			DEPENDS "${_src}" ${_templates} ${_gen_depends}
+			COMMENT "Putting ${_name} into the surface templates"
+			VERBATIM
+		)
+
+		set(_spv)
+		set(_stages)
+		foreach(_stage vert frag)
+			set(_out "${FLING_SHADER_OUTPUT_DIR}/${_name}.${_stage}.spv")
+			set(_dep "${CMAKE_CURRENT_BINARY_DIR}/ShaderDeps/${_name}.${_stage}.d")
+			get_filename_component(_out_dir "${_out}" DIRECTORY)
+			get_filename_component(_dep_dir "${_dep}" DIRECTORY)
+			# The same options as ProgramCompiler::CompileSurface, so a running game makes the same code
+			add_custom_command(
+				OUTPUT "${_out}"
+				COMMAND "${CMAKE_COMMAND}" -E make_directory "${_out_dir}" "${_dep_dir}"
+				COMMAND "${FLING_GLSLANG_VALIDATOR}" -V "-I${FLING_ENGINE_SHADER_DIR}" "-I${_src_dir}"
+					--depfile "${_dep}" -o "${_out}" "${_text}.${_stage}"
+				DEPENDS "${_text}.${_stage}"
+				DEPFILE "${_dep}"
+				COMMENT "Compiling surface ${_name} (${_stage})"
+				VERBATIM
+			)
+			list(APPEND _spv "${_out}")
+			list(APPEND _stages --stage "${_name}.${_stage}.spv" "${_out}")
+		endforeach()
+
+		set(_header_flags)
+		set(_byproducts)
+		if(SURFACES_HEADER)
+			string(REGEX REPLACE "\\.surface$" ".h" _header "${_header_dir}/Shaders/${_name}")
+			set(_header_flags --header "${_header}")
+			set(_byproducts BYPRODUCTS "${_header}")
+		endif()
+		add_custom_command(
+			OUTPUT "${_program_file}"
+			${_byproducts}
+			COMMAND ${_gen} --name "${_name}" ${_surface_flags} --program "${_program_file}" ${_header_flags} ${_stages}
+			DEPENDS ${_spv} "${_src}" ${_templates} ${_gen_depends}
+			COMMENT "Reflecting surface ${_name}"
+			VERBATIM
+		)
+		list(APPEND _sources "${_src}")
+		list(APPEND _outputs ${_spv} "${_program_file}")
+	endforeach()
+	if(SURFACES_HEADER)
+		target_include_directories(${TARGET} PRIVATE "${_header_dir}")
+	endif()
+	_fling_add_shader_target(${TARGET} "${_base_dir}" "${_outputs}" "${_sources}")
 endfunction()

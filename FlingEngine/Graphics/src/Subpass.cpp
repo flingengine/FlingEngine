@@ -42,6 +42,24 @@ namespace Fling
         }
     }
 
+    void Subpass::GatherPrograms(std::vector<const ProgramDesc*>& t_Out) const
+    {
+        t_Out.push_back(&m_Program->GetDesc());
+    }
+
+    bool Subpass::OnProgramCompiled(const CompiledProgram& t_Program, String& t_OutError)
+    {
+        if (m_Program->GetDesc().Name != t_Program.File.Desc.Name)
+        {
+            return false;
+        }
+        if (m_Program->Reload(t_Program, t_OutError) && m_GraphicsPipeline)
+        {
+            m_GraphicsPipeline->Rebuild(t_OutError);
+        }
+        return true;
+    }
+
     std::vector<VkDescriptorSet> Subpass::AllocateSets(const uint32 t_Count)
     {
         assert(m_SetPool == VK_NULL_HANDLE);

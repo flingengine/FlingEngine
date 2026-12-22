@@ -233,6 +233,14 @@ namespace Fling
         static String FileOf(const StringView t_ProgramName) { return String(t_ProgramName) + ".program"; }
     };
 
+    /** A program that a running development build compiled */
+    struct CompiledProgram
+    {
+        ProgramFile File;
+        /** The code of each stage, in the order of File.Desc.Stages */
+        std::vector<std::vector<uint32>> Codes;
+    };
+
     /** The hash of a compiled shader file */
     RESOURCES_API uint64 ShaderCodeHash(std::span<const uint32> t_Code);
 

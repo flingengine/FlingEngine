@@ -139,6 +139,12 @@ namespace Fling
          */
         bool ReplaceCode(const StageCodes& t_Codes, String& t_OutError);
 
+        /**
+         * ReplaceCode for a program that a running build compiled again. It refuses a program with another interface:
+         * the C++ code was built for the old one.
+         */
+        bool Reload(const CompiledProgram& t_Program, String& t_OutError);
+
     private:
         ShaderProgram(const ProgramDesc& t_Desc, VkDevice t_Device);
 

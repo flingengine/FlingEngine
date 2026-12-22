@@ -244,6 +244,17 @@ namespace Fling
         return bMade;
     }
 
+    bool ShaderProgram::Reload(const CompiledProgram& t_Program, String& t_OutError)
+    {
+        if (t_Program.File.Desc.InterfaceHash() != m_Desc.InterfaceHash())
+        {
+            t_OutError = "its bindings, structs, inputs or constants have changed, and the C++ code was built for the "
+                         "old ones. Build the project and start again to see the change";
+            return false;
+        }
+        return ReplaceCode(t_Program.Codes, t_OutError);
+    }
+
     ShaderProgram::Stages::Stages(const ShaderProgram& t_Program, const std::span<const uint32> t_Constants)
     {
         const ProgramDesc& Desc = t_Program.m_Desc;

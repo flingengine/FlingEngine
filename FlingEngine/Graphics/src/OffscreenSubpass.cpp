@@ -13,22 +13,26 @@
 #include "PhyscialDevice.h"
 #include "PreCullView.h"
 #include "Profiler.h"
+#include "ShaderReloader.h"
 #include "SwapChain.h"
-#include "Vertex.h"
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace Fling
 {
-    namespace Mrt = Shaders::Deferred::mrt;
+    namespace Engine = Shaders::Materials::Default;
 
     OffscreenSubpass::OffscreenSubpass(const LogicalDevice* t_Dev,
                                        const Swapchain* t_Swap,
                                        FirstPersonCamera* t_Cam,
-                                       std::shared_ptr<ShaderProgram> t_Program)
-        : Subpass(t_Dev, t_Swap, std::move(t_Program)), m_Camera(t_Cam)
+                                       std::shared_ptr<ShaderProgram> t_Program,
+                                       ShaderReloader* t_Reloader)
+        : Subpass(t_Dev, t_Swap, std::move(t_Program)), m_Camera(t_Cam), m_Reloader(t_Reloader)
     {
+        m_Surfaces = std::make_unique<SurfaceLibrary>(m_Program, m_Device, m_Reloader);
+
         // Set the clear values for the G Buffer
         m_ClearValues.resize(6);
         m_ClearValues[0].color = m_ClearValues[1].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
@@ -55,12 +59,12 @@ namespace Fling
 
         m_Uploader = std::make_unique<FrameUploader>(m_Device);
 
-        // One camera UBO is enough: it is in GPU memory, and each frame's upload writes it after the
+        // One buffer is enough: it is in GPU memory, and each frame's upload writes it after the
         // frame before has finished on the GPU
-        m_CameraUboBuffer =
-            new TypedBuffer<Mrt::CameraUBO>(1,
-                                            VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        m_FrameUboBuffer =
+            new TypedBuffer<Engine::FlingFrame>(1,
+                                                VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 
         // Tell the Vulkan app that the draw command buffers need to WAIT on this offscreen semaphore
         PrepareAttachments();
@@ -91,8 +95,8 @@ namespace Fling
         delete m_OffscreenFrameBuf;
         m_OffscreenFrameBuf = nullptr;
 
-        delete m_CameraUboBuffer;
-        m_CameraUboBuffer = nullptr;
+        delete m_FrameUboBuffer;
+        m_FrameUboBuffer = nullptr;
 
         delete m_DrawCommands;
         m_DrawCommands = nullptr;
@@ -106,7 +110,6 @@ namespace Fling
                                 const RenderSnapshot& t_Snapshot,
                                 float DeltaTime)
     {
-        assert(m_GraphicsPipeline);
         // Don't use the given command buffer, instead build the OFFSCREEN command buffer
         CommandBuffer* OffscreenCmdBuf = m_OffscreenCmdBufs[t_ActiveSwapImage];
         assert(OffscreenCmdBuf);
@@ -139,6 +142,12 @@ namespace Fling
             m_RecordedOcclusion = bOcclusion;
         }
 
+        {
+            // Before the meshes, so that a new mesh finds its surface ready
+            FLING_PROFILE_SCOPE("Offscreen.UpdateMaterials");
+            UpdateMaterials();
+        }
+
         // The meshes in this frame's snapshot: new ones get a proxy, gone ones release theirs
         {
             FLING_PROFILE_SCOPE("Offscreen.SyncProxies");
@@ -146,15 +155,16 @@ namespace Fling
         }
 
         // The camera moves on most frames, but it is only one small write
-        Mrt::CameraUBO CameraUBO;
+        Engine::FlingFrame Frame;
         // Invert the project value to match the proper coordinate space compared to OpenGL
-        CameraUBO.projection = m_Camera->GetProjectionMatrix();
-        CameraUBO.projection[1][1] *= -1.0f;
-        CameraUBO.view = m_Camera->GetViewMatrix();
-        std::memcpy(m_Uploader->Stage(*m_CameraUboBuffer, 0, sizeof(CameraUBO)), &CameraUBO, sizeof(CameraUBO));
+        Frame.projection = m_Camera->GetProjectionMatrix();
+        Frame.projection[1][1] *= -1.0f;
+        Frame.view = m_Camera->GetViewMatrix();
+        Frame.time = glm::vec4(t_Snapshot.Time, 0.0f, 0.0f, 0.0f);
+        std::memcpy(m_Uploader->Stage(*m_FrameUboBuffer, 0, sizeof(Frame)), &Frame, sizeof(Frame));
 
         // The view volume of exactly the matrices the shader uses this frame
-        m_CameraViewProjection = CameraUBO.projection * CameraUBO.view;
+        m_CameraViewProjection = Frame.projection * Frame.view;
         {
             FLING_PROFILE_SCOPE("Offscreen.ResolveWorlds");
             ResolveWorlds(t_Snapshot);
@@ -192,6 +202,7 @@ namespace Fling
         if (m_RecordedDrawListVersions[t_ActiveSwapImage] != m_DrawListVersion)
         {
             FLING_PROFILE_SCOPE("Offscreen.RecordCommands");
+            SortDraws();
             BuildOffscreenCommandBuffer(*OffscreenCmdBuf);
             m_RecordedDrawListVersions[t_ActiveSwapImage] = m_DrawListVersion;
         }
@@ -228,18 +239,18 @@ namespace Fling
 
             if (Mesh.Ubo == nullptr)
             {
-                Mesh.Ubo = new TypedBuffer<Mrt::UBO>(1,
-                                                     VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                                                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                                         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                Mesh.Ubo = new TypedBuffer<Engine::FlingObject>(1,
+                                                                VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                                                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                                                    VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
                 Mesh.Ubo->MapMemory();
             }
             // The slot never changes while the mesh lives: the vertex shader finds its matrix with it
             *Mesh.Ubo->Mapped() = {.slot = Slot};
             CreateMeshDescriptorSet(Mesh);
+            Mesh.Shading = GetGpuMaterial(*Mesh.MeshMaterial);
             Mesh.UploadedVersion = 0;
-            // The same test the recording uses, so the culler counts only what gets a draw call
-            m_Culler.SetSlot(Slot, IsDrawable(Mesh), Mesh.MeshModel->GetLocalBounds());
+            SetCullBounds(Slot);
         };
 
         for (const uint32 Slot : Result.Added)
@@ -258,6 +269,84 @@ namespace Fling
             InvalidateCommandBuffers();
         }
         EnsureDrawCommandCapacity();
+    }
+
+    GpuMaterial* OffscreenSubpass::GetGpuMaterial(const Material& t_Material)
+    {
+        std::unique_ptr<GpuMaterial>& Out = m_Materials[t_Material.GetAssetId()];
+        if (!Out)
+        {
+            Out = std::make_unique<GpuMaterial>(&t_Material, m_Device->GetVkDevice());
+            Out->Update(*m_Surfaces, *m_Uploader);
+            m_MaxOffset = std::max(m_MaxOffset, Out->GetSurface()->MaxOffset);
+#if WITH_SHADER_RELOAD
+            if (m_Reloader != nullptr)
+            {
+                m_Reloader->WatchFile(t_Material.GetAssetPath().GetText());
+            }
+#endif
+        }
+        return Out.get();
+    }
+
+    void OffscreenSubpass::UpdateMaterials()
+    {
+        m_Surfaces->ReleaseRetired();
+        bool bChanged = false;
+        for (const auto& [Id, Each] : m_Materials)
+        {
+            bChanged |= Each->Update(*m_Surfaces, *m_Uploader);
+        }
+        if (!bChanged)
+        {
+            return;
+        }
+        m_MaxOffset = 0.0f;
+        for (const auto& [Id, Each] : m_Materials)
+        {
+            m_MaxOffset = std::max(m_MaxOffset, Each->GetSurface()->MaxOffset);
+        }
+        for (uint32 Slot = 0; Slot < m_GpuMeshes.size(); ++Slot)
+        {
+            if (IsDrawable(m_GpuMeshes[Slot]))
+            {
+                SetCullBounds(Slot);
+            }
+        }
+        InvalidateCommandBuffers();
+    }
+
+    void OffscreenSubpass::SetCullBounds(const uint32 t_Slot)
+    {
+        // The same test the recording uses, so the culler counts only what gets a draw call
+        const GpuMesh& Mesh = m_GpuMeshes[t_Slot];
+        m_Culler.SetSlot(
+            t_Slot, IsDrawable(Mesh), Mesh.MeshModel->GetLocalBounds(), Mesh.Shading->GetSurface()->MaxOffset);
+    }
+
+    void OffscreenSubpass::GatherPrograms(std::vector<const ProgramDesc*>& t_Out) const
+    {
+        // The surfaces are watched when they load (SurfaceLibrary)
+        for (const ProgramDesc* Each : m_Occlusion->Programs())
+        {
+            t_Out.push_back(Each);
+        }
+    }
+
+    bool OffscreenSubpass::OnProgramCompiled(const CompiledProgram& t_Program, String& t_OutError)
+    {
+        if (t_Program.File.Desc.Name.ends_with(".surface"))
+        {
+            // The materials see the new version in the next Draw
+            m_Surfaces->Replace(t_Program, t_OutError);
+            return true;
+        }
+        if (m_Occlusion->Reload(t_Program, t_OutError))
+        {
+            InvalidateCommandBuffers();
+            return true;
+        }
+        return false;
     }
 
     void OffscreenSubpass::RetireGpuMesh(GpuMesh& t_Mesh)
@@ -297,7 +386,7 @@ namespace Fling
         const Frustum& View = m_View = Frustum::FromViewProjection(m_CameraViewProjection);
         m_Culler.Cull(t_Snapshot.Meshes, m_ItemSlots, m_Worlds, m_FrustumCulling ? &View : nullptr);
         // The next frame's Graphics.PublishSnapshot skips the blend of what is far outside this view
-        PreCullView::Set(m_FrustumCulling ? &View : nullptr);
+        PreCullView::Set(m_FrustumCulling ? &View : nullptr, m_MaxOffset);
     }
 
     void OffscreenSubpass::WriteOcclusionSlots(const RenderSnapshot& t_Snapshot)
@@ -324,7 +413,7 @@ namespace Fling
             const MeshDrawItem& Item = t_Snapshot.Meshes[i];
             OcclusionSlot& Out = Slots[Slot];
             Out.BoundsMin = glm::vec4(Bounds.Min, 0.0f);
-            Out.BoundsMax = glm::vec4(Bounds.Max, 0.0f);
+            Out.BoundsMax = glm::vec4(Bounds.Max, Mesh.Shading->GetSurface()->MaxOffset);
             uint32 Flags = Bounds.IsValid() ? OcclusionSlot::HasBounds : 0u;
             if (bGpuBlend && Item.HasBlend)
             {
@@ -472,7 +561,7 @@ namespace Fling
         {
             if (Mesh.Set != VK_NULL_HANDLE)
             {
-                m_Program->WriteOne(Mesh.Set, Mrt::Ids::world, *m_WorldBuffer);
+                m_Program->WriteOne(Mesh.Set, Engine::Ids::flingWorlds, *m_WorldBuffer);
             }
         }
         if (m_Occlusion)
@@ -481,22 +570,48 @@ namespace Fling
         }
     }
 
+    void OffscreenSubpass::SortDraws()
+    {
+        // Every drawable slot is recorded, in view or not: its indirect command's instance
+        // count, written each frame, decides whether it draws
+        m_DrawOrder.clear();
+        for (uint32 Slot = 0; Slot < m_GpuMeshes.size(); ++Slot)
+        {
+            if (IsDrawable(m_GpuMeshes[Slot]))
+            {
+                m_DrawOrder.push_back(Slot);
+            }
+        }
+        const String& Default = m_Program->GetDesc().Name;
+        auto KeyOf = [&](const uint32 t_Slot)
+        {
+            const String& Name = m_GpuMeshes[t_Slot].Shading->GetSurface()->Name;
+            return std::pair(Name != Default, StringView(Name));
+        };
+        std::ranges::stable_sort(m_DrawOrder, {}, KeyOf);
+    }
+
     void OffscreenSubpass::RecordDraws(CommandBuffer& t_CmdBuf, const Buffer& t_Commands)
     {
         VkDeviceSize offsets[1] = {0};
+        const Surface* Bound = nullptr;
 
-        for (uint32 Slot = 0; Slot < m_GpuMeshes.size(); ++Slot)
+        for (const uint32 Slot : m_DrawOrder)
         {
             const GpuMesh& Mesh = m_GpuMeshes[Slot];
-            // Every drawable slot is recorded, in view or not: its indirect command's instance
-            // count, written each frame, decides whether it draws
-            if (!IsDrawable(Mesh))
-            {
-                continue;
-            }
             Fling::Model* Model = Mesh.MeshModel;
 
-            m_Program->BindSet(t_CmdBuf.GetHandle(), Mesh.Set);
+            const Surface* Look = Mesh.Shading->GetSurface();
+            if (Look != Bound)
+            {
+                Look->Pipeline->Bind(t_CmdBuf.GetHandle());
+                Bound = Look;
+            }
+            Look->Program->BindSet(t_CmdBuf.GetHandle(), Mesh.Set);
+            if (Mesh.Shading->GetSet() != VK_NULL_HANDLE)
+            {
+                Look->Program->BindSet(t_CmdBuf.GetHandle(), Mesh.Shading->GetSet(), 1);
+            }
 
             VkBuffer vertexBuffers[1] = {Model->GetVertexBuffer()->GetVkBuffer()};
             // Render the mesh
@@ -528,7 +643,6 @@ namespace Fling
         {
             t_CmdBuf.SetViewport(0, {viewport});
             t_CmdBuf.SetScissor(0, {scissor});
-            m_GraphicsPipeline->Bind(t_CmdBuf.GetHandle());
         };
 
         t_CmdBuf.Begin();
@@ -571,19 +685,10 @@ namespace Fling
             }
         }
 
-        const PBRTextures& Textures = t_Mesh.MeshMaterial->GetPBRTextures();
-        auto Sampled = [](Texture* t_Texture)
-        {
-            return SampledRef(*t_Texture->GetDescriptorInfo());
-        };
         m_Program->Write(t_Mesh.Set,
-                         Mrt::Bindings{.ubo = *t_Mesh.Ubo,
-                                       .samplerColor = Sampled(Textures.m_AlbedoTexture),
-                                       .samplerNormalMap = Sampled(Textures.m_NormalTexture),
-                                       .samplerMetalMap = Sampled(Textures.m_MetalTexture),
-                                       .samplerRoughnessMap = Sampled(Textures.m_RoughnessTexture),
-                                       .cam = *m_CameraUboBuffer,
-                                       .world = *m_WorldBuffer});
+                         Engine::Bindings{.flingObject = *t_Mesh.Ubo,
+                                          .flingFrame = *m_FrameUboBuffer,
+                                          .flingWorlds = *m_WorldBuffer});
     }
 
     void OffscreenSubpass::PrepareAttachments()
@@ -660,7 +765,7 @@ namespace Fling
         VkRenderPass RenderPass = m_OffscreenFrameBuf->GetRenderPassHandle();
         assert(RenderPass != VK_NULL_HANDLE);
 
-        SetPipeline({.Vertices = &Vertex::Layout()}, RenderPass);
+        m_Surfaces->SetRenderPass(RenderPass);
     }
 
     void OffscreenSubpass::GatherPresentDependencies(std::vector<CommandBuffer*>& t_CmdBuffs,
@@ -684,6 +789,8 @@ namespace Fling
             RetireGpuMesh(Mesh);
         }
         m_GpuMeshes.clear();
+        m_DrawOrder.clear();
+        m_Materials.clear();
         m_Culler.Clear();
         m_Occlusion.reset();
         m_Proxies.Clear();

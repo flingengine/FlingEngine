@@ -34,8 +34,6 @@ fling_add_shaders(Graphics
 		"${FLING_ENGINE_SHADER_DIR}/PBRDefault.frag"
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.vert"
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.frag"
-		"${FLING_ENGINE_SHADER_DIR}/Deferred/mrt.vert"
-		"${FLING_ENGINE_SHADER_DIR}/Deferred/mrt.frag"
 		"${FLING_ENGINE_SHADER_DIR}/Occlusion/cull.comp"
 		"${FLING_ENGINE_SHADER_DIR}/Occlusion/hiz_downsample.comp"
 		"${FLING_ENGINE_SHADER_DIR}/imgui/ui.vert"
@@ -43,6 +41,31 @@ fling_add_shaders(Graphics
 		"${FLING_ENGINE_SHADER_DIR}/skybox/skybox.vert"
 		"${FLING_ENGINE_SHADER_DIR}/skybox/skybox.frag"
 )
+
+# The surface of a material that names none, and the one that is drawn when a surface does not compile.
+# The header of the default surface has the set 0 that every surface shares.
+fling_add_surfaces(Graphics
+	BASE_DIR "${FLING_ROOT_DIR}/Assets"
+	SOURCES "${FLING_ROOT_DIR}/Assets/Materials/Default.surface"
+	HEADER
+)
+fling_add_surfaces(Graphics
+	BASE_DIR "${FLING_ROOT_DIR}/Assets"
+	SOURCES "${FLING_ROOT_DIR}/Assets/Materials/Fallback.surface"
+)
+
+# A development build compiles shaders and surfaces that change while it runs (ShaderReloader). A shipping build
+# has no compiler, and does not link SPIRV-Cross.
+if(DEFINE_SHIPPING)
+	target_compile_definitions(Graphics PRIVATE WITH_SHADER_RELOAD=0)
+else()
+	target_link_libraries(Graphics PRIVATE Fling::ShaderReflect)
+	target_compile_definitions(Graphics PRIVATE
+		WITH_SHADER_RELOAD=1
+		"FLING_GLSLANG_VALIDATOR=\"${FLING_GLSLANG_VALIDATOR}\""
+		"FLING_SHADER_SOURCE_DIR=\"${FLING_ENGINE_SHADER_DIR}\""
+	)
+endif()
 
 # Keep prototypes off even when a file includes vulkan.h before FlingVulkan.h.
 # The loader is opened at runtime. Do not link Vulkan::Vulkan.

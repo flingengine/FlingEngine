@@ -1,4 +1,5 @@
 #include "ShaderReflect.h"
+#include "SurfaceSource.h"
 
 #include <algorithm>
 #include <array>
@@ -200,9 +201,14 @@ namespace Fling::ShaderReflect
         public:
             explicit HeaderWriter(const ProgramDesc& t_Desc) : m_Desc(t_Desc)
             {
-                // "Deferred/mrt" is the namespace Fling::Shaders::Deferred::mrt
+                // "Deferred/deferred" is the namespace Fling::Shaders::Deferred::deferred
                 m_Namespace = "Fling::Shaders";
                 StringView Rest = t_Desc.Name;
+                // The header of Materials/Default.surface is Shaders/Materials/Default.h
+                if (Rest.ends_with(SurfaceSource::Extension))
+                {
+                    Rest.remove_suffix(StringView(SurfaceSource::Extension).size());
+                }
                 while (!Rest.empty())
                 {
                     const size_t Slash = Rest.find('/');

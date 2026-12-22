@@ -57,8 +57,11 @@ namespace Fling
          * True if any part of the box t_Local, placed in the world by t_World, can be inside the
          * view volume. Conservative: it can say true for a box that is just outside a corner of
          * the volume, never false for a box that is inside. An empty box is always visible.
+         *
+         * @param t_Margin  World units to grow the world box by on each side: how far the surface of the mesh can
+         *                  move a vertex
          */
-        GRAPHICS_API bool Intersects(const Aabb& t_Local, const glm::mat4& t_World) const;
+        GRAPHICS_API bool Intersects(const Aabb& t_Local, const glm::mat4& t_World, float t_Margin = 0.0f) const;
 
         /** True if any part of the world space box with centre t_Centre and half size t_Extents can be inside. */
         GRAPHICS_API bool IntersectsWorldBox(const glm::vec3& t_Centre, const glm::vec3& t_Extents) const;

@@ -40,6 +40,7 @@ namespace Fling
         };
 
         glm::vec4 BoundsMin{0.0f};
+        /** w: how far the surface can move a vertex, in world units (Surface::MaxOffset) */
         glm::vec4 BoundsMax{0.0f};
         /** x: index count (0: nothing to draw), y: Flags */
         glm::uvec4 Info{0u};
@@ -96,6 +97,17 @@ namespace Fling
          * commands. @return True if a buffer is new, so that recorded command buffers are old.
          */
         bool EnsureCapacity(size_t t_Slots, DrawBuffer* t_Draw1);
+
+        /**
+         * Use the new code of one of the two compute programs, in a development build.
+         *
+         * @return True if t_Program is one of them. t_OutError then says why it could not be used, or is empty. The
+         *         recorded command buffers are out of date.
+         */
+        bool Reload(const CompiledProgram& t_Program, String& t_OutError);
+
+        /** The programs, to watch their sources. Empty when they did not load. */
+        std::vector<const ProgramDesc*> Programs() const;
 
         /** Delete the buffers that EnsureCapacity replaced, when the GPU is done with the frames that used them. */
         void ReleaseRetired();
@@ -179,6 +191,8 @@ namespace Fling
         size_t m_Capacity = 0;
         uint32 m_SlotCount = 0;
         RetireList<Buffer*> m_Retired;
+        /** The pipelines that Reload replaced */
+        RetireList<VkPipeline> m_RetiredPipelines;
         FrameUploader* m_Uploader;
         /** The counters, copied to the host after each frame: one buffer for each frame slot */
         TypedBuffer<Shaders::Occlusion::cull::Stats>* m_Readback[FrameSync::FramesInFlight] = {};

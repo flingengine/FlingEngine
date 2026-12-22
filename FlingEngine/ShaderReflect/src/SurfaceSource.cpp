@@ -1,3 +1,4 @@
+#include "ShaderInterface.h"
 #include "Strings/Hash.h"
 #include "SurfaceSource.h"
 
@@ -152,7 +153,8 @@ namespace Fling
                     String& t_Out,
                     String& t_OutError)
         {
-            const size_t At = t_Template.find(SurfaceSource::Marker);
+            // A comment of the template can name the marker
+            const size_t At = WithoutComments(t_Template).find(SurfaceSource::Marker);
             if (At == StringView::npos)
             {
                 t_OutError = String(t_TemplateName) + " has no line \"" + SurfaceSource::Marker + "\"";
@@ -241,5 +243,20 @@ namespace Fling
                       FragmentCode,
                       t_Out.FragmentText,
                       t_OutError);
+    }
+
+    bool SurfaceSource::Load(const StringView t_Path,
+                             const StringView t_TemplateDir,
+                             const StringView t_File,
+                             SurfaceSource& t_Out,
+                             String& t_OutError)
+    {
+        String Text;
+        String Vertex;
+        String Fragment;
+        return ReadTextFile(t_Path, Text, t_OutError) &&
+               ReadTextFile(String(t_TemplateDir) + "/Surface.vert", Vertex, t_OutError) &&
+               ReadTextFile(String(t_TemplateDir) + "/Surface.frag", Fragment, t_OutError) &&
+               Assemble(t_File, Text, Vertex, Fragment, t_Out, t_OutError);
     }
 } // namespace Fling

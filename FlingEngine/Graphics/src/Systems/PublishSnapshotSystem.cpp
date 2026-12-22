@@ -46,8 +46,8 @@ namespace Fling
          * The latest world matrix of an entity that is far outside the last frame's view (see
          * PreCullView): the blend is left out, and the published LocalToWorld is drawn. The
          * radius is twice the largest scale of a unit mesh, plus one, so a big mesh whose
-         * centre is off screen is still blended. Returns false when the entity is near the
-         * view, or there is no view or no LocalToWorld yet.
+         * centre is off screen is still blended, and a surface that moves its vertices adds its limit. Returns false
+         * when the entity is near the view, or there is no view or no LocalToWorld yet.
          */
         template <typename Ctx>
         bool
@@ -65,7 +65,7 @@ namespace Fling
             const glm::mat4& m = world->Value;
             const float scale = glm::max(glm::length(glm::vec3(m[0])),
                                          glm::max(glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2]))));
-            if (!PreCullView::IsFarOutside(*view, glm::vec3(m[3]), 2.0f * scale + 1.0f))
+            if (!PreCullView::IsFarOutside(*view, glm::vec3(m[3]), 2.0f * scale + 1.0f + PreCullView::Margin()))
             {
                 return false;
             }
@@ -127,6 +127,11 @@ namespace Fling
         snapshot.DirectionalLights.clear();
         ++snapshot.Frame;
         snapshot.BlendAlpha = alpha;
+        // From the ticks, never from the clock: one blend point always gives one time
+        const RealFrameTime& time = ctx.Singleton<const RealFrameTime>();
+        const double from = static_cast<double>(time.BlendFrom.ElapsedNs) * 1e-9;
+        const double to = static_cast<double>(time.BlendTo.ElapsedNs) * 1e-9;
+        snapshot.Time = static_cast<float>(from + (to - from) * static_cast<double>(alpha));
         const Frustum* view = PreCullView::Get();
 
         for (auto [entity, transform, mesh] : ctx.Query<const Transform, const MeshRenderer>())
