@@ -66,7 +66,20 @@ namespace Fling
         template <NameLiteral Literal>
         struct NameLiteralRegistrar
         {
-            static inline const bool Registered = RegisterLiteralName(HashText(Literal.View()), Literal.View());
+            static inline const bool Registered =
+                Literal.View().empty() || RegisterLiteralName(HashText(Literal.View()), Literal.View());
+        };
+
+        /**
+         * Gives Type, and uses Registered as a template argument. operator""_name has it
+         * in its return type, so that the compiler must keep the registration. A use only
+         * in the consteval body is not sufficient: MSVC 19.52 removes it in Release builds,
+         * and then the name has no text.
+         */
+        template <typename Type, const bool& Registered>
+        struct WithRegistration
+        {
+            using Result = Type;
         };
     } // namespace Detail
 
@@ -170,7 +183,8 @@ namespace Fling
          * table before main.
          */
         template <Detail::NameLiteral Literal>
-        consteval Name operator""_name()
+        consteval typename Detail::WithRegistration<Name, Detail::NameLiteralRegistrar<Literal>::Registered>::Result
+        operator""_name()
         {
             if constexpr (Literal.View().empty())
             {
@@ -178,7 +192,6 @@ namespace Fling
             }
             else
             {
-                (void)&Detail::NameLiteralRegistrar<Literal>::Registered;
                 return Name::FromHash(HashText(Literal.View()));
             }
         }
