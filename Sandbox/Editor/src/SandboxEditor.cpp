@@ -1,6 +1,6 @@
 #if WITH_EDITOR
 
-#include "CameraStatus.h"
+#include "Ecs/TypeRegistry.h"
 #include "FirstPersonCamera.h"
 #include "Logger.h"
 #include "Misc/CommandLine.h"
@@ -53,24 +53,34 @@ namespace Sandbox
     void SandboxEditor::DrawCameraStatus()
     {
         // The frame side's copy (the mirror in Inline and Threaded play), which Sandbox.CameraStatus
-        // wrote from published state this frame. It runs only in play.
+        // wrote from published state this frame. It runs only in play. Read by reflection: the
+        // editor is in the executable, and a hot reload can give the game's types a new layout.
         const std::shared_ptr<Fling::World> ShownWorld = OwningWorld();
-        const CameraStatus* Status =
-            ShownWorld->IsPlaying() ? ShownWorld->GetPresentedStorage().TryGetSingleton<CameraStatus>() : nullptr;
-        const CameraMode Mode = Status != nullptr ? Status->Mode : CameraMode::None;
-        switch (Mode)
+        const Fling::TypeDesc* Type = ShownWorld->GetTypes().Find("CameraStatus");
+        const Fling::FieldDesc* Mode = Type != nullptr ? Type->FindField("mode") : nullptr;
+        const void* Status = Mode != nullptr && Mode->Size == sizeof(uint8) && ShownWorld->IsPlaying()
+                                 ? Type->GetSingletonConst(ShownWorld->GetPresentedStorage())
+                                 : nullptr;
+        if (Status == nullptr)
         {
-        case CameraMode::Free:
-            ImGui::Text("Camera: free");
-            break;
-        case CameraMode::Frozen:
-            ImGui::Text("Camera: frozen (F)");
-            break;
-        case CameraMode::Stasis:
-            ImGui::Text("Camera: stasis %.1f s", Status->StasisSecondsLeft);
-            break;
-        case CameraMode::None:
-            break;
+            return;
+        }
+        const int64 Value = *static_cast<const uint8*>(Mode->Address(Status));
+        for (const Fling::EnumEntry& Entry : Mode->EnumEntries)
+        {
+            if (Entry.Value != Value || Entry.Name == "none")
+            {
+                continue;
+            }
+            const Fling::FieldDesc* Left = Entry.Name == "stasis" ? Type->FindField("stasisSecondsLeft") : nullptr;
+            if (Left != nullptr && Left->Kind == Fling::FieldKind::Float)
+            {
+                ImGui::Text("Camera: stasis %.1f s", *static_cast<const float*>(Left->Address(Status)));
+            }
+            else
+            {
+                ImGui::Text("Camera: %s", Entry.Name.c_str());
+            }
         }
     }
 

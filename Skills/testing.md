@@ -159,6 +159,12 @@ Rules for code that can run under `--null-render`:
 headless, check the JSON exit summary, and check that a bad argument exits with
 code 3.
 
+### Hot reload in a headless run
+
+`--hot-reload-at 50,120` loads the game library again right after ticks 50 and 120. With unchanged code the tick
+dump must be the same as with no reload (the `Sandbox: hot reload` CTests). `--hot-reload on` makes a headless run
+look for new builds, as a run with a window does. See [`Docs/hot-reload.md`](../Docs/hot-reload.md).
+
 ## Seeing the game without a window
 
 An agent (or a script) can look at a run in two ways, and neither opens a window.

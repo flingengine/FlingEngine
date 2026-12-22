@@ -30,6 +30,8 @@ target_compile_definitions(Core PUBLIC
 	WITH_INPUT_RECORDING=$<NOT:$<BOOL:${DEFINE_SHIPPING}>>
 	# The instrumented profiler (FLING_PROFILER in the root CMakeLists.txt): off in shipping builds unless asked for
 	WITH_PROFILER=$<BOOL:${FLING_PROFILER_ENABLED}>
+	# World::ReloadGame and the watch on the game library (FLING_HOT_RELOAD in the root CMakeLists.txt)
+	WITH_HOT_RELOAD=$<BOOL:${FLING_HOT_RELOAD_ENABLED}>
 	$<$<BOOL:${DEFINE_SHIPPING}>:FLING_SHIPPING>
 )
 

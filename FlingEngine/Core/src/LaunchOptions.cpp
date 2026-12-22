@@ -43,6 +43,8 @@ namespace Fling
         constexpr StringView FrustumCullingFlag = "frustum-culling";
         constexpr StringView OcclusionCullingFlag = "occlusion-culling";
         constexpr StringView GpuBlendFlag = "gpu-blend";
+        constexpr StringView HotReloadFlag = "hot-reload";
+        constexpr StringView HotReloadAtFlag = "hot-reload-at";
         constexpr StringView ThreadJitterFlag = "thread-jitter";
         /**
          * Flags that are refused with the name of the flag that does their job, so a script
@@ -486,6 +488,22 @@ namespace Fling
         {
             return false;
         }
+#if WITH_HOT_RELOAD
+        if (!ReadOptionalOnOff(t_CmdLine, HotReloadFlag, t_Out.HotReload, t_OutError) ||
+            !ReadTickList(t_CmdLine, HotReloadAtFlag, t_Out.HotReloadTicks, t_OutError))
+        {
+            return false;
+        }
+#else
+        for (const StringView Flag : {HotReloadFlag, HotReloadAtFlag})
+        {
+            if (t_CmdLine.GetValueAsString(Flag).has_value())
+            {
+                t_OutError = "--" + String(Flag) + " is not available: this build has no hot reload (FLING_HOT_RELOAD)";
+                return false;
+            }
+        }
+#endif
         for (const RefusedFlag& Refused : RefusedFlags)
         {
             if (t_CmdLine.GetValueAsString(Refused.Flag).has_value())

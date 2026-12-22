@@ -16,6 +16,7 @@
 #include <cassert>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <utility>
 
 namespace Fling
@@ -74,14 +75,7 @@ namespace Fling
         AddSingletons(*m_FrameStorage, RunnerWritten<UpdateRate::Variable>{});
 
         // Every singleton a system names exists before the first OnCreate, so an OnCreate can read another system's
-        for (const uint32 i : m_RunOrder)
-        {
-            const auto prepare = m_Systems.At(i).Describe().Prepare;
-            if (prepare != nullptr)
-            {
-                prepare(m_Storage, ComponentDomain::Simulation, m_OwnedSingletons);
-            }
-        }
+        PrepareSimulation();
         PrepareFrameSide();
         for (const uint32 i : m_RunOrder)
         {
@@ -140,6 +134,18 @@ namespace Fling
             {
                 SystemSetupBase setup(*m_FrameStorage);
                 m_Systems.At(i).RunCreate(setup);
+            }
+        }
+    }
+
+    void SystemRunner::PrepareSimulation()
+    {
+        for (const uint32 i : m_RunOrder)
+        {
+            const auto prepare = m_Systems.At(i).Describe().Prepare;
+            if (prepare != nullptr)
+            {
+                prepare(m_Storage, ComponentDomain::Simulation, m_OwnedSingletons);
             }
         }
     }
@@ -206,6 +212,107 @@ namespace Fling
             }
         }
         FlushCommands();
+    }
+
+    void SystemRunner::PlayEnd(const WorldRole role, const UpdateRate rate)
+    {
+        for (const uint32 i : m_RunOrder)
+        {
+            if (IsFixed(i) == (rate == UpdateRate::Fixed) && RunsIn(i, role))
+            {
+                SystemContextBase ctx = PlayContext(i);
+                m_Systems.At(i).RunPlayEnd(ctx);
+            }
+        }
+        FlushCommands();
+    }
+
+    void SystemRunner::ReplaceSystems(const SystemRegistry& next,
+                                      Schedule schedule,
+                                      const ReplaceOptions& options,
+                                      const std::function<void()>& migrate)
+    {
+        assert(m_Created);
+        assert(schedule.Systems.size() == next.Size() && "The schedule must come from the next systems");
+        // The values of the last frame's blend are gone (the link and the blend are new)
+        m_BlendFrom = nullptr;
+        m_BlendTo = nullptr;
+
+        const auto collect = [](const SystemRegistry& systems)
+        {
+            std::pair<std::set<const ISystem*>, std::set<StringView>> found;
+            for (size_t i = 0; i < systems.Size(); ++i)
+            {
+                found.first.insert(&systems.At(i));
+                found.second.insert(systems.At(i).Describe().Info.Name);
+            }
+            return found;
+        };
+        const auto [oldInstances, oldNames] = collect(m_Systems);
+        const auto [newInstances, newNames] = collect(next);
+        const auto plays = [&](const uint32 i, const std::set<StringView>& others)
+        {
+            return (IsFixed(i) ? options.FixedPlaying : options.VariablePlaying) && RunsIn(i, options.Role) &&
+                   !others.contains(m_Systems.At(i).Describe().Info.Name);
+        };
+
+        for (const uint32 i : m_RunOrder)
+        {
+            if (plays(i, newNames))
+            {
+                SystemContextBase ctx = PlayContext(i);
+                m_Systems.At(i).RunPlayEnd(ctx);
+            }
+        }
+        FlushCommands();
+        for (const uint32 i : std::views::reverse(m_RunOrder))
+        {
+            if (!newInstances.contains(&m_Systems.At(i)))
+            {
+                SystemSetupBase setup(StorageOf(i));
+                m_Systems.At(i).RunDestroy(setup);
+            }
+        }
+
+        // oldNames views the names of static descriptions, which stay in memory (an old library is not unloaded)
+        migrate();
+        assert(m_Systems.Size() == schedule.Systems.size() && "migrate must replace the systems");
+        m_Schedule = std::move(schedule);
+        m_RunOrder = m_Schedule.RunOrder();
+        m_Commands.clear();
+        m_Commands.resize(m_Systems.Size());
+
+        PrepareSimulation();
+        PrepareFrameSide();
+        for (const uint32 i : m_RunOrder)
+        {
+            if (!oldInstances.contains(&m_Systems.At(i)))
+            {
+                SystemSetupBase setup(StorageOf(i));
+                m_Systems.At(i).RunCreate(setup);
+            }
+        }
+        for (const bool fixed : {true, false})
+        {
+            // As in PlayBegin: a fixed system's OnPlayBegin follows the simulation rules
+            std::optional<SimulationCheck::Scope> simulation;
+            if (fixed)
+            {
+                simulation.emplace();
+            }
+            for (const uint32 i : m_RunOrder)
+            {
+                if (IsFixed(i) == fixed && plays(i, oldNames))
+                {
+                    SystemContextBase ctx = PlayContext(i);
+                    m_Systems.At(i).RunPlayBegin(ctx);
+                }
+            }
+            if (fixed)
+            {
+                FlushCommands();
+            }
+        }
     }
 
     SystemContextBase SystemRunner::PlayContext(const uint32 system)

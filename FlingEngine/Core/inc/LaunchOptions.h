@@ -90,6 +90,10 @@ namespace Fling
      *   --gpu-blend on|off  Blend the meshes that move between two ticks on the GPU (on) or on the CPU
      *                       (off). Needs occlusion culling. Overrides [Engine] GpuBlend
      *   --profile           Time the FLING_PROFILE_SCOPE scopes and print a table of them at exit
+     *   --hot-reload on|off Reload the game code after each new build of the game library
+     *                       (Docs/hot-reload.md). On by default with a window
+     *   --hot-reload-at T   Reload the game library right after tick T, or after each tick of a comma list
+     *                       (tests). A refused reload ends the run with code 1
      *   --thread-jitter S:U --exec threaded only: sleep a random 0..U microseconds (seed S) before each wake
      *                       and after each publish on the game thread, and before each frame
      */
@@ -183,6 +187,12 @@ namespace Fling
 
         /** --gpu-blend on or off. Empty: not on the command line. */
         std::optional<bool> GpuBlend;
+
+        /** --hot-reload on or off. Empty: on with a window. */
+        std::optional<bool> HotReload;
+
+        /** The ticks to reload the game library at (--hot-reload-at). Sorted. */
+        std::vector<uint64> HotReloadTicks;
 
         /** --thread-jitter: the seed and the longest sleep in microseconds. 0 microseconds means off. */
         uint32 JitterSeed = 0;

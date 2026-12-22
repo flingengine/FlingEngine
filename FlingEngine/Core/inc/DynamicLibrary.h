@@ -81,6 +81,9 @@ namespace Fling
             return reinterpret_cast<T_Fn>(Symbol(t_Name));
         }
 
+        /** Let go of the library and keep it loaded until the process ends, so pointers into it stay valid. */
+        void KeepLoaded() { m_Handle = nullptr; }
+
         /** Close the library. A second call does nothing. */
         void Close();
 

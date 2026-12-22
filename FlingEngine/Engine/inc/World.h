@@ -135,7 +135,8 @@ namespace Fling
 
         /**
          * The last tick that may run (--frames): no wake runs a tick after it, in any exec
-         * mode. 0 (the default) has no limit. Set it before play starts.
+         * mode. 0 (the default) has no limit. Set it before play starts, or after HasRunLastTick
+         * and before ReloadGame, which lets the ticks go on.
          */
         void SetLastTick(const uint64 t_Tick) { m_LastTick = t_Tick; }
 
@@ -304,6 +305,27 @@ namespace Fling
          * @param t_DeltaTime   Time between previous frame and the current one.
          */
         void Update(float t_DeltaTime);
+
+#if WITH_HOT_RELOAD
+        /**
+         * Hot reload: go on with t_Game, a new build of this world's game, between two frames.
+         * The entities, the singletons, the tick number and a running play session stay. The
+         * game's component types and systems (what its Register adds) are replaced, and the
+         * engine's stay. A component with a changed layout keeps each field that has the same
+         * name (or a former name), and the other members get their defaults.
+         *
+         * First it checks everything that Init checks. On an error it returns false, with the
+         * reason in t_OutReport, and the running game is not changed. Otherwise t_OutReport says
+         * what changed. The old game object and its code must stay in memory until the process
+         * ends: the storage and the logs can still point to it (Docs/hot-reload.md).
+         */
+        bool ReloadGame(std::shared_ptr<Fling::Game> t_Game, String& t_OutReport);
+
+        /** One line about the last hot reload, done or refused, for the editor. Empty before the first one. */
+        const String& GetHotReloadStatus() const { return m_HotReloadStatus; }
+
+        void SetHotReloadStatus(String t_Status) { m_HotReloadStatus = std::move(t_Status); }
+#endif
 
         /** Called just before destruction. Stops play first (the game thread joins). Runs once. */
         void Shutdown();
@@ -674,6 +696,18 @@ namespace Fling
 
         /** The game will allow users to specify their own update/read/write functions */
         std::shared_ptr<Fling::Game> m_Game;
+
+        /** What the engine modules registered, before the game's Register. ReloadGame keeps it. */
+        ModuleRegistration::Mark m_EngineModules;
+        SystemRegistry::Mark m_EngineSystems;
+
+#if WITH_HOT_RELOAD
+        /** The games that ReloadGame replaced. They get no more calls, and end with the world. */
+        std::vector<std::shared_ptr<Fling::Game>> m_ReplacedGames;
+
+        /** @see GetHotReloadStatus */
+        String m_HotReloadStatus;
+#endif
     };
 
 } // namespace Fling

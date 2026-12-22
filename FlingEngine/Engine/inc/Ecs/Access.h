@@ -144,6 +144,10 @@ namespace Fling
         RollbackClass Rollback = RollbackClass::Restore;
         /** On a Read row: the system also blends T between the two blend states (ReadBlend<T>). */
         bool Blend = false;
+        /** sizeof the component, 0 for a tag. A hot reload finds a changed type that nothing registered with it. */
+        std::size_t Size = 0;
+        /** True if a value can be copied to another storage (ComponentOps::Copyable). */
+        bool Copyable = true;
     };
 
     namespace Detail
@@ -239,7 +243,10 @@ namespace Fling
                                    ComponentInfoOf<T>.Kind,
                                    ComponentInfoOf<T>.Domain,
                                    ComponentInfoOf<T>.Transient,
-                                   RollbackOf(ComponentInfoOf<T>)};
+                                   RollbackOf(ComponentInfoOf<T>),
+                                   false,
+                                   std::is_empty_v<T> ? 0 : sizeof(T),
+                                   std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>};
             }
         }
 

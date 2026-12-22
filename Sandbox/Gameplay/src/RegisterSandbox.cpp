@@ -86,7 +86,16 @@ namespace Sandbox
         RegisterMovement(t_Modules);
         RegisterLookCameraType(t_Modules);
         RegisterStasisType(t_Modules);
-        t_Modules.Component<CameraStatus>();
+        t_Modules.Component<CameraStatus>(
+            [](Fling::TypeBuilder<CameraStatus>& t_Type)
+            {
+                t_Type.Field("mode", &CameraStatus::Mode)
+                    .Enum<CameraMode>({{"none", CameraMode::None},
+                                       {"free", CameraMode::Free},
+                                       {"frozen (F)", CameraMode::Frozen},
+                                       {"stasis", CameraMode::Stasis}});
+                t_Type.Field("stasisSecondsLeft", &CameraStatus::StasisSecondsLeft);
+            });
 
         // Systems in one list. The order here does not matter: the schedule orders them by what they
         // read and write, and by name where nothing else orders two of them.

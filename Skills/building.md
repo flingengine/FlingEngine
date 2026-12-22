@@ -170,6 +170,13 @@ with code 3. Guard any code that calls `Profiler` directly with `#if WITH_PROFIL
 `FLING_PROFILE_SCOPE` needs no guard. The configure output says what was chosen
 (`FLING_PROFILER=AUTO (enabled: ON)`).
 
+## `FLING_HOT_RELOAD`
+
+`-DFLING_HOT_RELOAD=AUTO|ON|OFF` (default `AUTO`) decides whether the game code is also built as a library
+(`SandboxGame`) that the running game loads again after each build of it. Shipping builds never have it. Code
+reads it as `WITH_HOT_RELOAD` (a PUBLIC definition on Core, 0 or 1). A game executable adds its gameplay
+sources with `fling_add_game_code`. Workflow, rules and limits: [`Docs/hot-reload.md`](../Docs/hot-reload.md).
+
 ## `FLING_PHYSICS_PROVIDER`
 
 Picks the physics provider: `Jolt` (the default), `Bullet`, `None`, or a

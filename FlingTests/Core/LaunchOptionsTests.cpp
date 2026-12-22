@@ -254,6 +254,18 @@ TEST_CASE("Launch Options", "[Launch Options]")
         REQUIRE_FALSE(ParseLaunchArgs({"--thread-jitter", "2000"}, Options, Error));
         REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("--thread-jitter"));
 
+#if WITH_HOT_RELOAD
+        REQUIRE_FALSE(Options.HotReload.has_value());
+        REQUIRE(ParseLaunchArgs({"--hot-reload", "off", "--hot-reload-at", "50,20"}, Options, Error));
+        REQUIRE(Options.HotReload == false);
+        REQUIRE(Options.HotReloadTicks == std::vector<uint64>{20, 50});
+        REQUIRE_FALSE(ParseLaunchArgs({"--hot-reload", "maybe"}, Options, Error));
+        REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("--hot-reload"));
+#else
+        REQUIRE_FALSE(ParseLaunchArgs({"--hot-reload", "on"}, Options, Error));
+        REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("--hot-reload is not available"));
+#endif
+
         // Not silently ignored: it names the flags that set the rates
         REQUIRE_FALSE(ParseLaunchArgs({"--render-hz", "60"}, Options, Error));
         REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("--max-fps"));

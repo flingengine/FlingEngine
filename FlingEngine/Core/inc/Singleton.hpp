@@ -6,6 +6,11 @@ namespace Fling
 {
     /**
      * Class that can have only one instance.
+     *
+     * An engine singleton declares its own Get before the class, and defines it in the .cpp
+     * file of the module that owns it: `template <> Timing& Singleton<Timing>::Get();`. The
+     * definition below is in each binary that calls it, so a game library that hot reload
+     * loads would get an instance of its own.
      */
     template <class T>
     class Singleton

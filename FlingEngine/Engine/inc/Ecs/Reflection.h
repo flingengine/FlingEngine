@@ -232,6 +232,12 @@ namespace Fling
         // Storage functions. Table and Tag types use the entity functions, and
         // singletons and queues use the singleton functions. The others are null.
 
+        /** The type as the storage sees it (size, moves, destroy). A hot reload gives them to the type's id. */
+        Detail::ComponentOps (*MakeOps)() = nullptr;
+
+        /** Construct a default object at raw memory. Null if the type is a tag or has no default constructor. */
+        void (*Construct)(void* raw) = nullptr;
+
         /** Fills a new object before it goes into the storage. Null leaves the default. */
         using FillFn = const std::function<void(void*)>*;
 

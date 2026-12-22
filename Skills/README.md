@@ -15,6 +15,7 @@ detail on a given topic. These files are meant to be read on demand, not all at 
 | [`strings.md`](strings.md) | `Name`, `String`/`StringView`, `DisplayText`, assets, localization (string tables, plurals, translator CSV, right-to-left), strings in simulation code |
 | [`ecs.md`](ecs.md) | ECS reference: storage, components (domain, rollback class), systems, hooks, groups, tools |
 | [`threading.md`](threading.md) | The Core thread layer: threads, queues, sync types, fixed-rate threads, lane tags, rules with the ECS |
+| [`../Docs/hot-reload.md`](../Docs/hot-reload.md) | Change game code while the game runs: the workflow, what each change does, rules for game code, how it works, limits |
 | [`../Docs/architecture-overview.md`](../Docs/architecture-overview.md) | Start here: the whole model on a few pages (declarations, the two roots and threads, the life of a tick and a frame, what crosses, exec modes, determinism rules) |
 | [`../Docs/system-order-api.md`](../Docs/system-order-api.md) | System order reference: groups (`.In`), `.After`/`.Before` with `SystemOf<T>`, order headers, the run order rules, every order error, the schedule dump, schedule tests |
 | [`../Docs/input-two-sided.md`](../Docs/input-two-sided.md) | One input stream read by the fixed tick (`InputState`, its cut) and the frame (`PendingInput`, late poll); `InputSlice`, the stateless frame side, worked look camera example |

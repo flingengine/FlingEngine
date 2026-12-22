@@ -24,6 +24,9 @@ platform setup (Vulkan SDK, GLFW, etc.).
 - `-DDEFINE_SHIPPING=ON` strips dev-only code gated behind `#ifdef FLING_SHIPPING`.
 - The build compiles shaders to `build/Shaders` (`fling_add_shaders`). Do not
   commit `.spv` files.
+- Hot reload: with a window open, change gameplay code and build only the game library
+  (`cmake --build build --target SandboxGame`). The running game goes on with the new code.
+  Rules for game code and limits: [`Docs/hot-reload.md`](Docs/hot-reload.md).
 - Full detail: [`Skills/building.md`](Skills/building.md).
 
 ## Tests

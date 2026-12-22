@@ -32,6 +32,9 @@ namespace Fling::Detail
             std::mutex Lock;
             std::deque<ComponentOps> Ops;
             std::unordered_map<uint64, ComponentId> ByKey;
+
+            /** The number of ids given out. Ops can have more: ReplaceComponentType keeps the old ones. */
+            ComponentId Count = 0;
         };
 
         TypeTable& Types()
@@ -175,6 +178,25 @@ namespace Fling::Detail
         return !QueryRowLimits().empty();
     }
 
+    namespace
+    {
+        /** Give a type the next id. The caller holds the lock. */
+        ComponentId AddComponentType(TypeTable& table, const ComponentOps& ops)
+        {
+            if (table.Count >= MaxComponentTypes)
+            {
+                F_LOG_ERROR("More than {} component types. Raise Fling::Detail::MaxComponentTypes.", MaxComponentTypes);
+                std::abort();
+            }
+            const ComponentId id = table.Count++;
+            table.Ops.push_back(ops);
+            table.ByKey.emplace(ops.Key, id);
+            // A std::deque never moves its elements, so the pointer stays valid. Readers take no lock.
+            g_ComponentOps[id].store(&table.Ops.back(), std::memory_order_release);
+            return id;
+        }
+    } // namespace
+
     ComponentId RegisterComponentType(const ComponentOps& ops)
     {
         TypeTable& table = Types();
@@ -183,7 +205,7 @@ namespace Fling::Detail
         if (found != table.ByKey.end())
         {
             // The same type asks again (from another module, for example)
-            const ComponentOps& existing = table.Ops[found->second];
+            const ComponentOps& existing = GetComponentOps(found->second);
             if (existing.TypeName != ops.TypeName)
             {
                 F_LOG_ERROR("The component types {} and {} both have the saved name '{}'. Give one of them "
@@ -193,21 +215,42 @@ namespace Fling::Detail
                             ops.Name);
                 std::abort();
             }
-            assert(existing.Size == ops.Size && existing.Align == ops.Align && existing.Storage == ops.Storage &&
-                   existing.Empty == ops.Empty && "One component type has two shapes");
+            if (existing.Size != ops.Size || existing.Align != ops.Align || existing.Storage != ops.Storage ||
+                existing.Empty != ops.Empty)
+            {
+                // A game library made with other headers, for example. To go on would corrupt the storage
+                F_LOG_ERROR("The component type {} has two shapes ({} and {} bytes) in one process. Rebuild "
+                            "everything, and restart.",
+                            ops.TypeName,
+                            existing.Size,
+                            ops.Size);
+                std::abort();
+            }
             return found->second;
         }
-        if (table.Ops.size() >= MaxComponentTypes)
+        return AddComponentType(table, ops);
+    }
+
+    ComponentId ReplaceComponentType(const ComponentOps& ops)
+    {
+        TypeTable& table = Types();
+        std::lock_guard<std::mutex> guard(table.Lock);
+        const auto found = table.ByKey.find(ops.Key);
+        if (found == table.ByKey.end())
         {
-            F_LOG_ERROR("More than {} component types. Raise Fling::Detail::MaxComponentTypes.", MaxComponentTypes);
-            std::abort();
+            return AddComponentType(table, ops);
         }
-        const ComponentId id = static_cast<ComponentId>(table.Ops.size());
         table.Ops.push_back(ops);
-        table.ByKey.emplace(ops.Key, id);
-        // A std::deque never moves its elements, so the pointer stays valid. Readers take no lock.
-        g_ComponentOps[id].store(&table.Ops.back(), std::memory_order_release);
-        return id;
+        g_ComponentOps[found->second].store(&table.Ops.back(), std::memory_order_release);
+        return found->second;
+    }
+
+    ComponentId FindComponentType(const uint64 key)
+    {
+        TypeTable& table = Types();
+        std::lock_guard<std::mutex> guard(table.Lock);
+        const auto found = table.ByKey.find(key);
+        return found != table.ByKey.end() ? found->second : InvalidComponentId;
     }
 
     SparseSet::~SparseSet()
@@ -653,43 +696,8 @@ namespace Fling::Detail
 
         auto arch = std::make_unique<Archetype>();
         arch->Types = types;
-        ComponentId maxId = 0;
-        for (const ComponentId id : types)
-        {
-            maxId = Math::Max(maxId, id);
-        }
-        arch->ColumnById.assign(types.empty() ? 0 : maxId + 1, -1);
-        for (const ComponentId id : types)
-        {
-            const ComponentOps& ops = Ops(id);
-            if (ops.Empty)
-            {
-                arch->ColumnById[id] = -2;
-                continue;
-            }
-            arch->ColumnById[id] = static_cast<int32>(arch->Columns.size());
-            arch->Columns.push_back(Archetype::Column{id,
-                                                      ops.Size,
-                                                      ops.Align,
-                                                      ops.Storage == ComponentStorage::Enableable,
-                                                      ops.Trivial,
-                                                      ops.MoveConstruct,
-                                                      ops.Destroy});
-            arch->RowBytes += ops.Size;
-            arch->AnyEnableable = arch->AnyEnableable || ops.Storage == ComponentStorage::Enableable;
-            arch->AllTrivial = arch->AllTrivial && ops.Trivial;
-        }
-
-        for (const ComponentId id : types)
-        {
-            const ComponentOps& ops = Ops(id);
-            if (const char* missing = ops.MissingRequirement != nullptr ? ops.MissingRequirement(*arch) : nullptr)
-            {
-                arch->UnmetType = ops.Name;
-                arch->UnmetRequirement = missing;
-                break;
-            }
-        }
+        LayOutColumns(*arch);
+        FindUnmetRequirement(*arch);
 
         arch->Index = static_cast<uint32>(m_Archetypes.size());
         Archetype* result = arch.get();
@@ -706,6 +714,52 @@ namespace Fling::Detail
             }
         }
         return result;
+    }
+
+    void NativeStorage::LayOutColumns(Archetype& arch)
+    {
+        // Types is sorted, so the last id is the biggest
+        arch.ColumnById.assign(arch.Types.empty() ? 0 : arch.Types.back() + 1, -1);
+        arch.Columns.clear();
+        arch.RowBytes = sizeof(Entity);
+        arch.AnyEnableable = false;
+        arch.AllTrivial = true;
+        for (const ComponentId id : arch.Types)
+        {
+            const ComponentOps& ops = Ops(id);
+            if (ops.Empty)
+            {
+                arch.ColumnById[id] = -2;
+                continue;
+            }
+            arch.ColumnById[id] = static_cast<int32>(arch.Columns.size());
+            arch.Columns.push_back(Archetype::Column{id,
+                                                     ops.Size,
+                                                     ops.Align,
+                                                     ops.Storage == ComponentStorage::Enableable,
+                                                     ops.Trivial,
+                                                     ops.MoveConstruct,
+                                                     ops.Destroy});
+            arch.RowBytes += ops.Size;
+            arch.AnyEnableable = arch.AnyEnableable || ops.Storage == ComponentStorage::Enableable;
+            arch.AllTrivial = arch.AllTrivial && ops.Trivial;
+        }
+    }
+
+    void NativeStorage::FindUnmetRequirement(Archetype& arch)
+    {
+        arch.UnmetType = nullptr;
+        arch.UnmetRequirement = nullptr;
+        for (const ComponentId id : arch.Types)
+        {
+            const ComponentOps& ops = Ops(id);
+            if (const char* missing = ops.MissingRequirement != nullptr ? ops.MissingRequirement(arch) : nullptr)
+            {
+                arch.UnmetType = ops.Name;
+                arch.UnmetRequirement = missing;
+                return;
+            }
+        }
     }
 
     ArchetypeEdge NativeStorage::MakeEdge(const Archetype& from, const ComponentId id, Archetype* to)
@@ -1734,6 +1788,139 @@ namespace Fling::Detail
         }
         m_QueriesByHash[hash].push_back(query);
         return query->Matches;
+    }
+
+    void NativeStorage::ReplaceTypes(const std::span<const TypeChange> changes)
+    {
+        FLING_LANE_CHECK(m_OwnerLane);
+        assert(!AnyQueryAliveOnThread() && "ReplaceTypes while a query is being iterated");
+        std::vector<const TypeChange*> changeById;
+        for (const TypeChange& change : changes)
+        {
+            if (change.Id >= changeById.size())
+            {
+                changeById.resize(change.Id + 1, nullptr);
+            }
+            changeById[change.Id] = &change;
+        }
+        const auto changeOf = [&changeById](const ComponentId id)
+        {
+            return id < changeById.size() ? changeById[id] : nullptr;
+        };
+
+        for (const std::unique_ptr<Archetype>& arch : m_Archetypes)
+        {
+            const bool convert =
+                std::any_of(arch->Types.begin(),
+                            arch->Types.end(),
+                            [&](const ComponentId id) { return changeOf(id) != nullptr && changeOf(id)->Convert; });
+            if (convert)
+            {
+                ConvertArchetype(*arch, changeById);
+            }
+            else
+            {
+                for (Archetype::Column& column : arch->Columns)
+                {
+                    column.MoveConstruct = Ops(column.Id).MoveConstruct;
+                    column.Destroy = Ops(column.Id).Destroy;
+                }
+            }
+            // An edge has the sizes and the columns of both ends. The next move makes it again.
+            arch->AddEdges.clear();
+            arch->RemoveEdges.clear();
+            arch->JumpEdges.clear();
+            arch->UnmetReported = false;
+            FindUnmetRequirement(*arch);
+        }
+
+        for (const TypeChange& change : changes)
+        {
+            const ComponentOps& ops = Ops(change.Id);
+            if (SparseSet* set = change.Convert ? FindSparse(change.Id) : nullptr)
+            {
+                // Each value goes to a pool with the new slot size. The list keeps its order.
+                auto next = std::make_unique<SparseSet>(m_Blocks, change.Id, Math::Max<size_t>(ops.Size, 1), ops.Align);
+                for (size_t i = 0; i < set->Dense.size(); ++i)
+                {
+                    void* value = next->Pool.Allocate();
+                    change.Convert(value, set->Values[i]);
+                    next->Dense.push_back(set->Dense[i]);
+                    next->Values.push_back(value);
+                    next->SetLookup(set->Dense[i].Index, static_cast<uint32>(i + 1));
+                    change.Old.Destroy(set->Values[i]);
+                }
+                // The old set must not destroy the values again, with the new ops
+                set->Values.clear();
+                set->Dense.clear();
+                std::replace(m_SparseList.begin(), m_SparseList.end(), set, next.get());
+                m_Sparse[change.Id] = std::move(next);
+            }
+
+            if (change.Id >= m_Singletons.size() || m_Singletons[change.Id].Object == nullptr)
+            {
+                continue;
+            }
+            SingletonSlot& slot = m_Singletons[change.Id];
+            if (change.Convert)
+            {
+                const size_t bytes = Math::Max(ops.Size, ops.Align);
+                void* object = AllocateSingleton(change.Id, bytes, ops.Align);
+                change.Convert(object, slot.Object);
+                slot.Destroy(slot.Object);
+                m_Blocks.Free(slot.Object, slot.Bytes);
+                slot.Object = object;
+                slot.Bytes = bytes;
+            }
+            slot.Destroy = ops.Destroy;
+        }
+    }
+
+    void NativeStorage::ConvertArchetype(Archetype& arch, const std::span<const TypeChange* const> changeById)
+    {
+        const std::vector<Archetype::Column> oldColumns = std::move(arch.Columns);
+        const std::vector<int32> oldColumnById = std::move(arch.ColumnById);
+        std::vector<Chunk*> oldChunks = std::move(arch.Chunks);
+        arch.Chunks.clear();
+        arch.EntityCount = 0;
+        LayOutColumns(arch);
+
+        for (Chunk* old : oldChunks)
+        {
+            for (uint32 row = 0; row < old->Count; ++row)
+            {
+                const Entity entity = old->Entities[row];
+                Slot& slot = m_Slots[entity.Index];
+                Chunk& chunk = AddRow(&arch, entity, slot);
+                for (size_t c = 0; c < arch.Columns.size(); ++c)
+                {
+                    const Archetype::Column& column = arch.Columns[c];
+                    std::byte* dst = chunk.Columns[c] + slot.Row() * column.Size;
+                    const TypeChange* change = column.Id < changeById.size() ? changeById[column.Id] : nullptr;
+                    // Below 0: the type was a tag, and has no old value
+                    const int32 from = oldColumnById[column.Id];
+                    std::byte* src =
+                        from >= 0 ? old->Columns[from] + row * oldColumns[static_cast<size_t>(from)].Size : nullptr;
+                    if (change != nullptr && change->Convert)
+                    {
+                        change->Convert(dst, src);
+                    }
+                    else
+                    {
+                        column.MoveConstruct(dst, src);
+                    }
+                    if (chunk.Enabled[c] != nullptr && from >= 0)
+                    {
+                        SetBit(chunk.Enabled[c], slot.Row(), RowEnabled(*old, static_cast<size_t>(from), row));
+                    }
+                }
+                for (size_t c = 0; c < oldColumns.size(); ++c)
+                {
+                    DestroyValue(oldColumns[c], old->Columns[c] + row * oldColumns[c].Size);
+                }
+            }
+            FreeChunk(old);
+        }
     }
 
     HookSet& NativeStorage::Hooks(const ComponentId id)
