@@ -428,20 +428,6 @@ namespace Fling
             }
         }
 
-        void CreatePipelineCache(VkPipelineCache& t_PipelineCache)
-        {
-            LogicalDevice* Dev = VulkanApp::Get().GetLogicalDevice();
-            assert(Dev);
-            VkDevice Device = Dev->GetVkDevice();
-
-            VkPipelineCacheCreateInfo pipelineCacheCreateInfo = {};
-            pipelineCacheCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-            if (vkCreatePipelineCache(Device, &pipelineCacheCreateInfo, nullptr, &t_PipelineCache) != VK_SUCCESS)
-            {
-                F_LOG_FATAL("Failed to create pipeline cache");
-            }
-        }
-
         void TransitionImageLayout(VkImage t_Image,
                                    VkFormat t_Format,
                                    VkImageLayout t_oldLayout,
@@ -587,27 +573,6 @@ namespace Fling
             return VK_FORMAT_D32_SFLOAT;
         }
 
-        VkShaderModule CreateShaderModule(std::shared_ptr<File> t_ShaderCode)
-        {
-            VkShaderModuleCreateInfo CreateInfo = {};
-            CreateInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-            CreateInfo.codeSize = t_ShaderCode->GetFileLength();
-            CreateInfo.pCode = reinterpret_cast<const uint32*>(t_ShaderCode->GetData());
-
-            VkShaderModule ShaderModule;
-
-            LogicalDevice* Dev = VulkanApp::Get().GetLogicalDevice();
-            assert(Dev);
-            VkDevice Device = Dev->GetVkDevice();
-
-            if (vkCreateShaderModule(Device, &CreateInfo, nullptr, &ShaderModule) != VK_SUCCESS)
-            {
-                F_LOG_FATAL("Failed to create shader module!");
-            }
-
-            return ShaderModule;
-        }
-
         bool HasStencilComponent(VkFormat t_format)
         {
             return t_format == VK_FORMAT_D32_SFLOAT_S8_UINT || t_format == VK_FORMAT_D24_UNORM_S8_UINT;
@@ -624,35 +589,6 @@ namespace Fling
             return mappedMemoryRange;
         }
 
-        VkDescriptorSetLayoutBinding DescriptorSetLayoutBinding(VkDescriptorType type,
-                                                                VkShaderStageFlags stageFlags,
-                                                                uint32 binding,
-                                                                uint32 descriptorCount)
-        {
-            VkDescriptorSetLayoutBinding setLayoutBinding{};
-            setLayoutBinding.descriptorType = type;
-            setLayoutBinding.stageFlags = stageFlags;
-            setLayoutBinding.binding = binding;
-            setLayoutBinding.descriptorCount = descriptorCount;
-            return setLayoutBinding;
-        }
-
-        VkWriteDescriptorSet WriteDescriptorSet(VkDescriptorSet dstSet,
-                                                VkDescriptorType type,
-                                                uint32 binding,
-                                                VkDescriptorBufferInfo* bufferInfo,
-                                                uint32 descriptorCount)
-        {
-            VkWriteDescriptorSet writeDescriptorSet{};
-            writeDescriptorSet.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            writeDescriptorSet.dstSet = dstSet;
-            writeDescriptorSet.descriptorType = type;
-            writeDescriptorSet.dstBinding = binding;
-            writeDescriptorSet.pBufferInfo = bufferInfo;
-            writeDescriptorSet.descriptorCount = descriptorCount;
-            return writeDescriptorSet;
-        }
-
         VkRect2D Rect2D(int32 width, int32 height, int32 offsetX, int32 offsetY)
         {
             VkRect2D rect2D = {};
@@ -663,92 +599,11 @@ namespace Fling
             return rect2D;
         }
 
-        VkPipelineVertexInputStateCreateInfo PiplineVertexInptStateCreateInfo()
-        {
-            VkPipelineVertexInputStateCreateInfo pipelineVertexInputStateCreateInfo = {};
-            pipelineVertexInputStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-            return pipelineVertexInputStateCreateInfo;
-        }
-
-        VkDescriptorPoolSize DescriptorPoolSize(VkDescriptorType t_type, uint32 t_descriptorCount)
-        {
-            VkDescriptorPoolSize descriptorPoolSize = {};
-            descriptorPoolSize.type = t_type;
-            descriptorPoolSize.descriptorCount = t_descriptorCount;
-            return descriptorPoolSize;
-        }
-
-        VkDescriptorPoolCreateInfo DescriptorPoolCreateInfo(const std::vector<VkDescriptorPoolSize>& t_poolSizes,
-                                                            uint32 t_maxSets)
-        {
-            VkDescriptorPoolCreateInfo descriptorPoolInfo{};
-            descriptorPoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-            descriptorPoolInfo.poolSizeCount = static_cast<uint32>(t_poolSizes.size());
-            descriptorPoolInfo.pPoolSizes = t_poolSizes.data();
-            descriptorPoolInfo.maxSets = t_maxSets;
-            return descriptorPoolInfo;
-        }
-
         VkMemoryAllocateInfo MemoryAllocateInfo()
         {
             VkMemoryAllocateInfo memAllocInfo{};
             memAllocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
             return memAllocInfo;
-        }
-
-        VkDescriptorSetLayoutBinding DescriptorSetLayoutBindings(VkDescriptorType t_type,
-                                                                 VkShaderStageFlags t_stageFlags,
-                                                                 uint32 t_binding,
-                                                                 uint32 t_descriptorCount)
-        {
-            VkDescriptorSetLayoutBinding setLayoutBinding = {};
-            setLayoutBinding.descriptorType = t_type;
-            setLayoutBinding.stageFlags = t_stageFlags;
-            setLayoutBinding.binding = t_binding;
-            setLayoutBinding.descriptorCount = t_descriptorCount;
-            return setLayoutBinding;
-        }
-
-        VkDescriptorSetLayoutCreateInfo
-        DescriptorSetLayoutCreateInfo(const std::vector<VkDescriptorSetLayoutBinding>& t_bindings)
-        {
-            VkDescriptorSetLayoutCreateInfo descriptorSetLayoutCreateInfo = {};
-            descriptorSetLayoutCreateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-            descriptorSetLayoutCreateInfo.pBindings = t_bindings.data();
-            descriptorSetLayoutCreateInfo.bindingCount = static_cast<uint32>(t_bindings.size());
-            return descriptorSetLayoutCreateInfo;
-        }
-
-        VkWriteDescriptorSet WriteDescriptorSetUniform(
-            Buffer* t_Buffer, VkDescriptorSet t_DstSet, uint32 t_Binding, uint32 t_Set, VkDeviceSize t_Offset)
-        {
-            VkWriteDescriptorSet uniformSet = {};
-            uniformSet.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            uniformSet.dstSet = t_DstSet;
-            uniformSet.dstBinding = t_Binding;
-            uniformSet.dstArrayElement = 0;
-            uniformSet.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-            uniformSet.descriptorCount = 1;
-            uniformSet.pBufferInfo = &(t_Buffer->GetDescriptor());
-
-            return uniformSet;
-        }
-
-        VkWriteDescriptorSet WriteDescriptorSetImage(
-            Texture* t_Image, VkDescriptorSet t_DstSet, uint32 t_Binding, uint32 t_Set, VkDeviceSize t_Offset)
-        {
-            VkDescriptorImageInfo* imageInfo = t_Image->GetDescriptorInfo();
-            // Create sampler information
-            VkWriteDescriptorSet ImageSamplerSet = {};
-            ImageSamplerSet.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            ImageSamplerSet.dstSet = t_DstSet;
-            ImageSamplerSet.dstBinding = t_Binding;
-            ImageSamplerSet.dstArrayElement = 0;
-            ImageSamplerSet.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            ImageSamplerSet.descriptorCount = 1;
-            ImageSamplerSet.pImageInfo = imageInfo;
-
-            return ImageSamplerSet;
         }
 
         VkSamplerCreateInfo SamplerCreateInfo()
@@ -764,195 +619,6 @@ namespace Fling
             VkImageViewCreateInfo imageViewCreateInfo{};
             imageViewCreateInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
             return imageViewCreateInfo;
-        }
-
-        VkDescriptorSetAllocateInfo DescriptorSetAllocateInfo(VkDescriptorPool t_descriptorPool,
-                                                              const VkDescriptorSetLayout* t_pSetLayouts,
-                                                              uint32 t_descriptorSetCount)
-        {
-            VkDescriptorSetAllocateInfo descriptorSetAllocateInfo = {};
-            descriptorSetAllocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-            descriptorSetAllocateInfo.descriptorPool = t_descriptorPool;
-            descriptorSetAllocateInfo.pSetLayouts = t_pSetLayouts;
-            descriptorSetAllocateInfo.descriptorSetCount = t_descriptorSetCount;
-            return descriptorSetAllocateInfo;
-        }
-
-        VkDescriptorImageInfo
-        DescriptorImageInfo(VkSampler t_sampler, VkImageView t_imageView, VkImageLayout t_imageLayout)
-        {
-            VkDescriptorImageInfo descriptorImageInfo = {};
-            descriptorImageInfo.sampler = t_sampler;
-            descriptorImageInfo.imageView = t_imageView;
-            descriptorImageInfo.imageLayout = t_imageLayout;
-            return descriptorImageInfo;
-        }
-
-        VkWriteDescriptorSet WriteDescriptorSet(VkDescriptorSet t_dstSet,
-                                                VkDescriptorType t_type,
-                                                uint32 t_binding,
-                                                VkDescriptorImageInfo* imageInfo,
-                                                uint32 descriptorCount)
-        {
-            VkWriteDescriptorSet writeDescriptorSet = {};
-            writeDescriptorSet.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            writeDescriptorSet.dstSet = t_dstSet;
-            writeDescriptorSet.descriptorType = t_type;
-            writeDescriptorSet.dstBinding = t_binding;
-            writeDescriptorSet.pImageInfo = imageInfo;
-            writeDescriptorSet.descriptorCount = descriptorCount;
-            return writeDescriptorSet;
-        }
-
-        VkPushConstantRange PushConstantRange(VkShaderStageFlags t_stageFlags, uint32 t_size, uint32 t_offset)
-        {
-            VkPushConstantRange pushConstantRange = {};
-            pushConstantRange.stageFlags = t_stageFlags;
-            pushConstantRange.offset = t_offset;
-            pushConstantRange.size = t_size;
-            return pushConstantRange;
-        }
-
-        VkPipelineLayoutCreateInfo PiplineLayoutCreateInfo(const VkDescriptorSetLayout* t_pSetLayouts,
-                                                           uint32 t_setLayoutCount)
-        {
-            VkPipelineLayoutCreateInfo pipelineLayoutCreateInfo = {};
-            pipelineLayoutCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-            pipelineLayoutCreateInfo.setLayoutCount = t_setLayoutCount;
-            pipelineLayoutCreateInfo.pSetLayouts = t_pSetLayouts;
-            return pipelineLayoutCreateInfo;
-        }
-
-        VkPipelineInputAssemblyStateCreateInfo
-        PipelineInputAssemblyStateCreateInfo(VkPrimitiveTopology t_topology,
-                                             VkPipelineInputAssemblyStateCreateFlags t_flags,
-                                             VkBool32 t_primitiveRestartEnable)
-        {
-            VkPipelineInputAssemblyStateCreateInfo pipelineInputAssemblyStateCreateInfo = {};
-            pipelineInputAssemblyStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
-            pipelineInputAssemblyStateCreateInfo.topology = t_topology;
-            pipelineInputAssemblyStateCreateInfo.flags = t_flags;
-            pipelineInputAssemblyStateCreateInfo.primitiveRestartEnable = t_primitiveRestartEnable;
-            return pipelineInputAssemblyStateCreateInfo;
-        }
-
-        VkPipelineRasterizationStateCreateInfo
-        PipelineRasterizationStateCreateInfo(VkPolygonMode t_polygonMode,
-                                             VkCullModeFlags t_cullMode,
-                                             VkFrontFace t_frontFace,
-                                             VkPipelineRasterizationStateCreateFlags t_flags)
-        {
-            VkPipelineRasterizationStateCreateInfo pipelineRasterizationStateCreateInfo{};
-            pipelineRasterizationStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
-            pipelineRasterizationStateCreateInfo.polygonMode = t_polygonMode;
-            pipelineRasterizationStateCreateInfo.cullMode = t_cullMode;
-            pipelineRasterizationStateCreateInfo.frontFace = t_frontFace;
-            pipelineRasterizationStateCreateInfo.flags = t_flags;
-            pipelineRasterizationStateCreateInfo.depthClampEnable = VK_FALSE;
-            pipelineRasterizationStateCreateInfo.lineWidth = 1.0f;
-            return pipelineRasterizationStateCreateInfo;
-        }
-
-        VkPipelineColorBlendStateCreateInfo
-        PipelineColorBlendStateCreateInfo(uint32 t_attachmentCount,
-                                          const VkPipelineColorBlendAttachmentState* t_pAttachments)
-        {
-            VkPipelineColorBlendStateCreateInfo pipelineColorBlendStateCreateInfo = {};
-            pipelineColorBlendStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-            pipelineColorBlendStateCreateInfo.attachmentCount = t_attachmentCount;
-            pipelineColorBlendStateCreateInfo.pAttachments = t_pAttachments;
-            return pipelineColorBlendStateCreateInfo;
-        }
-
-        VkPipelineColorBlendAttachmentState PipelineColorBlendAttachmentState(VkColorComponentFlags t_colorWriteMask,
-                                                                              VkBool32 t_blendEnable)
-        {
-            VkPipelineColorBlendAttachmentState pipelineColorBlendAttachmentState{};
-            pipelineColorBlendAttachmentState.colorWriteMask = t_colorWriteMask;
-            pipelineColorBlendAttachmentState.blendEnable = t_blendEnable;
-            return pipelineColorBlendAttachmentState;
-        }
-
-        VkPipelineDepthStencilStateCreateInfo
-        DepthStencilState(VkBool32 t_depthTestEnable, VkBool32 t_depthWriteEnable, VkCompareOp t_depthCompareOp)
-        {
-            VkPipelineDepthStencilStateCreateInfo pipelineDepthStencilStateCreateInfo = {};
-            pipelineDepthStencilStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-            pipelineDepthStencilStateCreateInfo.depthTestEnable = t_depthTestEnable;
-            pipelineDepthStencilStateCreateInfo.depthWriteEnable = t_depthWriteEnable;
-            pipelineDepthStencilStateCreateInfo.depthCompareOp = t_depthCompareOp;
-            pipelineDepthStencilStateCreateInfo.front = pipelineDepthStencilStateCreateInfo.back;
-            pipelineDepthStencilStateCreateInfo.back.compareOp = VK_COMPARE_OP_ALWAYS;
-            return pipelineDepthStencilStateCreateInfo;
-        }
-
-        VkPipelineViewportStateCreateInfo PipelineViewportStateCreateInfo(uint32 t_viewportCount,
-                                                                          uint32 t_scissorCount,
-                                                                          VkPipelineViewportStateCreateFlags t_flags)
-        {
-            VkPipelineViewportStateCreateInfo pipelineViewportStateCreateInfo = {};
-            pipelineViewportStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-            pipelineViewportStateCreateInfo.viewportCount = t_viewportCount;
-            pipelineViewportStateCreateInfo.scissorCount = t_scissorCount;
-            pipelineViewportStateCreateInfo.flags = t_flags;
-            return pipelineViewportStateCreateInfo;
-        }
-
-        VkPipelineMultisampleStateCreateInfo
-        PipelineMultiSampleStateCreateInfo(VkSampleCountFlagBits t_rasterizationSamples,
-                                           VkPipelineMultisampleStateCreateFlags t_flags)
-        {
-            VkPipelineMultisampleStateCreateInfo pipelineMultisampleStateCreateInfo = {};
-            pipelineMultisampleStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-            pipelineMultisampleStateCreateInfo.rasterizationSamples = t_rasterizationSamples;
-            pipelineMultisampleStateCreateInfo.flags = t_flags;
-            return pipelineMultisampleStateCreateInfo;
-        }
-
-        VkPipelineDynamicStateCreateInfo
-        PipelineDynamicStateCreateInfo(const std::vector<VkDynamicState>& t_pDynamicStates,
-                                       VkPipelineDynamicStateCreateFlags t_flags)
-        {
-            VkPipelineDynamicStateCreateInfo pipelineDynamicStateCreateInfo = {};
-            pipelineDynamicStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-            pipelineDynamicStateCreateInfo.pDynamicStates = t_pDynamicStates.data();
-            pipelineDynamicStateCreateInfo.dynamicStateCount = static_cast<uint32>(t_pDynamicStates.size());
-            pipelineDynamicStateCreateInfo.flags = t_flags;
-            return pipelineDynamicStateCreateInfo;
-        }
-
-        VkGraphicsPipelineCreateInfo
-        PipelineCreateInfo(VkPipelineLayout t_layout, VkRenderPass t_renderPass, VkPipelineCreateFlags t_flags)
-        {
-            VkGraphicsPipelineCreateInfo pipelineCreateInfo = {};
-            pipelineCreateInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-            pipelineCreateInfo.layout = t_layout;
-            pipelineCreateInfo.renderPass = t_renderPass;
-            pipelineCreateInfo.flags = t_flags;
-            pipelineCreateInfo.basePipelineIndex = -1;
-            pipelineCreateInfo.basePipelineHandle = VK_NULL_HANDLE;
-            return pipelineCreateInfo;
-        }
-
-        VkVertexInputBindingDescription
-        VertexInputBindingDescription(uint32 t_binding, uint32 t_stride, VkVertexInputRate t_inputRate)
-        {
-            VkVertexInputBindingDescription vInputBindDescription = {};
-            vInputBindDescription.binding = t_binding;
-            vInputBindDescription.stride = t_stride;
-            vInputBindDescription.inputRate = t_inputRate;
-            return vInputBindDescription;
-        }
-
-        VkVertexInputAttributeDescription
-        VertexInputAttributeDescription(uint32 t_binding, uint32 t_location, VkFormat t_format, uint32 t_offset)
-        {
-            VkVertexInputAttributeDescription vInputAttribDescription = {};
-            vInputAttribDescription.location = t_location;
-            vInputAttribDescription.binding = t_binding;
-            vInputAttribDescription.format = t_format;
-            vInputAttribDescription.offset = t_offset;
-            return vInputAttribDescription;
         }
 
         VkViewport Viewport(float t_width, float t_height, float t_minDepth, float t_maxDepth)

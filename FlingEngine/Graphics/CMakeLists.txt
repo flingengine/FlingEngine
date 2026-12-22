@@ -15,9 +15,6 @@ fling_add_module(Graphics
 	PRIVATE_LIBS
 		Vulkan::Headers
 		glfw
-		spirv-cross-core
-		spirv-cross-cpp
-		spirv-cross-reflect
 		FlingExt::stb
 		FlingExt::tinyobjloader
 )
@@ -26,8 +23,8 @@ if(WITH_IMGUI_FLAG)
 	target_link_libraries(Graphics PRIVATE ImGui)
 endif()
 
-# Engine shaders. Load them by their path under Assets/Shaders plus ".spv",
-# for example HS("Deferred/mrt.vert.spv").
+# Engine shaders. C++ uses a program through its generated header, for example
+# "Shaders/Deferred/deferred.h" (Skills/shaders.md).
 fling_add_shaders(Graphics
 	BASE_DIR "${FLING_ENGINE_SHADER_DIR}"
 	SOURCES

@@ -1,4 +1,3 @@
-#include "Buffer.h"
 #include "FrameUploader.h"
 #include "GraphicsHelpers.h"
 #include "Logger.h"
@@ -6,51 +5,49 @@
 #include "OcclusionCuller.h"
 #include "OcclusionTest.h"
 #include "PhyscialDevice.h"
-#include "Shader.h"
 
 #include <algorithm>
-#include <array>
+#include <cstddef>
 #include <cstring>
+#include <initializer_list>
 
 namespace Fling
 {
+    namespace Cull = Shaders::Occlusion::cull;
+    namespace Hiz = Shaders::Occlusion::hiz_downsample;
+
+    static_assert(sizeof(OcclusionSlot) == sizeof(Cull::Slot) &&
+                  offsetof(OcclusionSlot, BoundsMin) == offsetof(Cull::Slot, BoundsMin) &&
+                  offsetof(OcclusionSlot, BoundsMax) == offsetof(Cull::Slot, BoundsMax) &&
+                  offsetof(OcclusionSlot, Info) == offsetof(Cull::Slot, Info) &&
+                  offsetof(OcclusionSlot, FromPos) == offsetof(Cull::Slot, FromPos) &&
+                  offsetof(OcclusionSlot, FromRot) == offsetof(Cull::Slot, FromRot) &&
+                  offsetof(OcclusionSlot, FromScale) == offsetof(Cull::Slot, FromScale) &&
+                  offsetof(OcclusionSlot, ToPos) == offsetof(Cull::Slot, ToPos) &&
+                  offsetof(OcclusionSlot, ToRot) == offsetof(Cull::Slot, ToRot) &&
+                  offsetof(OcclusionSlot, ToScale) == offsetof(Cull::Slot, ToScale));
+    // The render pass reads the commands that the shader writes
+    static_assert(sizeof(Cull::DrawCmd) == sizeof(VkDrawIndexedIndirectCommand) &&
+                  offsetof(Cull::DrawCmd, indexCount) == offsetof(VkDrawIndexedIndirectCommand, indexCount) &&
+                  offsetof(Cull::DrawCmd, instanceCount) == offsetof(VkDrawIndexedIndirectCommand, instanceCount) &&
+                  offsetof(Cull::DrawCmd, firstIndex) == offsetof(VkDrawIndexedIndirectCommand, firstIndex) &&
+                  offsetof(Cull::DrawCmd, vertexOffset) == offsetof(VkDrawIndexedIndirectCommand, vertexOffset) &&
+                  offsetof(Cull::DrawCmd, firstInstance) == offsetof(VkDrawIndexedIndirectCommand, firstInstance));
+    static_assert(sizeof(Cull::Params::Planes) / sizeof(glm::vec4) == Frustum::Count);
+
     namespace
     {
         constexpr VkFormat PyramidFormat = VK_FORMAT_R32_SFLOAT;
         constexpr uint32 MaxLevels = 16;
-        constexpr uint32 CullGroupSize = 64;
-        constexpr uint32 DownsampleGroupSize = 8;
         constexpr VkMemoryPropertyFlags HostVisible =
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
         /** The buffers that the CPU fills each frame are in GPU memory: the frame's upload copies into them */
         constexpr VkMemoryPropertyFlags DeviceLocal = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 
-        /** The std140 block Params of cull.comp */
-        struct alignas(16) CullParams
+        /** The work groups that cover t_Count items */
+        uint32 GroupCount(const uint32 t_Count, const uint32 t_GroupSize)
         {
-            glm::mat4 ViewProjection{1.0f};
-            glm::uvec4 Counts{0u};
-            /** x: the blend factor */
-            glm::vec4 Blend{0.0f};
-            glm::vec4 Planes[Frustum::Count] = {};
-        };
-
-        /** The push constant block of hiz_downsample.comp */
-        struct DownsamplePush
-        {
-            int32 SrcSize[2];
-            int32 DstSize[2];
-            int32 Copy;
-        };
-
-        VkDescriptorSetLayoutBinding Binding(const uint32 t_Binding, const VkDescriptorType t_Type)
-        {
-            VkDescriptorSetLayoutBinding B = {};
-            B.binding = t_Binding;
-            B.descriptorType = t_Type;
-            B.descriptorCount = 1;
-            B.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-            return B;
+            return (t_Count + t_GroupSize - 1) / t_GroupSize;
         }
 
         void ComputeBarrier(VkCommandBuffer t_Cmd,
@@ -67,22 +64,23 @@ namespace Fling
         }
     } // namespace
 
-    OcclusionCuller::OcclusionCuller(const LogicalDevice* t_Device,
-                                     FrameUploader* t_Uploader,
-                                     std::shared_ptr<Shader> t_Downsample,
-                                     std::shared_ptr<Shader> t_Cull)
+    OcclusionCuller::OcclusionCuller(const LogicalDevice* t_Device, FrameUploader* t_Uploader)
         : m_Device(t_Device), m_Uploader(t_Uploader)
     {
         assert(m_Device);
-        if (!t_Downsample || !t_Cull || t_Downsample->GetShaderModule() == VK_NULL_HANDLE ||
-            t_Cull->GetShaderModule() == VK_NULL_HANDLE)
+        m_Cull = ShaderProgram::Create(Cull::Desc(), m_Device);
+        m_Downsample = ShaderProgram::Create(Hiz::Desc(), m_Device);
+        if (m_Cull && m_Downsample)
+        {
+            m_CullPipeline = m_Cull->CreateComputePipeline();
+            m_DownsamplePipeline = m_Downsample->CreateComputePipeline();
+        }
+        if (m_CullPipeline == VK_NULL_HANDLE || m_DownsamplePipeline == VK_NULL_HANDLE)
         {
             F_LOG_WARN("Occlusion culling is off: its compute shaders did not load");
             return;
         }
-
         const VkDevice Dev = m_Device->GetVkDevice();
-        CreatePipelines(t_Downsample, t_Cull);
 
         VkSamplerCreateInfo SamplerInfo = {};
         SamplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -94,37 +92,22 @@ namespace Fling
         SamplerInfo.maxLod = static_cast<float>(MaxLevels);
         VK_CHECK_RESULT(vkCreateSampler(Dev, &SamplerInfo, nullptr, &m_Sampler));
 
-        const std::array<VkDescriptorPoolSize, 4> PoolSizes = {
-            VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, MaxLevels + 2},
-            VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, MaxLevels},
-            VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-            VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6}};
-        VkDescriptorPoolCreateInfo PoolInfo = {};
-        PoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        PoolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-        PoolInfo.maxSets = MaxLevels + 1;
-        PoolInfo.poolSizeCount = static_cast<uint32>(PoolSizes.size());
-        PoolInfo.pPoolSizes = PoolSizes.data();
-        VK_CHECK_RESULT(vkCreateDescriptorPool(Dev, &PoolInfo, nullptr, &m_Pool));
+        m_CullPool = m_Cull->CreatePool(1);
+        m_CullSet = m_Cull->AllocateSet(m_CullPool);
+        // One set for each level of the pyramid
+        m_DownsamplePool = m_Downsample->CreatePool(MaxLevels);
 
-        VkDescriptorSetAllocateInfo Alloc = {};
-        Alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        Alloc.descriptorPool = m_Pool;
-        Alloc.descriptorSetCount = 1;
-        Alloc.pSetLayouts = &m_CullSetLayout;
-        VK_CHECK_RESULT(vkAllocateDescriptorSets(Dev, &Alloc, &m_CullSet));
-
-        m_Params = new Buffer(
-            sizeof(CullParams), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, DeviceLocal);
-        m_Stats = new Buffer(sizeof(uint32) * 4,
-                             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                                 VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                             DeviceLocal);
-        for (Buffer*& Each : m_Readback)
+        m_Params = new TypedBuffer<Cull::Params>(
+            1, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, DeviceLocal);
+        m_Stats = new TypedBuffer<Cull::Stats>(1,
+                                               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                                   VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                               DeviceLocal);
+        for (TypedBuffer<Cull::Stats>*& Each : m_Readback)
         {
-            Each = new Buffer(sizeof(uint32) * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, HostVisible);
-            Each->MapMemory(sizeof(uint32) * 4);
-            std::memset(Each->m_MappedMem, 0, sizeof(uint32) * 4);
+            Each = new TypedBuffer<Cull::Stats>(1, VK_BUFFER_USAGE_TRANSFER_DST_BIT, HostVisible);
+            Each->MapMemory();
+            *Each->Mapped() = {};
         }
 
         m_Supported = true;
@@ -144,85 +127,12 @@ namespace Fling
         delete m_Draw2;
         delete m_Visible;
         delete m_Stats;
-        if (m_Sampler != VK_NULL_HANDLE)
-        {
-            vkDestroySampler(Dev, m_Sampler, nullptr);
-        }
-        if (m_Pool != VK_NULL_HANDLE)
-        {
-            vkDestroyDescriptorPool(Dev, m_Pool, nullptr);
-        }
-        if (m_CullPipeline != VK_NULL_HANDLE)
-            vkDestroyPipeline(Dev, m_CullPipeline, nullptr);
-        if (m_DownsamplePipeline != VK_NULL_HANDLE)
-            vkDestroyPipeline(Dev, m_DownsamplePipeline, nullptr);
-        if (m_CullPipelineLayout != VK_NULL_HANDLE)
-            vkDestroyPipelineLayout(Dev, m_CullPipelineLayout, nullptr);
-        if (m_DownsamplePipelineLayout != VK_NULL_HANDLE)
-            vkDestroyPipelineLayout(Dev, m_DownsamplePipelineLayout, nullptr);
-        if (m_CullSetLayout != VK_NULL_HANDLE)
-            vkDestroyDescriptorSetLayout(Dev, m_CullSetLayout, nullptr);
-        if (m_DownsampleSetLayout != VK_NULL_HANDLE)
-            vkDestroyDescriptorSetLayout(Dev, m_DownsampleSetLayout, nullptr);
-    }
-
-    void OcclusionCuller::CreatePipelines(const std::shared_ptr<Shader>& t_Downsample,
-                                          const std::shared_ptr<Shader>& t_Cull)
-    {
-        const VkDevice Dev = m_Device->GetVkDevice();
-
-        auto MakeLayout = [&](const std::vector<VkDescriptorSetLayoutBinding>& t_Bindings,
-                              const uint32 t_PushSize,
-                              VkDescriptorSetLayout& t_SetLayout,
-                              VkPipelineLayout& t_PipelineLayout)
-        {
-            VkDescriptorSetLayoutCreateInfo SetInfo = {};
-            SetInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-            SetInfo.bindingCount = static_cast<uint32>(t_Bindings.size());
-            SetInfo.pBindings = t_Bindings.data();
-            VK_CHECK_RESULT(vkCreateDescriptorSetLayout(Dev, &SetInfo, nullptr, &t_SetLayout));
-
-            VkPushConstantRange Push = {VK_SHADER_STAGE_COMPUTE_BIT, 0, t_PushSize};
-            VkPipelineLayoutCreateInfo LayoutInfo = {};
-            LayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-            LayoutInfo.setLayoutCount = 1;
-            LayoutInfo.pSetLayouts = &t_SetLayout;
-            LayoutInfo.pushConstantRangeCount = 1;
-            LayoutInfo.pPushConstantRanges = &Push;
-            VK_CHECK_RESULT(vkCreatePipelineLayout(Dev, &LayoutInfo, nullptr, &t_PipelineLayout));
-        };
-
-        auto MakePipeline = [&](const std::shared_ptr<Shader>& t_Shader, VkPipelineLayout t_Layout, VkPipeline& t_Out)
-        {
-            VkComputePipelineCreateInfo Info = {};
-            Info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-            Info.layout = t_Layout;
-            Info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-            Info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-            Info.stage.module = t_Shader->GetShaderModule();
-            Info.stage.pName = "main";
-            VK_CHECK_RESULT(vkCreateComputePipelines(Dev, VK_NULL_HANDLE, 1, &Info, nullptr, &t_Out));
-        };
-
-        MakeLayout({Binding(0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER),
-                    Binding(1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER),
-                    Binding(2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER),
-                    Binding(3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER),
-                    Binding(4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER),
-                    Binding(5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER),
-                    Binding(6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER),
-                    Binding(7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)},
-                   sizeof(uint32),
-                   m_CullSetLayout,
-                   m_CullPipelineLayout);
-        MakePipeline(t_Cull, m_CullPipelineLayout, m_CullPipeline);
-
-        MakeLayout(
-            {Binding(0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER), Binding(1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)},
-            sizeof(DownsamplePush),
-            m_DownsampleSetLayout,
-            m_DownsamplePipelineLayout);
-        MakePipeline(t_Downsample, m_DownsamplePipelineLayout, m_DownsamplePipeline);
+        // Vulkan ignores a null handle
+        vkDestroySampler(Dev, m_Sampler, nullptr);
+        vkDestroyDescriptorPool(Dev, m_CullPool, nullptr);
+        vkDestroyDescriptorPool(Dev, m_DownsamplePool, nullptr);
+        vkDestroyPipeline(Dev, m_CullPipeline, nullptr);
+        vkDestroyPipeline(Dev, m_DownsamplePipeline, nullptr);
     }
 
     void OcclusionCuller::DestroyPyramid()
@@ -230,7 +140,7 @@ namespace Fling
         const VkDevice Dev = m_Device->GetVkDevice();
         if (!m_DownsampleSets.empty())
         {
-            vkFreeDescriptorSets(Dev, m_Pool, static_cast<uint32>(m_DownsampleSets.size()), m_DownsampleSets.data());
+            VK_CHECK_RESULT(vkResetDescriptorPool(Dev, m_DownsamplePool, 0));
             m_DownsampleSets.clear();
         }
         for (VkImageView View : m_LevelViews)
@@ -317,48 +227,21 @@ namespace Fling
         }
 
         // One set per level: the source (the depth, then the level above) and the level it writes
-        std::vector<VkDescriptorSetLayout> Layouts(Levels, m_DownsampleSetLayout);
-        m_DownsampleSets.resize(Levels);
-        VkDescriptorSetAllocateInfo Alloc = {};
-        Alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        Alloc.descriptorPool = m_Pool;
-        Alloc.descriptorSetCount = Levels;
-        Alloc.pSetLayouts = Layouts.data();
-        VK_CHECK_RESULT(vkAllocateDescriptorSets(Dev, &Alloc, m_DownsampleSets.data()));
-
-        std::vector<VkDescriptorImageInfo> ImageInfos(size_t{Levels} * 2);
-        std::vector<VkWriteDescriptorSet> Writes;
-        Writes.reserve(size_t{Levels} * 2);
         for (uint32 L = 0; L < Levels; ++L)
         {
-            VkDescriptorImageInfo& Src = ImageInfos[size_t{L} * 2];
-            Src.sampler = m_Sampler;
-            Src.imageView = L == 0 ? m_DepthView : m_LevelViews[L - 1];
-            Src.imageLayout = L == 0 ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
-            VkDescriptorImageInfo& Dst = ImageInfos[size_t{L} * 2 + 1];
-            Dst.sampler = VK_NULL_HANDLE;
-            Dst.imageView = m_LevelViews[L];
-            Dst.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-
-            VkWriteDescriptorSet Write = {};
-            Write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            Write.dstSet = m_DownsampleSets[L];
-            Write.descriptorCount = 1;
-            Write.dstBinding = 0;
-            Write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            Write.pImageInfo = &Src;
-            Writes.push_back(Write);
-            Write.dstBinding = 1;
-            Write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-            Write.pImageInfo = &Dst;
-            Writes.push_back(Write);
+            m_DownsampleSets.push_back(m_Downsample->AllocateSet(m_DownsamplePool));
+            m_Downsample->Write(
+                m_DownsampleSets[L],
+                Hiz::Bindings{
+                    .uSrc = L == 0 ? SampledRef(m_Sampler, m_DepthView, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL)
+                                   : SampledRef(m_Sampler, m_LevelViews[L - 1], VK_IMAGE_LAYOUT_GENERAL),
+                    .uDst = StorageImageRef(m_LevelViews[L])});
         }
-        vkUpdateDescriptorSets(Dev, static_cast<uint32>(Writes.size()), Writes.data(), 0, nullptr);
 
         WriteCullDescriptors();
     }
 
-    bool OcclusionCuller::EnsureCapacity(const size_t t_Slots, Buffer* t_Draw1)
+    bool OcclusionCuller::EnsureCapacity(const size_t t_Slots, DrawBuffer* t_Draw1)
     {
         if (!m_Supported)
         {
@@ -378,26 +261,24 @@ namespace Fling
                 // The sets of the frames in flight point at the old buffers: let those frames finish first
                 m_Device->WaitForIdle();
             }
-            for (Buffer* Old : {m_Slots, m_Draw2, m_Visible})
+            for (Buffer* Old : std::initializer_list<Buffer*>{m_Slots, m_Draw2, m_Visible})
             {
                 if (Old != nullptr)
                 {
                     m_Retired.Add(Old);
                 }
             }
-            m_Slots = new Buffer(sizeof(OcclusionSlot) * Capacity,
-                                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                 DeviceLocal);
-            m_Draw2 = new Buffer(sizeof(VkDrawIndexedIndirectCommand) * Capacity,
-                                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
-                                     VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                 DeviceLocal);
-            m_Uploader->Fill(*m_Draw2, 0, sizeof(VkDrawIndexedIndirectCommand) * Capacity, 0);
+            m_Slots = new TypedBuffer<Cull::Slot>(
+                Capacity, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, DeviceLocal);
+            m_Draw2 = new DrawBuffer(Capacity,
+                                     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                                         VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                     DeviceLocal);
+            m_Uploader->Fill(*m_Draw2, 0, m_Draw2->GetSize(), 0);
             // Nothing was visible yet, so the first frame draws everything in the second pass
-            m_Visible = new Buffer(sizeof(uint32) * Capacity,
-                                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                   DeviceLocal);
-            m_Uploader->Fill(*m_Visible, 0, sizeof(uint32) * Capacity, 0);
+            m_Visible = new TypedBuffer<uint32>(
+                Capacity, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, DeviceLocal);
+            m_Uploader->Fill(*m_Visible, 0, m_Visible->GetSize(), 0);
             m_Capacity = Capacity;
         }
         if (m_Draw1 != t_Draw1 && m_Draw1 != nullptr)
@@ -420,38 +301,15 @@ namespace Fling
         {
             return;
         }
-        const VkDescriptorBufferInfo Infos[7] = {{m_Params->GetVkBuffer(), 0, sizeof(CullParams)},
-                                                 {m_Slots->GetVkBuffer(), 0, VK_WHOLE_SIZE},
-                                                 {m_Draw1->GetVkBuffer(), 0, VK_WHOLE_SIZE},
-                                                 {m_Draw2->GetVkBuffer(), 0, VK_WHOLE_SIZE},
-                                                 {m_Visible->GetVkBuffer(), 0, VK_WHOLE_SIZE},
-                                                 {m_Stats->GetVkBuffer(), 0, VK_WHOLE_SIZE},
-                                                 {m_Worlds->GetVkBuffer(), 0, VK_WHOLE_SIZE}};
-        const VkDescriptorImageInfo Pyramid = {m_Sampler, m_PyramidAllLevels, VK_IMAGE_LAYOUT_GENERAL};
-
-        std::array<VkWriteDescriptorSet, 8> Writes = {};
-        for (uint32 i = 0; i < 6; ++i)
-        {
-            Writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            Writes[i].dstSet = m_CullSet;
-            Writes[i].dstBinding = i;
-            Writes[i].descriptorCount = 1;
-            Writes[i].descriptorType = i == 0 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            Writes[i].pBufferInfo = &Infos[i];
-        }
-        Writes[6].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        Writes[6].dstSet = m_CullSet;
-        Writes[6].dstBinding = 6;
-        Writes[6].descriptorCount = 1;
-        Writes[6].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        Writes[6].pImageInfo = &Pyramid;
-        Writes[7].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        Writes[7].dstSet = m_CullSet;
-        Writes[7].dstBinding = 7;
-        Writes[7].descriptorCount = 1;
-        Writes[7].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        Writes[7].pBufferInfo = &Infos[6];
-        vkUpdateDescriptorSets(m_Device->GetVkDevice(), static_cast<uint32>(Writes.size()), Writes.data(), 0, nullptr);
+        m_Cull->Write(m_CullSet,
+                      Cull::Bindings{.u = *m_Params,
+                                     .Slots = *m_Slots,
+                                     .Draw1 = *m_Draw1,
+                                     .Draw2 = *m_Draw2,
+                                     .Visible = *m_Visible,
+                                     .stats = *m_Stats,
+                                     .uPyramid = {m_Sampler, m_PyramidAllLevels, VK_IMAGE_LAYOUT_GENERAL},
+                                     .Worlds = *m_Worlds});
     }
 
     OcclusionSlot* OcclusionCuller::StageSlots(const size_t t_Count)
@@ -469,23 +327,23 @@ namespace Fling
         if (!m_StatsReady)
         {
             // Device memory starts with whatever was there
-            m_Uploader->Fill(*m_Stats, 0, sizeof(uint32) * 4, 0);
+            m_Uploader->Fill(*m_Stats, 0, m_Stats->GetSize(), 0);
             m_StatsReady = true;
         }
-        m_Uploader->Copy(*m_Stats, *m_Readback[FrameSync::Slot()], sizeof(uint32) * 4);
+        m_Uploader->Copy(*m_Stats, *m_Readback[FrameSync::Slot()], m_Stats->GetSize());
     }
 
     uint32 OcclusionCuller::ReadOccludedCount() const
     {
-        return *static_cast<const uint32*>(m_Readback[FrameSync::Slot()]->m_MappedMem);
+        return m_Readback[FrameSync::Slot()]->Mapped()->occluded;
     }
 
     uint32 OcclusionCuller::ReadFrustumCulledCount() const
     {
-        return static_cast<const uint32*>(m_Readback[FrameSync::Slot()]->m_MappedMem)[1];
+        return m_Readback[FrameSync::Slot()]->Mapped()->frustumCulled;
     }
 
-    void OcclusionCuller::SetWorlds(Buffer* t_Worlds)
+    void OcclusionCuller::SetWorlds(WorldBuffer* t_Worlds)
     {
         if (m_Worlds != t_Worlds)
         {
@@ -500,7 +358,7 @@ namespace Fling
                                       const float t_BlendFactor)
     {
         m_SlotCount = t_SlotCount;
-        CullParams Params;
+        Cull::Params Params;
         Params.ViewProjection = t_ViewProjection;
         Params.Counts = glm::uvec4(t_SlotCount, 0u, 0u, 0u);
         Params.Blend = glm::vec4(t_BlendFactor, 0.0f, 0.0f, 0.0f);
@@ -514,11 +372,10 @@ namespace Fling
     void OcclusionCuller::Dispatch(VkCommandBuffer t_Cmd, const uint32 t_Phase) const
     {
         vkCmdBindPipeline(t_Cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_CullPipeline);
-        vkCmdBindDescriptorSets(
-            t_Cmd, VK_PIPELINE_BIND_POINT_COMPUTE, m_CullPipelineLayout, 0, 1, &m_CullSet, 0, nullptr);
-        vkCmdPushConstants(t_Cmd, m_CullPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(uint32), &t_Phase);
+        m_Cull->BindSet(t_Cmd, m_CullSet);
+        m_Cull->Push(t_Cmd, Cull::Phase{t_Phase});
         // The recording holds the group count, so it covers the capacity. The shader stops at the slot count.
-        vkCmdDispatch(t_Cmd, static_cast<uint32>((m_Capacity + CullGroupSize - 1) / CullGroupSize), 1, 1);
+        vkCmdDispatch(t_Cmd, GroupCount(static_cast<uint32>(m_Capacity), m_Cull->GetDesc().GroupSize[0]), 1, 1);
     }
 
     void OcclusionCuller::RecordFirstPhase(VkCommandBuffer t_Cmd) const
@@ -574,25 +431,13 @@ namespace Fling
         {
             const uint32 DstW = L == 0 ? m_Width : DepthPyramid::NextSize(SrcW);
             const uint32 DstH = L == 0 ? m_Height : DepthPyramid::NextSize(SrcH);
-            DownsamplePush Push = {};
-            Push.SrcSize[0] = static_cast<int32>(SrcW);
-            Push.SrcSize[1] = static_cast<int32>(SrcH);
-            Push.DstSize[0] = static_cast<int32>(DstW);
-            Push.DstSize[1] = static_cast<int32>(DstH);
-            Push.Copy = L == 0 ? 1 : 0;
-            vkCmdBindDescriptorSets(t_Cmd,
-                                    VK_PIPELINE_BIND_POINT_COMPUTE,
-                                    m_DownsamplePipelineLayout,
-                                    0,
-                                    1,
-                                    &m_DownsampleSets[L],
-                                    0,
-                                    nullptr);
-            vkCmdPushConstants(t_Cmd, m_DownsamplePipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Push), &Push);
-            vkCmdDispatch(t_Cmd,
-                          (DstW + DownsampleGroupSize - 1) / DownsampleGroupSize,
-                          (DstH + DownsampleGroupSize - 1) / DownsampleGroupSize,
-                          1);
+            m_Downsample->BindSet(t_Cmd, m_DownsampleSets[L]);
+            m_Downsample->Push(t_Cmd,
+                               Hiz::Params{.SrcSize = glm::ivec2(SrcW, SrcH),
+                                           .DstSize = glm::ivec2(DstW, DstH),
+                                           .Copy = L == 0 ? 1 : 0});
+            const uint32* Group = m_Downsample->GetDesc().GroupSize;
+            vkCmdDispatch(t_Cmd, GroupCount(DstW, Group[0]), GroupCount(DstH, Group[1]), 1);
             ComputeBarrier(t_Cmd,
                            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                            VK_ACCESS_SHADER_WRITE_BIT,

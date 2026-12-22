@@ -8,9 +8,9 @@
 #include "MeshCuller.h"
 #include "MeshProxyTable.h"
 #include "OcclusionCuller.h"
+#include "Shaders/Deferred/mrt.h"
 #include "Subpass.h"
 
-#include <cstddef>
 #include <memory>
 #include <vector>
 
@@ -22,28 +22,6 @@ namespace Fling
     class Swapchain;
     class FirstPersonCamera;
 
-    class Buffer;
-
-    /**
-     * UBO for mesh data: the slot of the mesh, written once when the mesh is made. The std140 layout of
-     * mrt.vert's UBO. The world matrix is in the world matrix buffer, by slot (m_WorldBuffer).
-     */
-    struct alignas(16) OffscreenUBO
-    {
-        uint32 Slot = 0;
-        /** std140 rounds the block to 16 bytes */
-        uint32 Padding[3] = {};
-    };
-    static_assert(offsetof(OffscreenUBO, Slot) == 0 && sizeof(OffscreenUBO) == 16);
-
-    /** UBO for camera data. All meshes share one, written once per frame. */
-    struct alignas(16) OffscreenCameraUBO
-    {
-        glm::mat4 Projection;
-        glm::mat4 View;
-    };
-    static_assert(offsetof(OffscreenCameraUBO, View) == 64 && sizeof(OffscreenCameraUBO) == 128);
-
     // Uses the MRT shaders (mulitple render targets)
     class OffscreenSubpass : public Subpass
     {
@@ -51,10 +29,7 @@ namespace Fling
         OffscreenSubpass(const LogicalDevice* t_Dev,
                          const Swapchain* t_Swap,
                          FirstPersonCamera* t_Cam,
-                         std::shared_ptr<Fling::Shader> t_Vert,
-                         std::shared_ptr<Fling::Shader> t_Frag,
-                         std::shared_ptr<Fling::Shader> t_HizDownsample = nullptr,
-                         std::shared_ptr<Fling::Shader> t_HizCull = nullptr);
+                         std::shared_ptr<ShaderProgram> t_Program);
 
         virtual ~OffscreenSubpass();
 
@@ -210,7 +185,7 @@ namespace Fling
         VkDescriptorPool m_DescriptorPool = VK_NULL_HANDLE;
 
         /** Camera UBO that every mesh descriptor set points to. In GPU memory: m_Uploader writes it each frame. */
-        Buffer* m_CameraUboBuffer = nullptr;
+        TypedBuffer<Shaders::Deferred::mrt::CameraUBO>* m_CameraUboBuffer = nullptr;
 
         /** Projection * view of this frame's camera UBO, for culling */
         glm::mat4 m_CameraViewProjection{1.0f};
@@ -220,7 +195,7 @@ namespace Fling
          * CPU writes the instance counts each frame (WriteDrawCommands), so culling a mesh or
          * bringing it back needs no new recording.
          */
-        Buffer* m_DrawCommands = nullptr;
+        OcclusionCuller::DrawBuffer* m_DrawCommands = nullptr;
 
         /** The number of commands m_DrawCommands holds */
         size_t m_DrawCommandCapacity = 0;
@@ -262,13 +237,13 @@ namespace Fling
          * The world matrix of every slot (a mat4 each), read by the vertex shader and the cull shader. In GPU
          * memory: the cull shader writes the matrices of the meshes that move, and m_Uploader the others.
          */
-        Buffer* m_WorldBuffer = nullptr;
+        OcclusionCuller::WorldBuffer* m_WorldBuffer = nullptr;
         size_t m_WorldCapacity = 0;
 
         /** @see SetOcclusionCulling */
         bool m_OcclusionCulling = true;
 
-        /** The GPU occlusion passes. Null when the shaders were not given. */
+        /** The GPU occlusion passes */
         std::unique_ptr<OcclusionCuller> m_Occlusion;
 
         /** Whether the recordings hold the two phase draw (OcclusionActive when they were made) */

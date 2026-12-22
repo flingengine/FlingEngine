@@ -5,20 +5,21 @@
 #include "FlingVulkan.h"
 #include "FrameSync.h"
 #include "Frustum.h"
+#include "ShaderProgram.h"
+#include "Shaders/Occlusion/cull.h"
+#include "Shaders/Occlusion/hiz_downsample.h"
 
 #include <memory>
 #include <vector>
 
 namespace Fling
 {
-    class Buffer;
     class FrameUploader;
     class LogicalDevice;
-    class Shader;
 
     /**
-     * What the cull shader reads about one proxy slot, written by the CPU each frame. The std430
-     * layout of Slot in Occlusion/cull.comp.
+     * What the cull shader reads about one proxy slot, written by the CPU each frame. The same layout as Slot in
+     * Occlusion/cull.comp, with its flags (OcclusionCuller.cpp checks it).
      *
      * The world matrix is not here: it is in the world matrix buffer (SetWorlds), which the
      * G-buffer vertex shader reads too. For a slot with Blend, the shader makes it from From and To.
@@ -50,7 +51,6 @@ namespace Fling
         glm::vec4 ToRot{0.0f, 0.0f, 0.0f, 1.0f};
         glm::vec4 ToScale{1.0f};
     };
-    static_assert(sizeof(OcclusionSlot) == 144);
 
     /**
      * Occlusion culling of the G-buffer pass on the GPU (a Hi-Z depth pyramid), in two phases.
@@ -71,10 +71,11 @@ namespace Fling
     class OcclusionCuller
     {
     public:
-        OcclusionCuller(const LogicalDevice* t_Device,
-                        FrameUploader* t_Uploader,
-                        std::shared_ptr<Shader> t_Downsample,
-                        std::shared_ptr<Shader> t_Cull);
+        using DrawBuffer = TypedBuffer<Shaders::Occlusion::cull::DrawCmd>;
+        using WorldBuffer = TypedBuffer<glm::mat4>;
+
+        /** Loads its own shaders. When they do not load, IsSupported is false and the log says why. */
+        OcclusionCuller(const LogicalDevice* t_Device, FrameUploader* t_Uploader);
         ~OcclusionCuller();
 
         OcclusionCuller(const OcclusionCuller&) = delete;
@@ -94,7 +95,7 @@ namespace Fling
          * Make the per slot buffers hold t_Slots slots, and use t_Draw1 for the first draw
          * commands. @return True if a buffer is new, so that recorded command buffers are old.
          */
-        bool EnsureCapacity(size_t t_Slots, Buffer* t_Draw1);
+        bool EnsureCapacity(size_t t_Slots, DrawBuffer* t_Draw1);
 
         /** Delete the buffers that EnsureCapacity replaced, when the GPU is done with the frames that used them. */
         void ReleaseRetired();
@@ -112,7 +113,7 @@ namespace Fling
         void QueueStatsReadback();
 
         /** The second draw commands, one per slot: the draws that the second render pass reads */
-        const Buffer* Draw2() const { return m_Draw2; }
+        const DrawBuffer* Draw2() const { return m_Draw2; }
 
         /** The meshes found hidden by the frame that the readback buffer of this frame slot holds (a few frames old) */
         uint32 ReadOccludedCount() const;
@@ -132,7 +133,7 @@ namespace Fling
          * with Blend and reads for every test. Call it before EnsureCapacity, and again when the
          * buffer is replaced.
          */
-        void SetWorlds(Buffer* t_Worlds);
+        void SetWorlds(WorldBuffer* t_Worlds);
 
         /** Record phase 0 (before the first render pass) */
         void RecordFirstPhase(VkCommandBuffer t_Cmd) const;
@@ -142,21 +143,18 @@ namespace Fling
 
     private:
         void DestroyPyramid();
-        void CreatePipelines(const std::shared_ptr<Shader>& t_Downsample, const std::shared_ptr<Shader>& t_Cull);
         void WriteCullDescriptors() const;
         void Dispatch(VkCommandBuffer t_Cmd, uint32 t_Phase) const;
 
         const LogicalDevice* m_Device;
         bool m_Supported = false;
 
-        VkDescriptorSetLayout m_CullSetLayout = VK_NULL_HANDLE;
-        VkPipelineLayout m_CullPipelineLayout = VK_NULL_HANDLE;
+        std::shared_ptr<ShaderProgram> m_Cull;
         VkPipeline m_CullPipeline = VK_NULL_HANDLE;
-        VkDescriptorSetLayout m_DownsampleSetLayout = VK_NULL_HANDLE;
-        VkPipelineLayout m_DownsamplePipelineLayout = VK_NULL_HANDLE;
+        VkDescriptorPool m_CullPool = VK_NULL_HANDLE;
+        std::shared_ptr<ShaderProgram> m_Downsample;
         VkPipeline m_DownsamplePipeline = VK_NULL_HANDLE;
-
-        VkDescriptorPool m_Pool = VK_NULL_HANDLE;
+        VkDescriptorPool m_DownsamplePool = VK_NULL_HANDLE;
         VkDescriptorSet m_CullSet = VK_NULL_HANDLE;
         VkSampler m_Sampler = VK_NULL_HANDLE;
 
@@ -171,19 +169,19 @@ namespace Fling
         VkImageView m_DepthView = VK_NULL_HANDLE;
 
         // Per slot buffers
-        Buffer* m_Params = nullptr;
-        Buffer* m_Slots = nullptr;
-        Buffer* m_Draw2 = nullptr;
-        Buffer* m_Visible = nullptr;
-        Buffer* m_Stats = nullptr;
-        Buffer* m_Draw1 = nullptr;
-        Buffer* m_Worlds = nullptr;
+        TypedBuffer<Shaders::Occlusion::cull::Params>* m_Params = nullptr;
+        TypedBuffer<Shaders::Occlusion::cull::Slot>* m_Slots = nullptr;
+        DrawBuffer* m_Draw2 = nullptr;
+        TypedBuffer<uint32>* m_Visible = nullptr;
+        TypedBuffer<Shaders::Occlusion::cull::Stats>* m_Stats = nullptr;
+        DrawBuffer* m_Draw1 = nullptr;
+        WorldBuffer* m_Worlds = nullptr;
         size_t m_Capacity = 0;
         uint32 m_SlotCount = 0;
         RetireList<Buffer*> m_Retired;
         FrameUploader* m_Uploader;
         /** The counters, copied to the host after each frame: one buffer for each frame slot */
-        Buffer* m_Readback[FrameSync::FramesInFlight] = {};
+        TypedBuffer<Shaders::Occlusion::cull::Stats>* m_Readback[FrameSync::FramesInFlight] = {};
         bool m_StatsReady = false;
     };
 } // namespace Fling

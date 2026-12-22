@@ -2,7 +2,6 @@
 #include "CommandBuffer.h"
 #include "Components/CameraView.h"
 #include "Cubemap.h"
-#include "DebugSubpass.h"
 #include "DepthBuffer.h"
 #include "FirstPersonCamera.h"
 #include "FlingConfig.h"
@@ -23,6 +22,7 @@
 #include "RenderPipeline.h"
 #include "RenderSnapshot.h"
 #include "Screenshot.h"
+#include "Shaders/imgui/ui.h"
 #include "SkyboxSubpass.h"
 #include "Strings/String.h"
 #include "SwapChain.h"
@@ -633,16 +633,11 @@ namespace Fling
 
             // Offscreen pipeline ------
             // These shaders have vertex input and fill in the buffers that the final pass uses
-            std::shared_ptr<Fling::Shader> OffscreenVert =
-                Shader::Create(AssetPath("Deferred/mrt.vert.spv"), m_LogicalDevice);
-            std::shared_ptr<Fling::Shader> OffscreenFrag =
-                Shader::Create(AssetPath("Deferred/mrt.frag.spv"), m_LogicalDevice);
-            std::shared_ptr<Fling::Shader> HizDownsample =
-                Shader::Create(AssetPath("Occlusion/hiz_downsample.comp.spv"), m_LogicalDevice);
-            std::shared_ptr<Fling::Shader> HizCull =
-                Shader::Create(AssetPath("Occlusion/cull.comp.spv"), m_LogicalDevice);
             Subpasses.emplace_back(std::make_unique<OffscreenSubpass>(
-                m_LogicalDevice, m_SwapChain, m_Camera, OffscreenVert, OffscreenFrag, HizDownsample, HizCull));
+                m_LogicalDevice,
+                m_SwapChain,
+                m_Camera,
+                ShaderProgram::Create(Shaders::Deferred::mrt::Desc(), m_LogicalDevice)));
 
             // Create geometry pass ------
             // These shaders do not have any vertex input and do the final processing to the screen
@@ -661,24 +656,26 @@ namespace Fling
                 if (Sky && Sky->IsValid())
                 {
                     F_LOG_TRACE("Add skybox {} to the DEFERRED render pipeline", SkyboxPath);
-                    std::shared_ptr<Fling::Shader> SkyboxVert =
-                        Shader::Create(AssetPath("skybox/skybox.vert.spv"), m_LogicalDevice);
-                    std::shared_ptr<Fling::Shader> SkyboxFrag =
-                        Shader::Create(AssetPath("skybox/skybox.frag.spv"), m_LogicalDevice);
                     Subpasses.emplace_back(std::make_unique<SkyboxSubpass>(
-                        m_LogicalDevice, m_SwapChain, m_State->m_RenderPass, m_Camera, Sky, SkyboxVert, SkyboxFrag));
+                        m_LogicalDevice,
+                        m_SwapChain,
+                        m_State->m_RenderPass,
+                        m_Camera,
+                        Sky,
+                        ShaderProgram::Create(Shaders::skybox::skybox::Desc(), m_LogicalDevice)));
                 }
                 else if (!SkyboxPath.empty())
                 {
                     F_LOG_ERROR("Skybox {} did not load, so the DEFERRED render pipeline has no skybox", SkyboxPath);
                 }
             }
-            std::shared_ptr<Fling::Shader> GeomVert =
-                Shader::Create(AssetPath("Deferred/deferred.vert.spv"), m_LogicalDevice);
-            std::shared_ptr<Fling::Shader> GeomFrag =
-                Shader::Create(AssetPath("Deferred/deferred.frag.spv"), m_LogicalDevice);
             Subpasses.emplace_back(std::make_unique<GeometrySubpass>(
-                m_LogicalDevice, m_SwapChain, m_State->m_RenderPass, m_Camera, OffscreenBuf, GeomVert, GeomFrag));
+                m_LogicalDevice,
+                m_SwapChain,
+                m_State->m_RenderPass,
+                m_Camera,
+                OffscreenBuf,
+                ShaderProgram::Create(Shaders::Deferred::deferred::Desc(), m_LogicalDevice)));
 
             m_RenderPipelines.emplace_back(new Fling::RenderPipeline(m_LogicalDevice, m_SwapChain, Subpasses));
         }
@@ -687,21 +684,6 @@ namespace Fling
         {
             F_LOG_WARN("Bulid REFLECTIONS render pipeline! (NOT YET IMPL)");
         }
-
-        /*if (t_Conf & PipelineFlags::DEBUG)
-        {
-            F_LOG_WARN("Build DEBUG render pipeline!");
-            std::vector<std::unique_ptr<Subpass>> Subpasses = {};
-
-            std::shared_ptr<Fling::Shader> DebugVert = Shader::Create(AssetPath("Debug/debug.vert.spv"),
-        m_LogicalDevice); std::shared_ptr<Fling::Shader> DebugFrag = Shader::Create(AssetPath("Debug/debug.frag.spv"),
-        m_LogicalDevice); Subpasses.emplace_back(std::make_unique<DebugSubpass>(m_LogicalDevice, m_SwapChain,
-        m_State->m_RenderPass, m_Camera, DebugVert, DebugFrag));
-
-            m_RenderPipelines.emplace_back(
-                new Fling::RenderPipeline(m_LogicalDevice, m_SwapChain, Subpasses)
-            );
-        }*/
 
         if ((t_Conf & PipelineFlags::IMGUI) && m_CurrentWindow == nullptr)
         {
@@ -713,16 +695,14 @@ namespace Fling
 #if WITH_IMGUI
             F_LOG_TRACE("Bulid IMGUI render pipeline! ");
             std::vector<std::unique_ptr<Subpass>> Subpasses = {};
-            std::shared_ptr<Fling::Shader> ImGuiVert = Shader::Create(AssetPath("imgui/ui.vert.spv"), m_LogicalDevice);
-            std::shared_ptr<Fling::Shader> ImGuiFrag = Shader::Create(AssetPath("imgui/ui.frag.spv"), m_LogicalDevice);
-            Subpasses.emplace_back(std::make_unique<ImGuiSubpass>(m_LogicalDevice,
-                                                                  m_SwapChain,
-                                                                  t_Reg,
-                                                                  m_CurrentWindow,
-                                                                  m_State->m_RenderPass,
-                                                                  t_DebugUI,
-                                                                  ImGuiVert,
-                                                                  ImGuiFrag));
+            Subpasses.emplace_back(
+                std::make_unique<ImGuiSubpass>(m_LogicalDevice,
+                                               m_SwapChain,
+                                               t_Reg,
+                                               m_CurrentWindow,
+                                               m_State->m_RenderPass,
+                                               t_DebugUI,
+                                               ShaderProgram::Create(Shaders::imgui::ui::Desc(), m_LogicalDevice)));
 
             m_RenderPipelines.emplace_back(new Fling::RenderPipeline(m_LogicalDevice, m_SwapChain, Subpasses));
 #else

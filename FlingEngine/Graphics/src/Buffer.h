@@ -7,49 +7,43 @@
 namespace Fling
 {
     /**
-     * A Buffer represents a Vulkan buffer with a size, buffer pointer, and buffer memory. 
+     * A Buffer represents a Vulkan buffer with a size, buffer pointer, and buffer memory.
      */
     class FLING_API Buffer
     {
     public:
-
         /**
          * Default Ctor for a buffer. Buffer is initialized to 0
          */
         Buffer()
-            : m_Size(0)
-            , m_Buffer(VK_NULL_HANDLE)
-            , m_BufferMemory(VK_NULL_HANDLE)
-            , m_Descriptor{}
-            , m_MappedMem(nullptr)
+            : m_Size(0), m_Buffer(VK_NULL_HANDLE), m_BufferMemory(VK_NULL_HANDLE), m_Descriptor{}, m_MappedMem(nullptr)
         {
         }
 
-		/** Copy constructor. */
-		Buffer(const Buffer& t_Other);
+        /** Copy constructor. */
+        Buffer(const Buffer& t_Other);
 
         /**
          * Create a Vulkan buffer and optionally map initial data into it.
-         * 
+         *
          * @param t_Size         Size of this buffer in bytes
-         * @param t_Usage         Vk usage flags for this buffer 
+         * @param t_Usage         Vk usage flags for this buffer
          * @param t_Properties     Vk props of this buffer, used to find the memory type
-         * @param t_Data         Pointer to data that this buffer should map to, e.g. a staging buffer (Default = nullptr) 
+         * @param t_Data         Pointer to data that this buffer should map to, e.g. a staging buffer (Default =
+         * nullptr)
          */
-        Buffer(
-            const VkDeviceSize& t_Size,
-            const VkBufferUsageFlags& t_Usage,
-            const VkMemoryPropertyFlags& t_Properties,
-            const void* t_Data = nullptr
-        );
+        Buffer(const VkDeviceSize& t_Size,
+               const VkBufferUsageFlags& t_Usage,
+               const VkMemoryPropertyFlags& t_Properties,
+               const void* t_Data = nullptr);
 
         /**
          * Free Vulkan memory and destroy the buffer.
          */
-        ~Buffer();
+        virtual ~Buffer();
 
-		bool operator==(const Buffer& other) const;
-		bool operator!=(const Buffer& other) const;
+        bool operator==(const Buffer& other) const;
+        bool operator!=(const Buffer& other) const;
 
         FORCEINLINE const VkBuffer& GetVkBuffer() const { return m_Buffer; }
 
@@ -61,7 +55,7 @@ namespace Fling
 
         /**
          * Copy the contents of the source buffer to the destination buffer using a single command
-         * 
+         *
          * @param t_SrcBuffer     Source buffer data
          * @param t_DstBuffer     Destination buffer data
          * @param t_Size        Size of the data to copy
@@ -72,10 +66,10 @@ namespace Fling
          * Free Vulkan memory and destroy the buffer handle.
          */
         void Release();
-        
+
         /**
          * Check if this buffer's Vulkan assets are used.
-         * 
+         *
          * @return true     memory is not null and the size is greater than 0
          */
         bool IsUsed() const { return m_BufferMemory != VK_NULL_HANDLE && m_Buffer != VK_NULL_HANDLE && m_Size; }
@@ -86,28 +80,27 @@ namespace Fling
          * @param t_Data    Where to map this buffer's data to
          */
         VkResult MapMemory(VkDeviceSize t_Size = VK_WHOLE_SIZE, VkDeviceSize t_Offset = 0);
-        
+
         /**
          * Unmap this buffers memory from the Vulkan device
          */
         void UnmapMemory();
-        
+
         /**
          * Create a Buffer object
-         * 
+         *
          * @param t_size device size
          * @param t_Usage buffer usage flag
          * @param t_Properties memory properties
          * @param t_unmapBuffer flag to unmap buffer
-         * @param t_Data data to map to buffer 
+         * @param t_Data data to map to buffer
          */
-        void CreateBuffer(
-            const VkDeviceSize& t_size,
-            const VkBufferUsageFlags& t_Usage,
-            const VkMemoryPropertyFlags& t_Properties,
-            bool t_unmapBuffer,
-            const void* t_Data = nullptr);
-            
+        void CreateBuffer(const VkDeviceSize& t_size,
+                          const VkBufferUsageFlags& t_Usage,
+                          const VkMemoryPropertyFlags& t_Properties,
+                          bool t_unmapBuffer,
+                          const void* t_Data = nullptr);
+
         /**
          * Flush memory range to device
          *
@@ -115,11 +108,10 @@ namespace Fling
          * @param t_offset offset from the beginning
          */
         void Flush(VkDeviceSize t_size, VkDeviceSize t_offset);
-    
+
         void* m_MappedMem = nullptr;
 
     private:
-
         /** The size of this buffer in bytes */
         VkDeviceSize m_Size;
 
@@ -135,4 +127,4 @@ namespace Fling
         /** Offset offset of buffer */
         VkDeviceSize m_Offset = 0;
     };
-}   // namespace Fling
+} // namespace Fling

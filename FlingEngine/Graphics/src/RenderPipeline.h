@@ -47,14 +47,7 @@ namespace Fling
         void OnSwapchainResized();
 
     private:
-        /**
-         * Creates the descriptor pool and the descriptor sets for each sub pass to use
-         */
-        void CreateDescriptors();
-
         std::vector<std::unique_ptr<Subpass>> m_Subpasses;
-
-        VkDescriptorPool m_DescriptorPool = VK_NULL_HANDLE;
 
         const LogicalDevice* m_Device;
 

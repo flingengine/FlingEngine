@@ -9,9 +9,24 @@
 #   )
 #
 # Each source compiles to ${FLING_SHADER_OUTPUT_DIR}/<path relative to BASE_DIR>.spv,
-# so Shaders/Water.vert above becomes Water.vert.spv. Load it at runtime with
-# Shader::Create(HS("Water.vert.spv"), ...). Two targets that write the same
-# output path are a configure error.
+# so Shaders/Water.vert above becomes Water.vert.spv. Two targets that write the
+# same output path are a configure error.
+#
+# The shaders with one path and stem are one program: Water.vert and Water.frag are
+# the program "Water". A .comp file is a program by itself. For each program,
+# FlingShaderGen (Tools/ShaderGen) writes:
+#
+#   - build/GeneratedShaders/<Target>/Shaders/Water.h, which <Target> includes as
+#     "Shaders/Water.h": the structs, bindings and layout of the program in C++
+#   - ${FLING_SHADER_OUTPUT_DIR}/Water.program, which the engine compares with the
+#     header and with the .spv files when it loads the program
+#
+# When two programs share a stage, name one of them. All SOURCES are then the stages
+# of that one program, and a source that this target compiles already is used again:
+#
+#   fling_add_shaders(Sandbox BASE_DIR ... PROGRAM WaterFar SOURCES Shaders/Water.vert Shaders/Far.frag)
+#
+# How to write and use a program: Skills/shaders.md.
 #
 # A shader recompiles when its source or a file it includes changes
 # (glslangValidator --depfile). The engine shader folder (Assets/Shaders) is
@@ -20,8 +35,11 @@
 # The compiled shaders are a dependency of <target>, and are also built by the
 # default "all" build. glslangValidator comes from the Vulkan SDK (or the
 # glslang-tools package on Linux). Set FLING_GLSLANG_VALIDATOR to override it.
+# A cross build runs FlingShaderGen with CMAKE_CROSSCOMPILING_EMULATOR. Set
+# FLING_SHADER_GEN to a FlingShaderGen of the build machine when there is no emulator.
 
 set(FLING_SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/Shaders" CACHE INTERNAL "Compiled SPIR-V output folder")
+set(FLING_SHADER_HEADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/GeneratedShaders" CACHE INTERNAL "C++ headers generated from the shaders")
 set(FLING_ENGINE_SHADER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Shaders" CACHE INTERNAL "Engine shader sources and shared shader headers")
 
 function(_fling_find_glslang)
@@ -43,10 +61,22 @@ function(_fling_find_glslang)
 	endif()
 endfunction()
 
+# The command and the dependency that run FlingShaderGen
+function(_fling_find_shader_gen OUT_COMMAND OUT_DEPENDS)
+	if(FLING_SHADER_GEN)
+		set(${OUT_COMMAND} "${FLING_SHADER_GEN}" PARENT_SCOPE)
+		set(${OUT_DEPENDS} "${FLING_SHADER_GEN}" PARENT_SCOPE)
+	else()
+		# CMake runs a target with the emulator when it is a cross build
+		set(${OUT_COMMAND} FlingShaderGen PARENT_SCOPE)
+		set(${OUT_DEPENDS} FlingShaderGen PARENT_SCOPE)
+	endif()
+endfunction()
+
 function(fling_add_shaders TARGET)
 	cmake_parse_arguments(SHADERS
 		""
-		"BASE_DIR"
+		"BASE_DIR;PROGRAM"
 		"SOURCES;INCLUDE_DIRS"
 		${ARGN}
 	)
@@ -62,6 +92,7 @@ function(fling_add_shaders TARGET)
 	endif()
 
 	_fling_find_glslang()
+	_fling_find_shader_gen(_gen _gen_depends)
 
 	get_filename_component(_base_dir "${SHADERS_BASE_DIR}" ABSOLUTE)
 
@@ -73,6 +104,7 @@ function(fling_add_shaders TARGET)
 
 	set(_sources)
 	set(_outputs)
+	set(_programs)
 	foreach(_src IN LISTS SHADERS_SOURCES)
 		get_filename_component(_src "${_src}" ABSOLUTE)
 		file(RELATIVE_PATH _rel "${_base_dir}" "${_src}")
@@ -85,8 +117,20 @@ function(fling_add_shaders TARGET)
 		get_filename_component(_out_dir "${_out}" DIRECTORY)
 		get_filename_component(_dep_dir "${_dep}" DIRECTORY)
 
+		if(SHADERS_PROGRAM)
+			set(_program "${SHADERS_PROGRAM}")
+		else()
+			string(REGEX REPLACE "\\.[^./]*$" "" _program "${_rel}")
+		endif()
+		list(APPEND _programs "${_program}")
+		string(MAKE_C_IDENTIFIER "${_program}" _program_id)
+		list(APPEND _stages_${_program_id} --stage "${_rel}.spv" "${_out}")
+		list(APPEND _spv_${_program_id} "${_out}")
+
 		get_property(_owner GLOBAL PROPERTY "FLING_SHADER_OUTPUT_${_out}")
-		if(_owner)
+		if(SHADERS_PROGRAM AND _owner STREQUAL TARGET)
+			continue()
+		elseif(_owner)
 			message(FATAL_ERROR
 				"fling_add_shaders(${TARGET}): ${_rel}.spv is already compiled by ${_owner}. "
 				"Rename the shader or put it in a subfolder.")
@@ -107,11 +151,39 @@ function(fling_add_shaders TARGET)
 		list(APPEND _outputs "${_out}")
 	endforeach()
 
-	add_custom_target(${TARGET}Shaders ALL
+	list(REMOVE_DUPLICATES _programs)
+	set(_header_dir "${FLING_SHADER_HEADER_DIR}/${TARGET}")
+	foreach(_program IN LISTS _programs)
+		string(MAKE_C_IDENTIFIER "${_program}" _program_id)
+		set(_program_file "${FLING_SHADER_OUTPUT_DIR}/${_program}.program")
+		set(_header "${_header_dir}/Shaders/${_program}.h")
+		# The header is a byproduct: it keeps its old time when its text is the same, so a change
+		# inside main() compiles no C++
+		add_custom_command(
+			OUTPUT "${_program_file}"
+			BYPRODUCTS "${_header}"
+			COMMAND ${_gen} --name "${_program}" --program "${_program_file}" --header "${_header}"
+				${_stages_${_program_id}}
+			DEPENDS ${_spv_${_program_id}} ${_gen_depends}
+			COMMENT "Reflecting shader program ${_program}"
+			VERBATIM
+		)
+		list(APPEND _outputs "${_program_file}")
+	endforeach()
+	target_include_directories(${TARGET} PRIVATE "${_header_dir}")
+
+	# One target can call this more than once
+	set(_shader_target "${TARGET}Shaders")
+	set(_number 1)
+	while(TARGET ${_shader_target})
+		math(EXPR _number "${_number} + 1")
+		set(_shader_target "${TARGET}Shaders${_number}")
+	endwhile()
+	add_custom_target(${_shader_target} ALL
 		DEPENDS ${_outputs}
 		SOURCES ${_sources}
 	)
 	source_group(TREE "${_base_dir}" PREFIX "Shaders" FILES ${_sources})
-	set_target_properties(${TARGET}Shaders PROPERTIES FOLDER "Fling/Shaders")
-	add_dependencies(${TARGET} ${TARGET}Shaders)
+	set_target_properties(${_shader_target} PROPERTIES FOLDER "Fling/Shaders")
+	add_dependencies(${TARGET} ${_shader_target})
 endfunction()

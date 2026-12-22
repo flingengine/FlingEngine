@@ -1,0 +1,129 @@
+#include "ReflectHelpers.h"
+#include "SurfaceSource.h"
+
+using namespace Fling;
+using namespace ReflectTest;
+
+namespace
+{
+    const StringView VertexTemplate = "#version 450\n"
+                                      "#extension GL_GOOGLE_cpp_style_line_directive : require\n"
+                                      "struct VertexInput { float Time; }; struct VertexOutput { vec3 WorldOffset; };\n"
+                                      "#pragma fling surface\n"
+                                      "void main() {\n"
+                                      "    VertexOutput o = VertexOutput(vec3(0));\n"
+                                      "#if FLING_HAS_VERTEX\n"
+                                      "    Vertex(VertexInput(0), o);\n"
+                                      "#endif\n"
+                                      "    gl_Position = vec4(o.WorldOffset * FLING_MAX_OFFSET, 1);\n"
+                                      "}\n";
+    const StringView FragmentTemplate =
+        "#version 450\n"
+        "#extension GL_GOOGLE_cpp_style_line_directive : require\n"
+        "struct SurfaceInput { vec2 UV; }; struct SurfaceOutput { vec3 Albedo; };\n"
+        "#pragma fling surface\n"
+        "layout(location = 0) out vec4 c;\n"
+        "void main() {\n"
+        "    SurfaceOutput o; Surface(SurfaceInput(vec2(0)), o); c = vec4(o.Albedo, 1);\n"
+        "}\n";
+
+    struct Assembled
+    {
+        bool Ok = false;
+        SurfaceSource Source;
+        String Error;
+    };
+
+    Assembled Assemble(const StringView t_Text)
+    {
+        Assembled Out;
+        Out.Ok = SurfaceSource::Assemble(
+            "Materials/T.surface", t_Text, VertexTemplate, FragmentTemplate, Out.Source, Out.Error);
+        return Out;
+    }
+
+    /** The errors of both stages of a surface. Empty: it compiles. */
+    String CompileErrors(const StringView t_Text)
+    {
+        const Assembled A = Assemble(t_Text);
+        INFO(A.Error);
+        REQUIRE(A.Ok);
+        std::vector<uint32> Code;
+        String Vertex;
+        String Fragment;
+        MakeCompiler().CompileText(A.Source.VertexText, ShaderStage::Vertex, Code, Vertex);
+        MakeCompiler().CompileText(A.Source.FragmentText, ShaderStage::Fragment, Code, Fragment);
+        return Vertex + Fragment;
+    }
+
+    const StringView Moves = "#pragma fling max_offset 2.5 // far\n"
+                             "// void Vertex(\n"
+                             "float Wave(float t) { return sin(t); }\n"
+                             "void Vertex(in VertexInput i, inout VertexOutput o)\n"
+                             "{\n"
+                             "    if (i.Time > 0) { o.WorldOffset.x = Wave(i.Time); }\n"
+                             "}\n"
+                             "void Surface(in SurfaceInput i, inout SurfaceOutput o)\n"
+                             "{\n"
+                             "    o.Albedo = vec3(dFdx(i.UV), 1);\n"
+                             "}\n";
+} // namespace
+
+TEST_CASE("A surface goes into both templates", "[shaders][surface]")
+{
+    const Assembled A = Assemble(Moves);
+    INFO(A.Error);
+    REQUIRE(A.Ok);
+    CHECK(A.Source.HasVertex);
+    CHECK(A.Source.MaxOffset == 2.5f);
+    // Each stage has only its own function: dFdx does not compile in a vertex shader
+    CHECK_FALSE(Has(A.Source.VertexText, "dFdx"));
+    CHECK_FALSE(Has(A.Source.FragmentText, "WorldOffset"));
+    CHECK(Has(A.Source.FragmentText, "Wave"));
+    CHECK(CompileErrors(Moves).empty());
+    CHECK(CompileErrors("void Surface(in SurfaceInput i, inout SurfaceOutput o) { o.Albedo = vec3(1); }").empty());
+}
+
+TEST_CASE("An error in a surface has the file and line of the surface", "[shaders][surface]")
+{
+    String Wrong(Moves);
+    Wrong.replace(Wrong.find("vec3(dFdx"), 4, "oops");
+    CHECK(Has(CompileErrors(Wrong), "Materials/T.surface:10:"));
+    String WrongVertex(Moves);
+    WrongVertex.replace(WrongVertex.find("Wave(i.Time)"), 4, "Oops");
+    const String Error = CompileErrors(WrongVertex);
+    CHECK(Has(Error, "Materials/T.surface:6:"));
+    CHECK_FALSE(Has(Error, "No code generated"));
+    // The surface does not close a brace: the error comes later, in a file with a name
+    CHECK(Has(CompileErrors("void Surface(in SurfaceInput i, inout SurfaceOutput o) { "), "Surface/Surface.frag"));
+}
+
+TEST_CASE("A surface with a wrong form is refused", "[shaders][surface]")
+{
+    const String Surface = "void Surface(in SurfaceInput i, inout SurfaceOutput o) {}\n";
+    CHECK(Has(Assemble("").Error, "no function \"void Surface"));
+    CHECK(Has(Assemble("// " + Surface).Error, "no function \"void Surface"));
+    CHECK(Has(Assemble("void Surface(in SurfaceInput i, inout SurfaceOutput o);").Error, "no function"));
+    CHECK(Has(Assemble("avoid Surface() {}").Error, "no function"));
+    CHECK(Has(Assemble(Surface + "void Vertex(in VertexInput i, inout VertexOutput o) {}").Error, "must say how far"));
+    CHECK(Has(Assemble("#pragma fling max_offset 1\n" + Surface).Error, "no function \"void Vertex"));
+    for (const char* Pragma :
+         {"max_offset", "max_offset x", "max_offset -1", "max_offset inf", "max_offset 1 2", "far 1"})
+    {
+        INFO(Pragma);
+        CHECK(Has(Assemble("\n#pragma fling " + String(Pragma) + "\n" + Surface).Error, "Materials/T.surface:2:"));
+    }
+}
+
+TEST_CASE("The hash of a surface follows its text, not the line ends", "[shaders][surface]")
+{
+    String Crlf;
+    for (const char C : Moves)
+    {
+        Crlf += C == '\n' ? "\r\n" : String(1, C);
+    }
+    const Assembled Other = Assemble(Crlf);
+    INFO(Other.Error);
+    CHECK(Other.Source.Hash() == Assemble(Moves).Source.Hash());
+    CHECK(Assemble(String(Moves) + " ").Source.Hash() != Other.Source.Hash());
+}

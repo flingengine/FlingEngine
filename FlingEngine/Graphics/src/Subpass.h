@@ -1,7 +1,8 @@
 #pragma once
 
+#include "FlingVulkan.h"
+#include "GraphicsPipeline.h"
 #include "RenderSnapshot.h"
-#include "Shader.h"
 
 #include <memory>
 #include <vector>
@@ -12,7 +13,6 @@ namespace Fling
     class LogicalDevice;
     class FrameBuffer;
     class Swapchain;
-    class GraphicsPipeline;
 
     /**
      * A subpass represents one part of a RenderPipeline. Each subpass should
@@ -28,16 +28,18 @@ namespace Fling
         Subpass(const Subpass&) = delete;
         Subpass& operator=(const Subpass&) = delete;
 
-        Subpass(const LogicalDevice* t_Dev,
-                const Swapchain* t_Swap,
-                std::shared_ptr<Fling::Shader> t_Vert,
-                std::shared_ptr<Fling::Shader> t_Frag);
+        /**
+         * @param t_Program  What this pass draws with. Null (its files did not load) ends the program: a pass
+         *                   that the picture needs cannot be left out.
+         */
+        Subpass(const LogicalDevice* t_Dev, const Swapchain* t_Swap, std::shared_ptr<ShaderProgram> t_Program);
 
         virtual ~Subpass();
 
         /** Add any attachments to a frame buffer that this subpass may need */
         virtual void PrepareAttachments() {}
 
+        /** Make the pipeline with SetPipeline, and any other object that lives as long as the pass */
         virtual void CreateGraphicsPipeline() = 0;
 
         /** The name a graphics debugger shows for this pass's commands. */
@@ -60,11 +62,10 @@ namespace Fling
         virtual void CleanUp() {}
 
         /**
-         * Given the frame buffers, create any descriptor sets that we may need
+         * Make and write any descriptor sets that this pass needs. Called again after a resize.
          *			Assumes that the frame buffer has been prepared with it's attachments already.
-         * @param t_FrameBuffer	The swap chain frame buffer
          */
-        virtual void CreateDescriptorSets(VkDescriptorPool t_Pool) {};
+        virtual void CreateDescriptorSets() {}
 
         /**
          * If a subpass has a command buffer that the final swap chain presentation is dependent on,
@@ -87,26 +88,31 @@ namespace Fling
          */
         virtual void OnSwapchainResized() {}
 
-        inline GraphicsPipeline* GetGraphicsPipeline() const noexcept { return m_GraphicsPipeline; }
         inline const std::vector<VkClearValue>& GetClearValues() const { return m_ClearValues; }
 
     protected:
-        void InitalizeGraphicsPipeline();
+        /**
+         * Make m_GraphicsPipeline for t_RenderPass, or build it again when it exists (the render pass is new).
+         *
+         * @param t_Constants  The specialization constants (Constants::Bits), or empty for the defaults
+         */
+        void SetPipeline(const PipelineState& t_State, VkRenderPass t_RenderPass, std::vector<uint32> t_Constants = {});
 
-        void DestroyGraphicsPipeline();
+        /** Allocate t_Count sets of m_Program, from a pool that this pass owns. Once for each pass. */
+        std::vector<VkDescriptorSet> AllocateSets(uint32 t_Count);
 
-        // Get default graphics Pipeline
         const LogicalDevice* m_Device;
         const Swapchain* m_SwapChain;
 
-        std::shared_ptr<Fling::Shader> m_VertexShader;
-
-        std::shared_ptr<Fling::Shader> m_FragShader;
+        std::shared_ptr<ShaderProgram> m_Program;
 
         /** The clear values that will be used when building the command buffer to run this subpass */
         std::vector<VkClearValue> m_ClearValues = std::vector<VkClearValue>(2);
 
-        /** Layouts created in the constructor via shader reflection */
-        GraphicsPipeline* m_GraphicsPipeline = nullptr;
+        std::unique_ptr<GraphicsPipeline> m_GraphicsPipeline;
+
+    private:
+        /** @see AllocateSets */
+        VkDescriptorPool m_SetPool = VK_NULL_HANDLE;
     };
 } // namespace Fling

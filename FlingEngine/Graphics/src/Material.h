@@ -1,7 +1,6 @@
 #pragma once
 
 #include "JsonFile.h"
-#include "Shader.h"
 #include "Texture.h"
 
 #include <memory>

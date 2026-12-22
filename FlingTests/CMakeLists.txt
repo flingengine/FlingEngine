@@ -53,6 +53,7 @@ function( fling_add_module_tests MODULE )
 endfunction()
 
 fling_add_module_tests( Core )
+target_compile_definitions( CoreTests PRIVATE "FLING_TEST_CMAKE=\"${CMAKE_COMMAND}\"" )
 fling_add_module_tests( Resources )
 fling_add_module_tests( Engine )
 
@@ -77,7 +78,54 @@ catch_discover_tests( SandboxExampleTests
 	DISCOVERY_MODE PRE_TEST
 	WORKING_DIRECTORY "${FLING_ROOT_DIR}"
 )
-fling_add_module_tests( Graphics )
+fling_add_module_tests( Graphics Fling::ShaderReflect Vulkan::Headers )
+# These tests also reach private Graphics code that needs no device: the load check of shader programs, the
+# vertex inputs, and the generated headers
+target_include_directories( GraphicsTests PRIVATE $<TARGET_PROPERTY:Graphics,INCLUDE_DIRECTORIES> )
+target_compile_definitions( GraphicsTests PRIVATE
+	VK_NO_PROTOTYPES
+	"FLING_GLSLANG_VALIDATOR=\"${FLING_GLSLANG_VALIDATOR}\""
+	"FLING_TEST_SHADER_DIR=\"${FLING_SHADER_OUTPUT_DIR}\""
+	"FLING_TEST_SHADER_SOURCE_DIR=\"${FLING_ENGINE_SHADER_DIR}\""
+)
+
+fling_add_module_tests( ShaderReflect )
+target_compile_definitions( ShaderReflectTests PRIVATE
+	"FLING_GLSLANG_VALIDATOR=\"${FLING_GLSLANG_VALIDATOR}\""
+	"FLING_TEST_GOLDEN_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/ShaderReflect/Golden\""
+)
+
+# The generated shader headers: a binding that is not set, or that has the wrong type, must not compile.
+# The Good case must build and run, so the others fail for the right reason.
+find_package( Vulkan REQUIRED )
+function( fling_add_shader_binding_check CASE )
+	set( _target "ShaderBindings_${CASE}" )
+	add_executable( ${_target} EXCLUDE_FROM_ALL ShaderBindingChecks/ShaderBindingChecks.cpp )
+	target_link_libraries( ${_target} PRIVATE Fling::Graphics Vulkan::Headers )
+	target_include_directories( ${_target} PRIVATE $<TARGET_PROPERTY:Graphics,INCLUDE_DIRECTORIES> )
+	target_compile_definitions( ${_target} PRIVATE VK_NO_PROTOTYPES "FLING_SHADER_CASE_${CASE}" )
+	fling_configure_target( ${_target} )
+	fling_set_bin_output( ${_target} )
+	set_target_properties( ${_target} PROPERTIES FOLDER "FlingTests/ShaderBindings" )
+	add_test( NAME "Shader binding check: ${CASE}"
+		COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${_target} --config $<CONFIG>
+	)
+	set_tests_properties( "Shader binding check: ${CASE}" PROPERTIES RESOURCE_LOCK "fling-engine-build" )
+	if( CASE STREQUAL "Good" )
+		add_test( NAME "Shader binding check: the good case runs" COMMAND ${_target} )
+		set_tests_properties( "Shader binding check: Good" PROPERTIES FIXTURES_SETUP "shader-binding-good" )
+		set_tests_properties( "Shader binding check: the good case runs" PROPERTIES
+			FIXTURES_REQUIRED "shader-binding-good" )
+	else()
+		set_tests_properties( "Shader binding check: ${CASE}" PROPERTIES WILL_FAIL TRUE )
+	endif()
+endfunction()
+fling_add_shader_binding_check( Good )
+fling_add_shader_binding_check( MissingBuffer )
+fling_add_shader_binding_check( MissingTexture )
+fling_add_shader_binding_check( WrongStruct )
+fling_add_shader_binding_check( TextureForBuffer )
+fling_add_shader_binding_check( BufferForTexture )
 fling_add_module_tests( Physics Fling::DefaultPhysicsProvider )
 fling_add_module_tests( Application )
 
@@ -133,6 +181,10 @@ add_test( NAME "Physics: providers are found"
 fling_add_isolation_test( ApplicationCannotSeeJolt   Fling::Application "Jolt/Jolt.h"              HIDDEN )
 fling_add_isolation_test( ApplicationCannotSeeBullet Fling::Application "btBulletDynamicsCommon.h" HIDDEN )
 fling_add_isolation_test( GraphicsHeaders          Fling::Graphics  "VulkanApp.h"       VISIBLE )
+fling_add_isolation_test( ShaderReflectHeaders     Fling::ShaderReflect "ShaderReflect.h" VISIBLE )
+fling_add_isolation_test( ShaderReflectCannotSeeGraphics Fling::ShaderReflect "VulkanApp.h" HIDDEN )
+fling_add_isolation_test( ShaderReflectHidesSpirvCross Fling::ShaderReflect "spirv_cross.hpp" HIDDEN )
+fling_add_isolation_test( GraphicsCannotSeeSpirvCross Fling::Graphics "spirv_cross.hpp" HIDDEN )
 fling_add_isolation_test( GraphicsCannotSeeApplication Fling::Graphics "FlingEngine.h"  HIDDEN )
 fling_add_isolation_test( GraphicsCannotSeeEditor  Fling::Graphics  "BaseEditor.h"      HIDDEN )
 fling_add_isolation_test( ApplicationHeaders       Fling::Application "FlingEngine.h"   VISIBLE )

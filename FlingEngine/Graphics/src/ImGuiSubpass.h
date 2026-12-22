@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Ecs/EntityStorage.h"
-#include "FlingMath.h"
 #include "FrameSync.h"
 #include "Subpass.h"
 
@@ -25,8 +24,7 @@ namespace Fling
                      FlingWindow* t_Window,
                      VkRenderPass t_GlobalRenderPass,
                      std::shared_ptr<Fling::IDebugUI> t_DebugUI,
-                     std::shared_ptr<Fling::Shader> t_Vert,
-                     std::shared_ptr<Fling::Shader> t_Frag);
+                     std::shared_ptr<ShaderProgram> t_Program);
 
         virtual ~ImGuiSubpass();
 
@@ -35,9 +33,7 @@ namespace Fling
                   const RenderSnapshot& t_Snapshot,
                   float DeltaTime) override;
 
-        void CreateDescriptorSets(VkDescriptorPool t_Pool) override;
-
-        void PrepareAttachments() override;
+        void CreateDescriptorSets() override;
 
         const char* DebugName() const override { return "UI"; }
 
@@ -53,7 +49,8 @@ namespace Fling
 
         void PrepImGuiStyleSettings();
 
-        void CreateUiPipeline();
+        /** Upload the font atlas of ImGui to an image */
+        void CreateFontImage();
 
         void PrepareResources();
 
@@ -61,24 +58,12 @@ namespace Fling
 
         void UpdateUniforms();
 
-        struct PushConstBlock
-        {
-            glm::vec2 scale;
-            glm::vec2 translate;
-        } pushConstBlock;
-
         /** The geometry of the UI: one pair of buffers for each frame slot, because the CPU writes the pair of the
          * frame it records */
         std::array<std::unique_ptr<class Buffer>, FrameSync::FramesInFlight> m_vertexBuffer;
         std::array<std::unique_ptr<class Buffer>, FrameSync::FramesInFlight> m_indexBuffer;
 
-        VkDescriptorPool m_descriptorPool = VK_NULL_HANDLE;
-        VkDescriptorSetLayout m_descriptorSetLayout = VK_NULL_HANDLE;
-        VkPipelineCache m_pipelineCache = VK_NULL_HANDLE;
-        VkPipelineLayout m_pipelineLayout = VK_NULL_HANDLE;
-        VkPipeline m_pipeLine = VK_NULL_HANDLE;
-
-        VkDescriptorSet m_descriptorSet;
+        VkDescriptorSet m_descriptorSet = VK_NULL_HANDLE;
 
         FlingWindow* m_Window = nullptr;
 

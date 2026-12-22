@@ -5,17 +5,16 @@
 #include "Material.h"
 #include "MeshProxyTable.h"
 #include "Model.h"
+#include "Shaders/Deferred/mrt.h"
 
 namespace Fling
 {
-    class Buffer;
-
     /** The GPU side of one mesh proxy in one render pass. Indexed by MeshProxyTable slot. */
     struct GpuMesh
     {
         Model* MeshModel = nullptr;
         Material* MeshMaterial = nullptr;
-        Buffer* Ubo = nullptr;
+        TypedBuffer<Shaders::Deferred::mrt::UBO>* Ubo = nullptr;
         VkDescriptorSet Set = VK_NULL_HANDLE;
 
         /** The world matrix version in the UBO. 0 means write it on the next frame. */
