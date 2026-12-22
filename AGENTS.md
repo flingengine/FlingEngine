@@ -176,6 +176,8 @@ into `Skills/`.
   library, picked with `FLING_PHYSICS_PROVIDER`), components, the fixed step,
   determinism and rollback, the test level, and what is next:
   [`Plans/physics.md`](Plans/physics.md).
+- Profiler: capture sessions (CPU, GPU, memory, entity counts), the output files, the
+  `FlingProf` tool, and the later GUI: [`Plans/profiler.md`](Plans/profiler.md).
 
 ## Contribution conventions
 
