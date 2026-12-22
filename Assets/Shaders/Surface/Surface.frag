@@ -23,6 +23,7 @@ layout(location = 1) out vec4 flingOutNormal;
 layout(location = 2) out vec4 flingOutAlbedo;
 layout(location = 3) out vec4 flingOutMetal;
 layout(location = 4) out vec4 flingOutRoughness;
+layout(location = 5) out vec4 flingOutEmissive;
 
 /** What Surface can read about its pixel */
 struct SurfaceInput
@@ -44,6 +45,8 @@ struct SurfaceOutput
     vec3 Normal;
     float Metal;
     float Roughness;
+    // The light that the pixel gives by itself, also in the dark. It can be more than 1: that glows (GlowSubpass)
+    vec3 Emissive;
 };
 
 /**
@@ -71,7 +74,7 @@ void main()
 {
     const SurfaceInput i =
         SurfaceInput(flingUV, flingWorldPos, normalize(flingNormal), flingColor, flingFrame.time.x);
-    SurfaceOutput o = SurfaceOutput(vec3(1.0), i.Normal, 0.0, 0.5);
+    SurfaceOutput o = SurfaceOutput(vec3(1.0), i.Normal, 0.0, 0.5, vec3(0.0));
     Surface(i, o);
 
     // Alpha 1 marks a pixel that has geometry (Deferred/deferred.frag)
@@ -80,4 +83,6 @@ void main()
     flingOutAlbedo = vec4(o.Albedo, 1.0);
     flingOutMetal = vec4(vec3(o.Metal), 1.0);
     flingOutRoughness = vec4(vec3(o.Roughness), 1.0);
+    // The glow spreads this over other pixels, so it must stay in the range of a 16 bit float
+    flingOutEmissive = vec4(clamp(o.Emissive, 0.0, 60000.0), 1.0);
 }

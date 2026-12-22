@@ -57,7 +57,7 @@ not go in Editor. A panel that has logic of its own is a sign that the logic is 
 | Selection | A member of `WorldOutlinePanel` | | | One shared selection |
 | Remote control | None | | `Remote` module, `fling` CLI | |
 | Placement on a surface | None | Pure function in Engine | `spawn --on-surface` | Ghost preview |
-| Fire, smoke, glow | No particles, no emissive materials, no transparent pass | Graphics, later | | |
+| Fire, smoke | No particles, no transparent pass (emissive surfaces and glow are done) | Graphics, later | | |
 | Hot reload | Shaders, surfaces and materials are done ([`Skills/shaders.md`](../Skills/shaders.md)). For C++: `DynamicLibrary` only | | Engine, Application | A status line |
 
 ## Design
@@ -183,7 +183,7 @@ What is left is small, and that is the aim:
 | **6** | `Remote`, the CLI, the chat hook | **The first full demo:** pause, click, "put a cone here", then "make the FOV narrower" |
 | **7** | `TriggerVolume`, enter and exit, its debug shape | The goal zone is visible, and a ball gives one enter event |
 | **8** | Hot reload | "Score when the ball goes through the goal", with no restart |
-| **9** | Emissive materials, transparency, particles, asset library | A campfire looks like a campfire |
+| **9** | Transparency, particles, asset library (emissive materials and glow are done) | A campfire looks like a campfire |
 
 Steps 1 to 4 are useful without an agent. Steps 2 and 4 do not depend on each other. The ray cast for gameplay is not in this order: nothing here
 needs it.

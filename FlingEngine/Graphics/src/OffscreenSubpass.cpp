@@ -34,10 +34,12 @@ namespace Fling
         m_Surfaces = std::make_unique<SurfaceLibrary>(m_Program, m_Device, m_Reloader);
 
         // Set the clear values for the G Buffer
-        m_ClearValues.resize(6);
-        m_ClearValues[0].color = m_ClearValues[1].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
-        m_ClearValues[2].color = m_ClearValues[3].color = m_ClearValues[4].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
-        m_ClearValues[5].depthStencil = {1.0f, 0};
+        m_ClearValues.resize(DepthAttachment + 1);
+        for (uint32 i = 0; i < DepthAttachment; ++i)
+        {
+            m_ClearValues[i].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+        }
+        m_ClearValues[DepthAttachment].depthStencil = {1.0f, 0};
 
         // Build offscreen semaphores -------
         m_OffscreenSemaphores.resize(VkConfig::MAX_FRAMES_IN_FLIGHT);
@@ -439,8 +441,7 @@ namespace Fling
 
     void OffscreenSubpass::SetOcclusionDepth()
     {
-        // The depth is the last attachment of the offscreen frame buffer
-        FrameBufferAttachment* Depth = m_OffscreenFrameBuf->GetAttachmentAtIndex(5);
+        FrameBufferAttachment* Depth = m_OffscreenFrameBuf->GetAttachmentAtIndex(DepthAttachment);
         assert(Depth);
         m_Occlusion->SetDepth(Depth->GetViewHandle(),
                               m_OffscreenFrameBuf->GetWidth(),
@@ -575,11 +576,13 @@ namespace Fling
         // Every drawable slot is recorded, in view or not: its indirect command's instance
         // count, written each frame, decides whether it draws
         m_DrawOrder.clear();
+        m_HasEmissive = false;
         for (uint32 Slot = 0; Slot < m_GpuMeshes.size(); ++Slot)
         {
             if (IsDrawable(m_GpuMeshes[Slot]))
             {
                 m_DrawOrder.push_back(Slot);
+                m_HasEmissive |= m_GpuMeshes[Slot].Shading->GetSurface()->HasEmissive;
             }
         }
         const String& Default = m_Program->GetDesc().Name;
@@ -701,7 +704,7 @@ namespace Fling
 
         AttachmentCreateInfo attachmentInfo = {};
 
-        // Four attachments (3 color, 1 depth)
+        // Seven attachments (6 color, 1 depth)
         attachmentInfo.Width = Extents.width;
         attachmentInfo.Height = Extents.height;
         attachmentInfo.LayerCount = 1;
@@ -729,6 +732,10 @@ namespace Fling
         attachmentInfo.Format = VK_FORMAT_R8G8B8A8_UNORM;
         m_OffscreenFrameBuf->AddAttachment(attachmentInfo);
 
+        // Attachment 5: Emissive. A float format, because its light can be more than 1
+        attachmentInfo.Format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        m_OffscreenFrameBuf->AddAttachment(attachmentInfo);
+
         // Depth attachment
         // Find a suitable depth format
         VkFormat attDepthFormat;
@@ -737,7 +744,7 @@ namespace Fling
 
         PhysDevice->GetSupportedDepthFormat(&attDepthFormat);
 
-        // Attachment 3: Depth
+        // Attachment 6: Depth
         attachmentInfo.Format = attDepthFormat;
         // Sampled, so that the occlusion culling pass can build a depth pyramid from it
         attachmentInfo.Usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;

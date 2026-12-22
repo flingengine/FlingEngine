@@ -11,6 +11,7 @@
 #include "FrameSync.h"
 #include "GeometrySubpass.h"
 #include "GitVersion.h"
+#include "GlowSubpass.h"
 #include "GraphicsHelpers.h"
 #include "ImGuiSubpass.h"
 #include "Instance.h"
@@ -34,6 +35,7 @@
 #include "VulkanAppState.h"
 #include "VulkanLoader.h"
 
+#include <algorithm>
 #include <chrono>
 #include <stdexcept>
 #include <thread>
@@ -703,6 +705,17 @@ namespace Fling
                 m_Camera,
                 OffscreenBuf,
                 ShaderProgram::Create(Shaders::Deferred::deferred::Desc(), m_LogicalDevice)));
+
+            // Glow pass ------
+            // Over the lit picture and the skybox
+            m_GlowStrength = std::max(FlingConfig::GetFloat("Graphics", "GlowStrength", m_GlowStrength), 0.0f);
+            Subpasses.emplace_back(std::make_unique<GlowSubpass>(
+                m_LogicalDevice,
+                m_SwapChain,
+                m_State->m_RenderPass,
+                m_Camera,
+                Offscreen,
+                ShaderProgram::Create(Shaders::Glow::composite::Desc(), m_LogicalDevice)));
 
             m_RenderPipelines.emplace_back(new Fling::RenderPipeline(m_LogicalDevice, m_SwapChain, Subpasses));
         }

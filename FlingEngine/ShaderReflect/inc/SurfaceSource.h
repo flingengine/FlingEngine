@@ -31,6 +31,12 @@ namespace Fling
         float MaxOffset = 0.0f;
 
         /**
+         * True if the surface can give light by itself: its text, without the comments, has the word Emissive, or
+         * includes a file, which can have it. The renderer makes no glow for a scene where no surface can.
+         */
+        bool HasEmissive = false;
+
+        /**
          * A hash of both texts, which .program files keep (ProgramFile::SourceHash). It changes with the surface and
          * with the templates, but not with a file that they include.
          */

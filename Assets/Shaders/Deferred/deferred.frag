@@ -10,6 +10,7 @@ layout (binding = 2) uniform sampler2D samplerNormal;
 layout (binding = 3) uniform sampler2D samplerAlbedo;
 layout (binding = 4) uniform sampler2D samplerMetal;
 layout (binding = 5) uniform sampler2D samplerRoughness;
+layout (binding = 8) uniform sampler2D samplerEmissive;
 
 // In UV from the vertex shader
 // True on a CPU driver such as llvmpipe (VK_PHYSICAL_DEVICE_TYPE_CPU): see the loop counts in main
@@ -120,6 +121,9 @@ void main()
     }
 
     LightColor = abs( LightColor * albedo.rgb );
+
+    // The light that the surface gives by itself. GlowSubpass adds the glow around it
+    LightColor += texture(samplerEmissive, inUV).rgb;
 
     // Tone mapping
 	LightColor = Uncharted2Tonemap(LightColor * ubo.exposure);

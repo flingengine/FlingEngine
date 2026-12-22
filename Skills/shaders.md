@@ -45,7 +45,8 @@ A `.mat` file names the surface and gives the values. Many can share one surface
 ```
 
 - `SurfaceInput`: `UV`, `WorldPos`, `Normal` (length 1), `Color` (of the vertex), `Time` (seconds).
-- `SurfaceOutput`: `Albedo` (white), `Normal` (of the shape), `Metal` (0), `Roughness` (0.5). Set only what you need.
+- `SurfaceOutput`: `Albedo` (white), `Normal` (of the shape), `Metal` (0), `Roughness` (0.5), `Emissive` (black). Set
+  only what you need.
 - `PerturbNormal(i, texel * 2.0 - 1.0)` turns a normal map into a world normal.
 - Your resources go in **set 1**: at most one uniform block, and `sampler2D` textures. Set 0, and names that start with
   `fling`, are the engine's.
@@ -56,9 +57,27 @@ A `.mat` file names the surface and gives the values. Many can share one surface
   which can be keys of the file itself.
 - From C++: `Material::Create(AssetPath("Materials/Rust.mat"))->SetParam("amount", 0.7)` and `SetTexture` (`Material.h`).
   Main thread only. `SetParam` costs one small write. It changes every mesh with that material.
-- Limits: opaque only, with no glow. The G-buffer has no place for more.
+- Limits: opaque only.
 
-Examples: `Rust.surface` and `Wave.surface` in `Assets/Materials/`, shown in `Assets/Levels/SurfaceTest.json`.
+Examples: `Rust.surface`, `Wave.surface` and `Lava.surface` in `Assets/Materials/`, shown in `Assets/Levels/SurfaceTest.json`.
+
+### Light and glow
+
+`o.Emissive` is the light that a pixel gives by itself, for lava, lamps and screens. No light or shadow changes it, and it
+can be more than 1:
+
+```glsl
+o.Emissive = params.hotColor * params.heat * crack;
+```
+
+- It also glows: the light spreads over the pixels around it (`GlowSubpass`). More light gives more glow.
+- `[Graphics] GlowStrength` in `Config/EngineConf.ini` (default 1) makes all glow stronger or weaker, and 0 turns it off.
+  The editor's GPU Options window has a slider for it. From C++: `VulkanApp::SetGlowStrength`.
+- It does **not** light other meshes. Put a point light at the same place, as `SurfaceTest.json` does for its lava.
+- The glow comes from the pixels on the screen. A mesh that is out of view, or behind another one, gives none.
+- Only `Emissive` glows, and not a bright reflection or the sky.
+- The glow pass costs nothing in a scene where no surface has the word `Emissive`, or an `#include`, which can hide it.
+  So do not write `o.Emissive = vec3(0.0)`: that is the default.
 
 ### Moving vertices
 

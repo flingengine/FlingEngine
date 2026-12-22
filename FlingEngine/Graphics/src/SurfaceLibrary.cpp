@@ -122,6 +122,7 @@ namespace Fling
         t_Surface.Program = Fallback->Program;
         t_Surface.Pipeline = Fallback->Pipeline;
         t_Surface.MaxOffset = Fallback->MaxOffset;
+        t_Surface.HasEmissive = Fallback->HasEmissive;
         t_Surface.IsFallback = true;
         ++t_Surface.Version;
     }
@@ -151,6 +152,7 @@ namespace Fling
         t_Surface.Program = std::move(Program);
         t_Surface.Pipeline = std::move(Pipeline);
         t_Surface.MaxOffset = t_Program.File.MaxOffset;
+        t_Surface.HasEmissive = t_Program.File.HasEmissive;
         t_Surface.IsFallback = false;
         ++t_Surface.Version;
         return true;

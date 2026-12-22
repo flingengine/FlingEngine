@@ -159,6 +159,13 @@ namespace Fling
         void SetOcclusionCulling(bool t_On);
 
         /**
+         * How bright the glow around emissive surfaces is ([Graphics] GlowStrength), from the next frame on. 0: there
+         * is none, and it costs nothing. Main (render) thread only.
+         */
+        void SetGlowStrength(const float t_Strength) { m_GlowStrength = t_Strength; }
+        float GetGlowStrength() const { return m_GlowStrength; }
+
+        /**
          * GPU blend on or off (RunSettings::GpuBlend) for the next frame. On: the matrix of a mesh that moves
          * between two ticks is made by the occlusion culling pass (so that needs to be on and supported); off:
          * the CPU makes it. The mesh pass holds the value; Engine::Present calls it before every frame.
@@ -269,6 +276,9 @@ namespace Fling
 
         /** The pass that draws the meshes, which culls them. Owned by m_RenderPipelines. */
         OffscreenSubpass* m_MeshPass = nullptr;
+
+        /** @see SetGlowStrength */
+        float m_GlowStrength = 1.0f;
 
         /** Keep a vector of command buffers that we want to use so that we can have one for each active frame */
         std::vector<CommandBuffer*> m_DrawCmdBuffers;

@@ -1,0 +1,11 @@
+{
+    "surface": "Materials/Lava.surface",
+    "params": {
+        "crustColor": [0.05, 0.04, 0.04],
+        "scale": 2.0,
+        "hotColor": [1.0, 0.12, 0.01],
+        "heat": 1.5,
+        "cracks": 0.35,
+        "speed": 0.4
+    }
+}

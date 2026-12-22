@@ -7,6 +7,7 @@
 #include "Lighting/DirectionalLight.hpp"
 #include "Lighting/PointLight.hpp"
 #include "LogicalDevice.h"
+#include "OffscreenSubpass.h"
 #include "PhyscialDevice.h"
 #include "SwapChain.h"
 #include "VulkanApp.h"
@@ -113,7 +114,8 @@ namespace Fling
                                            .samplerMetal = Attachment(3),
                                            .samplerRoughness = Attachment(4),
                                            .lights = *m_LightingUboBuffers[i],
-                                           .ubo = *m_CameraUboBuffers[i]});
+                                           .ubo = *m_CameraUboBuffers[i],
+                                           .samplerEmissive = Attachment(OffscreenSubpass::EmissiveAttachment)});
         }
     }
 

@@ -473,6 +473,11 @@ namespace Fling
             m_ControlsError.clear();
             Controls.SetGpuCullStats(bGpuCullStats);
         }
+        float GlowStrength = VulkanApp::Get().GetGlowStrength();
+        if (ImGui::SliderFloat("Glow strength", &GlowStrength, 0.0f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+        {
+            VulkanApp::Get().SetGlowStrength(GlowStrength);
+        }
         const CullStats Culled = VulkanApp::Get().GetCullStats();
         if (bGpuCullStats)
         {

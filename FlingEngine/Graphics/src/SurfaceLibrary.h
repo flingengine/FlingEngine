@@ -23,6 +23,8 @@ namespace Fling
         std::shared_ptr<GraphicsPipeline> Pipeline;
         /** How far it can move a vertex, in world units: culling grows the bounds of its meshes by this */
         float MaxOffset = 0.0f;
+        /** True if it can give light by itself (SurfaceOutput.Emissive): the frame then needs GlowSubpass */
+        bool HasEmissive = false;
         /** Goes up when any of the above changes. Recordings and descriptor sets of an older version are out of date.
          */
         uint32 Version = 1;

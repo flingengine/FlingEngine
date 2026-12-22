@@ -34,12 +34,23 @@ fling_add_shaders(Graphics
 		"${FLING_ENGINE_SHADER_DIR}/PBRDefault.frag"
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.vert"
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.frag"
+		"${FLING_ENGINE_SHADER_DIR}/Glow/glow_down.comp"
+		"${FLING_ENGINE_SHADER_DIR}/Glow/glow_up.comp"
 		"${FLING_ENGINE_SHADER_DIR}/Occlusion/cull.comp"
 		"${FLING_ENGINE_SHADER_DIR}/Occlusion/hiz_downsample.comp"
 		"${FLING_ENGINE_SHADER_DIR}/imgui/ui.vert"
 		"${FLING_ENGINE_SHADER_DIR}/imgui/ui.frag"
 		"${FLING_ENGINE_SHADER_DIR}/skybox/skybox.vert"
 		"${FLING_ENGINE_SHADER_DIR}/skybox/skybox.frag"
+)
+
+# The full screen triangle of the deferred pass, with the glow
+fling_add_shaders(Graphics
+	BASE_DIR "${FLING_ENGINE_SHADER_DIR}"
+	PROGRAM Glow/composite
+	SOURCES
+		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.vert"
+		"${FLING_ENGINE_SHADER_DIR}/Glow/composite.frag"
 )
 
 # The surface of a material that names none, and the one that is drawn when a surface does not compile.

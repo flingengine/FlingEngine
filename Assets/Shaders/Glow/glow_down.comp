@@ -1,0 +1,41 @@
+#version 450
+
+// One step down of the glow (GlowSubpass): the image at half the size, blurred. Each step makes the light of the
+// emissive surfaces wider. The 13 samples are in five squares that overlap, so a small bright point does not flicker
+// when it moves (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014).
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D source;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D target;
+
+void main()
+{
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 size = imageSize(target);
+    if (pixel.x >= size.x || pixel.y >= size.y)
+    {
+        return;
+    }
+    const vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+    const vec2 t = 1.0 / vec2(textureSize(source, 0));
+
+    // The square in the middle has half of the weight, and each of the four around it an eighth
+    vec3 middle = textureLod(source, uv + t * vec2(-1, -1), 0.0).rgb;
+    middle += textureLod(source, uv + t * vec2(1, -1), 0.0).rgb;
+    middle += textureLod(source, uv + t * vec2(-1, 1), 0.0).rgb;
+    middle += textureLod(source, uv + t * vec2(1, 1), 0.0).rgb;
+
+    vec3 corners = textureLod(source, uv + t * vec2(-2, -2), 0.0).rgb;
+    corners += textureLod(source, uv + t * vec2(2, -2), 0.0).rgb;
+    corners += textureLod(source, uv + t * vec2(-2, 2), 0.0).rgb;
+    corners += textureLod(source, uv + t * vec2(2, 2), 0.0).rgb;
+
+    vec3 sides = textureLod(source, uv + t * vec2(0, -2), 0.0).rgb;
+    sides += textureLod(source, uv + t * vec2(-2, 0), 0.0).rgb;
+    sides += textureLod(source, uv + t * vec2(2, 0), 0.0).rgb;
+    sides += textureLod(source, uv + t * vec2(0, 2), 0.0).rgb;
+
+    const vec3 centre = textureLod(source, uv, 0.0).rgb;
+    imageStore(target, pixel, vec4(middle * 0.125 + corners * 0.03125 + sides * 0.0625 + centre * 0.125, 1.0));
+}

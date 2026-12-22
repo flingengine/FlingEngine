@@ -52,6 +52,8 @@ namespace Fling
         static VkPipelineColorBlendAttachmentState Opaque();
         /** The new color over the old one, by its alpha */
         static VkPipelineColorBlendAttachmentState AlphaBlend();
+        /** Brighter by the new color, and never over 1: black changes nothing */
+        static VkPipelineColorBlendAttachmentState ScreenBlend();
     };
 
     /** The pipeline of a graphics program with one PipelineState. Main (render) thread only. */

@@ -159,6 +159,7 @@ int main(const int t_Count, char** t_Arguments)
     {
         File.SourceHash = Surface.Hash();
         File.MaxOffset = Surface.MaxOffset;
+        File.HasEmissive = Surface.HasEmissive;
     }
 
     if (!HeaderPath.empty())
