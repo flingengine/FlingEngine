@@ -774,6 +774,7 @@ flag or key. The startup line `Run settings: ...` names each value and its sourc
 | Interpolation | `--interpolation on\|off` | `Interpolation` | on | GPU Options |
 | Frustum culling | `--frustum-culling on\|off` | `FrustumCulling` | on | GPU Options |
 | Occlusion culling | `--occlusion-culling on\|off` | `OcclusionCulling` | on | GPU Options |
+| Draw colliders ([debug-draw.md](debug-draw.md)) | `--draw-colliders on\|off` | `DrawColliders` | off | menu Debug Draw |
 | Thread jitter (tests) | `--thread-jitter S:U` (threaded only; an error otherwise) | none | off | no |
 
 Other flags: `--null-render` (no window or GPU, virtual clock), `--offscreen` (render

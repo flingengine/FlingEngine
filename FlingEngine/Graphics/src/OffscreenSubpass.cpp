@@ -364,7 +364,7 @@ namespace Fling
     void OffscreenSubpass::SetOcclusionDepth()
     {
         // The depth is the last attachment of the offscreen frame buffer
-        FrameBufferAttachment* Depth = m_OffscreenFrameBuf->GetAttachmentAtIndex(5);
+        FrameBufferAttachment* Depth = m_OffscreenFrameBuf->GetAttachmentAtIndex(DepthAttachment);
         assert(Depth);
         m_Occlusion->SetDepth(Depth->GetViewHandle(),
                               m_OffscreenFrameBuf->GetWidth(),

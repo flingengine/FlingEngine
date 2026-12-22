@@ -469,6 +469,10 @@ and prediction with rollback ([`Plans/ecs-plan.md`](../Plans/ecs-plan.md),
   changes that made them. The schedule runs systems by stage, and by name inside
   one stage. The flush sorts by
   entity and then by the order of the calls.
+  A frame system can get the entities of a query in a different order in each
+  exec mode, because it reads a copy of the simulation data. Where the order
+  changes the picture (lines that blend over each other), sort by `Entity`.
+  `DrawCollidersSystem` does this.
 - **The simulation reads no globals.** Time is `SimTime`, input is
   `InputState`, and a random number comes from a `SimRandom` stream or from
   state in a component.

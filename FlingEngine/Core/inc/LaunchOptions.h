@@ -89,6 +89,8 @@ namespace Fling
      *                       (off). Overrides [Engine] OcclusionCulling
      *   --gpu-blend on|off  Blend the meshes that move between two ticks on the GPU (on) or on the CPU
      *                       (off). Needs occlusion culling. Overrides [Engine] GpuBlend
+     *   --draw-colliders on|off
+     *                       Draw the wireframe of each physics collider. Overrides [Engine] DrawColliders
      *   --profile           Time the FLING_PROFILE_SCOPE scopes and print a table of them at exit
      *   --thread-jitter S:U --exec threaded only: sleep a random 0..U microseconds (seed S) before each wake
      *                       and after each publish on the game thread, and before each frame
@@ -183,6 +185,9 @@ namespace Fling
 
         /** --gpu-blend on or off. Empty: not on the command line. */
         std::optional<bool> GpuBlend;
+
+        /** --draw-colliders on or off. Empty: not on the command line. */
+        std::optional<bool> DrawColliders;
 
         /** --thread-jitter: the seed and the longest sleep in microseconds. 0 microseconds means off. */
         uint32 JitterSeed = 0;

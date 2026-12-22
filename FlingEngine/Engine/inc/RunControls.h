@@ -47,6 +47,7 @@ namespace Fling
      * - FrustumCulling: Engine::Present gives it to VulkanApp::SetFrustumCulling, on the next frame.
      * - OcclusionCulling: Engine::Present gives it to VulkanApp::SetOcclusionCulling, on the next frame.
      * - GpuBlend: Engine::Present gives it to VulkanApp::SetGpuBlend, on the next frame.
+     * - DrawColliders: World::SetDebugDraw, which holds it, on the next frame.
      * - SimHz: World::RequestSimHz, a SetRate clock command applied between two ticks, at the
      *   next wake. The world holds the rate.
      *
@@ -93,6 +94,10 @@ namespace Fling
         /** Blend the meshes that move between two ticks on the GPU (RunSettings::GpuBlend). */
         bool GpuBlend() const { return m_GpuBlend; }
         void SetGpuBlend(bool t_On);
+
+        /** Draw the wireframe of each physics collider, as the world has it (World::GetDebugDraw). */
+        bool DrawColliders() const;
+        void SetDrawColliders(bool t_On);
 
         /**
          * Debug only: read the GPU's cull counts back to the CPU. Off at startup, and not a run

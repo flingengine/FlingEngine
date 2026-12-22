@@ -323,6 +323,18 @@ namespace Fling
                 ImGui::EndMenu();
             }
 
+#ifndef FLING_SHIPPING
+            if (ImGui::BeginMenu("Debug Draw"))
+            {
+                bool bColliders = m_Controls->DrawColliders();
+                if (ImGui::Checkbox("Colliders", &bColliders))
+                {
+                    m_Controls->SetDrawColliders(bColliders);
+                }
+                ImGui::EndMenu();
+            }
+#endif
+
             if (ImGui::BeginMenu("Preferences"))
             {
                 if (ImGui::Selectable("Window Options"))
