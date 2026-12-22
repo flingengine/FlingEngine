@@ -62,38 +62,21 @@ namespace Fling
          * Adds the text of one literal to the name table at static initialization,
          * before main. operator""_name uses it, so every literal name in the program
          * is in the table before any code runs.
+         *
+         * Keep the definition of Registered outside the class. No runtime code reads it, so
+         * the MSVC linker can remove it (/OPT:REF, the default in Release). For a definition
+         * outside the class, MSVC tells the linker to keep it. For a "static inline" member,
+         * MSVC 19.52 does not, and the literal names then have no text.
          */
         template <NameLiteral Literal>
         struct NameLiteralRegistrar
         {
-            static inline const bool Registered = RegisterLiteralName(HashText(Literal.View()), Literal.View());
+            static const bool Registered;
         };
 
-        /**
-         * Gives Type, and uses Registered as a template argument. operator""_name has it
-         * in its return type, so that the compiler must keep the registration. A use only
-         * in the consteval body is not sufficient: MSVC 19.52 removes it in Release builds,
-         * and then the name has no text.
-         */
-        template <typename Type, const bool& Registered>
-        struct WithRegistration
-        {
-            using Result = Type;
-        };
-
-        /** The return type of operator""_name: always Type, and it registers the literal. */
-        template <typename Type, NameLiteral Literal, bool IsEmpty = Literal.View().empty()>
-        struct NameLiteralResult
-        {
-            using Result = typename WithRegistration<Type, NameLiteralRegistrar<Literal>::Registered>::Result;
-        };
-
-        /** The empty literal is None, which has no text to register. */
-        template <typename Type, NameLiteral Literal>
-        struct NameLiteralResult<Type, Literal, true>
-        {
-            using Result = Type;
-        };
+        template <NameLiteral Literal>
+        const bool NameLiteralRegistrar<Literal>::Registered =
+            RegisterLiteralName(HashText(Literal.View()), Literal.View());
     } // namespace Detail
 
     /** The size of the name table, for memory stats. */
@@ -196,7 +179,7 @@ namespace Fling
          * table before main.
          */
         template <Detail::NameLiteral Literal>
-        consteval typename Detail::NameLiteralResult<Name, Literal>::Result operator""_name()
+        consteval Name operator""_name()
         {
             if constexpr (Literal.View().empty())
             {
@@ -204,6 +187,7 @@ namespace Fling
             }
             else
             {
+                (void)&Detail::NameLiteralRegistrar<Literal>::Registered;
                 return Name::FromHash(HashText(Literal.View()));
             }
         }
