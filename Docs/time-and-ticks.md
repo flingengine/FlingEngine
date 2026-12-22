@@ -291,7 +291,7 @@ draw from the same two ticks.
 
 The factor belongs to the renderer. It is a function of the frame's time and
 `BlendTo`'s window only, with no state from earlier frames
-(`FrameBlend::AlphaAt`, `Ecs/Publish/FrameBlend.h`, the one place that computes
+(`FrameBlend::Advance`, `Ecs/Publish/FrameBlend.h`, the one place that computes
 it). Tick N runs when the clock reaches the end of its window, and the frame
 draws one tick length behind its own time:
 
@@ -460,8 +460,8 @@ and queues. Two checks keep the restore set whole:
   that only game code adds, and that nobody registers, is seen by neither.
 
 Nothing random reaches the hashed state at play start. The play snapshot
-(`World::SaveToJson`) changes nothing in the storage: an entity with no
-`EntityGuid` gets a new id in the document only. `EntityGuid` is `Keep`: it
+changes nothing in the storage, and Stop puts back the same entities, in the same
+order, with the same handles and with no component added. `EntityGuid` is `Keep`: it
 names an entity for files, no system reads it, and the hash does not cover it.
 Only a level file save (`World::OutputLevelFile`, an edit) keeps the new ids on
 the entities.

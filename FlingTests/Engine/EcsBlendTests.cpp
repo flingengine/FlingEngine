@@ -332,7 +332,6 @@ TEST_CASE("Blend factor: the frame's time past BlendTo's window end, over the ti
         const float Want = fresh.Advance(At)->Alpha;
         INFO("frame at " << At);
         CHECK(blend.Advance(At)->Alpha == Want);
-        CHECK(static_cast<float>(FrameBlend::AlphaAt(Ticks(4, L).Latest, At)) == Want);
     }
 
     SECTION("Interpolation off: BlendTo, factor 1; back on, the next frame is on the rule at once")
@@ -366,25 +365,25 @@ TEST_CASE("Blend factor: the frame's time past BlendTo's window end, over the ti
         CHECK(blend.Advance(9 * L)->Alpha == 0.0f);
         CHECK(blend.Advance(9 * L + L / 4)->Alpha == Catch::Approx(0.25f));
     }
-    SECTION("An override draws an exact blend point, only between its tick and the one before it")
+    SECTION("An exact point is drawn only between its tick and the one before it")
     {
-        blend.SetOverride(BlendOverride{5, 0.75f});
+        blend.SetExactPoint(BlendPoint{5, 0.75f});
         CHECK(blend.Advance(4 * L + L / 4)->Alpha == Catch::Approx(0.25f)); // ticks 3 and 4: the rule
-        CHECK_FALSE(blend.UsedOverride());
+        CHECK_FALSE(blend.DrewExactPoint());
         blend.Show(Ticks(5, L));
         frame = blend.Advance(5 * L + L / 4);
-        CHECK(blend.UsedOverride());
+        CHECK(blend.DrewExactPoint());
         CHECK(frame->FromStamp.Tick == 4);
         CHECK(frame->Alpha == 0.75f);
-        // Also with interpolation off: the override names both ticks
+        // Also with interpolation off: the point names both ticks
         blend.SetInterpolation(false);
         frame = blend.Advance(9 * L);
-        CHECK(blend.UsedOverride());
+        CHECK(blend.DrewExactPoint());
         CHECK(frame->From != frame->To);
         CHECK(frame->Alpha == 0.75f);
-        blend.SetOverride(std::nullopt);
+        blend.SetExactPoint(std::nullopt);
         CHECK(blend.Advance(9 * L)->Alpha == 1.0f);
-        CHECK_FALSE(blend.UsedOverride());
+        CHECK_FALSE(blend.DrewExactPoint());
     }
 }
 

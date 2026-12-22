@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BlendPoint.h"
 #include "ExecMode.h"
 #include "FlingTypes.h"
 #include "Input/InputMessage.h"
@@ -108,13 +109,6 @@ namespace Fling
 
         /** The ticks to save a frame at (--screenshot-ticks). Empty: the last tick of the run. Sorted. */
         std::vector<uint64> ScreenshotTicks;
-
-        /** One exact blend point to save (--screenshot-blend): tick - 1 blended toward tick by Factor. */
-        struct BlendPoint
-        {
-            uint64 Tick = 0;
-            float Factor = 0.0f;
-        };
 
         /** The blend points to save (--screenshot-blend). Sorted by tick, one point a tick. */
         std::vector<BlendPoint> ScreenshotBlend;

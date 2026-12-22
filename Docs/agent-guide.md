@@ -476,7 +476,7 @@ What makes it deterministic:
 - Systems in one stage run by name; queries return storage order; the flush sorts.
 - Fixed systems read no clock. `SimTime` has no wall time. `PlatformTime`, `Timing`,
   the global `Random` and `Input` internals call `FLING_SIMULATION_FORBID`, which asserts
-  in debug builds while fixed systems run or flush (not in release).
+  in every build that is not shipping while fixed systems run or flush.
 - Input reaches a tick only through its cut. Random numbers come from `SimRandom`
   (`Core/inc/SimRandom.h`), a pure function of seed, stream and draw number.
   The ctest "Simulation math is the same on every platform" fails when simulation code

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BlendPoint.h"
 #include "Ecs/Publish/HeldValues.h"
 #include "Ecs/Publish/TickPacket.h"
 #include "Ecs/TickStamp.h"
@@ -24,13 +25,6 @@ namespace Fling
         const std::vector<PacketTable>* PreviousTables = nullptr;
     };
 
-    /** A blend point to draw exactly: tick - 1 blended toward tick by Alpha (FrameBlend::SetOverride). */
-    struct BlendOverride
-    {
-        uint64 Tick = 0;
-        float Alpha = 0.0f;
-    };
-
     /** What one Play frame draws (FrameBlend::Advance): BlendFrom, BlendTo and the factor between them. */
     struct BlendFrame
     {
@@ -48,7 +42,7 @@ namespace Fling
      * gives it what the link shows at each ShowLatest (Show), and moves it on once per Play
      * frame (Advance). Nothing on the simulation side reads it.
      *
-     * The rule, the one place that computes BlendAlpha (AlphaAt): a function of the frame's
+     * The rule, the one place that computes BlendAlpha: a function of the frame's
      * time and BlendTo's window only, with no state from earlier frames. The frame draws one
      * tick length behind its own time; BlendTo (tick N) runs when the clock reaches the end
      * of its window, so:
@@ -88,18 +82,14 @@ namespace Fling
         /** One Play frame at frameNs (the frame clock): the two ticks and the factor. Null before the first Show. */
         const BlendFrame* Advance(int64 frameNs);
 
-        /** The factor of a frame at frameNs that draws toward `to` (see the rule above). */
-        static double AlphaAt(const TickStamp& to, int64 frameNs);
-
         /**
-         * Draw tick - 1 blended toward tick at this factor, instead of the factor of the frame
-         * time, on each frame that holds exactly those two ticks (--screenshot-blend renders
-         * an exact blend point). Empty: the rule.
+         * Draw this exact point, instead of the point of the frame time, on each frame that
+         * holds its two ticks (--screenshot-blend). Empty: the rule.
          */
-        void SetOverride(std::optional<BlendOverride> override) { m_Override = override; }
+        void SetExactPoint(std::optional<BlendPoint> point) { m_ExactPoint = point; }
 
-        /** True if the last Advance drew the override. */
-        bool UsedOverride() const { return m_UsedOverride; }
+        /** True if the last Advance drew the exact point. */
+        bool DrewExactPoint() const { return m_DrewExactPoint; }
 
     private:
         HeldValues m_From;
@@ -109,8 +99,8 @@ namespace Fling
         uint32 m_Count = 0;
         bool m_Interpolation = true;
 
-        std::optional<BlendOverride> m_Override;
-        bool m_UsedOverride = false;
+        std::optional<BlendPoint> m_ExactPoint;
+        bool m_DrewExactPoint = false;
 
         BlendFrame m_Frame;
     };

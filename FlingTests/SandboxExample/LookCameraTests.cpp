@@ -866,7 +866,7 @@ TEST_CASE("Late look and blend in one frame: the object is drawn between the two
     MoveAt(F1 + 100'000, 5, 2);
     Draw(F1);
     // The factor is the frame's time past the end of the latest tick's window, over the tick
-    // length: tick 1's window ends at L (FrameBlend::AlphaAt)
+    // length: tick 1's window ends at L (FrameBlend)
     const RealFrameTime& Time = Rig.Storage.Singleton<RealFrameTime>();
     const auto TicksSince = [&](const int64 t_Ns)
     {

@@ -4,7 +4,7 @@
 #include "Strings/StringUtils.h"
 
 #include <algorithm>
-#include <cstdlib>
+#include <charconv>
 
 namespace Fling
 {
@@ -151,106 +151,106 @@ namespace Fling
             return true;
         }
 
-        /** Read a list of tick numbers, such as 30,60,120 (each 1 or more). The result is sorted, with no repeats. */
-        bool
-        ReadTickList(const CommandLine& t_CmdLine, StringView t_Flag, std::vector<uint64>& t_Out, String& t_OutError)
+        /**
+         * Read a comma list. t_ParseItem reads one item and returns false if it is bad.
+         * t_Expected says what the flag takes, for the error message.
+         */
+        template <typename T, typename ParseItemFn>
+        bool ReadList(const CommandLine& t_CmdLine,
+                      StringView t_Flag,
+                      StringView t_Expected,
+                      ParseItemFn&& t_ParseItem,
+                      std::vector<T>& t_Out,
+                      String& t_OutError)
         {
             const std::optional<StringView> Value = t_CmdLine.GetValueAsString(t_Flag);
             if (!Value)
             {
                 return true;
             }
-            StringView Rest = *Value;
-            const auto Fail = [&]()
+            for (size_t Start = 0; Start <= Value->size();)
             {
-                t_OutError = "--" + String(t_Flag) +
-                             " needs a comma list of ticks (1 or more), for example 30,60,120, not '" + String(*Value) +
-                             "'";
-                return false;
-            };
-            if (Rest.empty() || Rest == "true")
-            {
-                return Fail();
+                const size_t Comma = std::min(Value->find(',', Start), Value->size());
+                T Item{};
+                if (!t_ParseItem(Value->substr(Start, Comma - Start), Item))
+                {
+                    t_OutError =
+                        "--" + String(t_Flag) + " needs " + String(t_Expected) + ", not '" + String(*Value) + "'";
+                    return false;
+                }
+                t_Out.push_back(Item);
+                Start = Comma + 1;
             }
-            while (true)
+            return true;
+        }
+
+        /** Read a tick number (1 or more). */
+        bool ParseTick(const StringView t_Text, uint64& t_Out)
+        {
+            uint32 Tick = 0;
+            if (!TryParseUint32(t_Text, Tick) || Tick == 0)
             {
-                const size_t Comma = Rest.find(',');
-                const StringView Item = Rest.substr(0, Comma);
-                uint32 Tick = 0;
-                if (!TryParseUint32(Item, Tick) || Tick == 0)
-                {
-                    return Fail();
-                }
-                t_Out.push_back(Tick);
-                if (Comma == StringView::npos)
-                {
-                    break;
-                }
-                Rest = Rest.substr(Comma + 1);
+                return false;
+            }
+            t_Out = Tick;
+            return true;
+        }
+
+        /** Read a list of tick numbers, such as 30,60,120 (each 1 or more). The result is sorted, with no repeats. */
+        bool
+        ReadTickList(const CommandLine& t_CmdLine, StringView t_Flag, std::vector<uint64>& t_Out, String& t_OutError)
+        {
+            if (!ReadList(t_CmdLine,
+                          t_Flag,
+                          "a comma list of ticks (1 or more), for example 30,60,120",
+                          ParseTick,
+                          t_Out,
+                          t_OutError))
+            {
+                return false;
             }
             std::sort(t_Out.begin(), t_Out.end());
             t_Out.erase(std::unique(t_Out.begin(), t_Out.end()), t_Out.end());
             return true;
         }
 
-        /** Read a list of blend points, such as 20:0.5,60:0.25 (tick 1 or more, factor 0 to 1), sorted by tick. */
+        /** Read one blend point, such as 20:0.5. std::from_chars does not use the locale. */
+        bool ParseBlendPoint(const StringView t_Text, BlendPoint& t_Out)
+        {
+            const size_t Colon = t_Text.find(':');
+            if (Colon == StringView::npos || !ParseTick(t_Text.substr(0, Colon), t_Out.Tick))
+            {
+                return false;
+            }
+            const StringView Factor = t_Text.substr(Colon + 1);
+            const char* const FactorEnd = Factor.data() + Factor.size();
+            const auto [End, Error] = std::from_chars(Factor.data(), FactorEnd, t_Out.Factor);
+            return Error == std::errc() && End == FactorEnd && t_Out.Factor >= 0.0f && t_Out.Factor <= 1.0f;
+        }
+
+        /** Read a list of blend points, such as 20:0.5,60:0.25, one for each tick. The result is sorted by tick. */
         bool ReadBlendList(const CommandLine& t_CmdLine,
                            StringView t_Flag,
-                           std::vector<LaunchOptions::BlendPoint>& t_Out,
+                           std::vector<BlendPoint>& t_Out,
                            String& t_OutError)
         {
-            const std::optional<StringView> Value = t_CmdLine.GetValueAsString(t_Flag);
-            if (!Value)
+            if (!ReadList(t_CmdLine,
+                          t_Flag,
+                          "a comma list of TICK:FACTOR (tick 1 or more, factor 0 to 1), for example 20:0.5,60:0.25",
+                          ParseBlendPoint,
+                          t_Out,
+                          t_OutError))
             {
-                return true;
-            }
-            StringView Rest = *Value;
-            const auto Fail = [&]()
-            {
-                t_OutError = "--" + String(t_Flag) +
-                             " needs a comma list of TICK:FACTOR (tick 1 or more, factor 0 to 1, one point a tick), "
-                             "for example 20:0.5,60:0.25, not '" +
-                             String(*Value) + "'";
                 return false;
-            };
-            if (Rest.empty() || Rest == "true")
-            {
-                return Fail();
             }
-            while (true)
+            std::sort(
+                t_Out.begin(), t_Out.end(), [](const BlendPoint& a, const BlendPoint& b) { return a.Tick < b.Tick; });
+            const auto Twice = std::adjacent_find(
+                t_Out.begin(), t_Out.end(), [](const BlendPoint& a, const BlendPoint& b) { return a.Tick == b.Tick; });
+            if (Twice != t_Out.end())
             {
-                const size_t Comma = Rest.find(',');
-                const StringView Item = Rest.substr(0, Comma);
-                const size_t Colon = Item.find(':');
-                uint32 Tick = 0;
-                if (Colon == StringView::npos || !TryParseUint32(Item.substr(0, Colon), Tick) || Tick == 0)
-                {
-                    return Fail();
-                }
-                const String FactorText(Item.substr(Colon + 1));
-                char* End = nullptr;
-                const double Factor = FactorText.empty() ? -1.0 : std::strtod(FactorText.c_str(), &End);
-                if (End == nullptr || *End != '\0' || !(Factor >= 0.0 && Factor <= 1.0))
-                {
-                    return Fail();
-                }
-                t_Out.push_back(LaunchOptions::BlendPoint{Tick, static_cast<float>(Factor)});
-                if (Comma == StringView::npos)
-                {
-                    break;
-                }
-                Rest = Rest.substr(Comma + 1);
-            }
-            std::sort(t_Out.begin(),
-                      t_Out.end(),
-                      [](const LaunchOptions::BlendPoint& a, const LaunchOptions::BlendPoint& b)
-                      { return a.Tick < b.Tick; });
-            for (size_t i = 1; i < t_Out.size(); ++i)
-            {
-                if (t_Out[i].Tick == t_Out[i - 1].Tick)
-                {
-                    return Fail();
-                }
+                t_OutError = "--" + String(t_Flag) + " has tick " + std::to_string(Twice->Tick) + " twice";
+                return false;
             }
             return true;
         }

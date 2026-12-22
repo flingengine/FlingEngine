@@ -17,7 +17,7 @@ namespace Fling
         m_From.Clear();
         m_To.Clear();
         m_Count = 0;
-        m_UsedOverride = false;
+        m_DrewExactPoint = false;
     }
 
     void FrameBlend::Show(const ShownTicks& ticks)
@@ -50,40 +50,34 @@ namespace Fling
         m_To.Show(*ticks.LatestTables);
     }
 
-    double FrameBlend::AlphaAt(const TickStamp& to, const int64 frameNs)
-    {
-        const int64 lengthNs = to.Window.EndNs - to.Window.StartNs;
-        if (to.Window.Trigger != TickTrigger::Clock || lengthNs <= 0)
-        {
-            return 1.0;
-        }
-        // One integer difference and one division: the same offset gives the same bits
-        const int64 sinceNs = frameNs - to.Window.EndNs;
-        return Math::Clamp(static_cast<double>(sinceNs) / static_cast<double>(lengthNs), 0.0, 1.0);
-    }
-
     const BlendFrame* FrameBlend::Advance(const int64 frameNs)
     {
-        m_UsedOverride = false;
+        m_DrewExactPoint = false;
         if (m_Count == 0)
         {
             return nullptr;
         }
-        const bool blends = m_Interpolation && m_Count == 2 && m_ToStamp.Window.Trigger == TickTrigger::Clock &&
-                            m_ToStamp.Window.EndNs > m_ToStamp.Window.StartNs;
-        double alpha = blends ? AlphaAt(m_ToStamp, frameNs) : 1.0;
-        // A capture of an exact blend point (--screenshot-blend): only between that tick and the one before it
-        if (m_Override && m_Count == 2 && m_ToStamp.Tick == m_Override->Tick && m_FromStamp.Tick + 1 == m_ToStamp.Tick)
+        const TickWindow& window = m_ToStamp.Window;
+        const int64 lengthNs = window.EndNs - window.StartNs;
+        bool blends = m_Interpolation && m_Count == 2 && window.Trigger == TickTrigger::Clock && lengthNs > 0;
+        double alpha = 1.0;
+        if (m_ExactPoint && m_Count == 2 && m_ToStamp.Tick == m_ExactPoint->Tick &&
+            m_FromStamp.Tick + 1 == m_ToStamp.Tick)
         {
-            alpha = m_Override->Alpha;
-            m_UsedOverride = true;
+            alpha = m_ExactPoint->Factor;
+            blends = true;
+            m_DrewExactPoint = true;
         }
-        const bool usesFrom = blends || m_UsedOverride;
+        else if (blends)
+        {
+            // One integer difference and one division: the same time after the tick gives the same bits
+            alpha = Math::Clamp(static_cast<double>(frameNs - window.EndNs) / static_cast<double>(lengthNs), 0.0, 1.0);
+        }
 
         m_Frame.ToStamp = m_ToStamp;
         m_Frame.To = &m_To;
-        m_Frame.FromStamp = usesFrom ? m_FromStamp : m_ToStamp;
-        m_Frame.From = usesFrom ? &m_From : &m_To;
+        m_Frame.FromStamp = blends ? m_FromStamp : m_ToStamp;
+        m_Frame.From = blends ? &m_From : &m_To;
         m_Frame.Alpha = static_cast<float>(alpha);
         return &m_Frame;
     }

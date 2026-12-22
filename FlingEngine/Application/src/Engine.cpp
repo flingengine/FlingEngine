@@ -616,11 +616,9 @@ namespace Fling
             {
                 FLING_PROFILE_SCOPE("Frame.WorldUpdate");
                 // --screenshot-blend: the next blend point is drawn on the frame that holds its two ticks
-                if (!m_PendingBlendCaptures.empty())
-                {
-                    const LaunchOptions::BlendPoint& Next = m_PendingBlendCaptures.front();
-                    m_World->SetBlendOverride(BlendOverride{Next.Tick, Next.Factor});
-                }
+                m_World->SetExactBlendPoint(m_PendingBlendCaptures.empty()
+                                                ? std::nullopt
+                                                : std::optional<BlendPoint>(m_PendingBlendCaptures.front()));
                 m_World->Update(DeltaTime);
             }
             DumpNewTicks();
@@ -676,7 +674,7 @@ namespace Fling
                 "--screenshot: no frame showed tick {} (the run showed up to tick {})", Tick, m_World->GetShownTick());
             bCapturesOk = false;
         }
-        for (const LaunchOptions::BlendPoint& Point : m_PendingBlendCaptures)
+        for (const BlendPoint& Point : m_PendingBlendCaptures)
         {
             F_LOG_ERROR("--screenshot-blend: no frame held ticks {} and {} (the run showed up to tick {})",
                         Point.Tick - 1,
@@ -906,79 +904,57 @@ namespace Fling
 
     void Engine::RequestScreenshots()
     {
-        RequestBlendScreenshots();
-        if (m_PendingScreenshots.empty())
-        {
-            return;
-        }
         // The frame that first shows each tick. With threaded play the frame side can show a
         // later tick than the one asked for; the log line says which tick the file shows.
         const uint64 Shown = m_World->GetShownTick();
-        const bool bManyTicks = m_Options.ScreenshotTicks.size() > 1;
         while (!m_PendingScreenshots.empty() && m_PendingScreenshots.front() <= Shown)
         {
             const uint64 Tick = m_PendingScreenshots.front();
             m_PendingScreenshots.erase(m_PendingScreenshots.begin());
-            // The renderer serves it at this frame's present; the callback runs on this thread
-            Screenshot::Request(CaptureFilePath(m_Options.Screenshot, Tick, bManyTicks),
-                                [this, Tick, Shown](const ScreenshotResult& t_Result)
-                                {
-                                    if (!t_Result.Ok)
-                                    {
-                                        ++m_ScreenshotsFailed;
-                                        return;
-                                    }
-                                    F_LOG_TRACE("Saved the frame of tick {} (it shows tick {}, {}x{}) to {}",
-                                                Tick,
-                                                Shown,
-                                                t_Result.Width,
-                                                t_Result.Height,
-                                                t_Result.Path);
-                                });
+            RequestCapture(Tick,
+                           m_Options.ScreenshotTicks.size() > 1,
+                           fmt::format("the frame of tick {} (it shows tick {})", Tick, Shown));
         }
-    }
 
-    void Engine::RequestBlendScreenshots()
-    {
+        // The frame that drew the next exact blend point
         if (m_PendingBlendCaptures.empty())
         {
             return;
         }
-        const LaunchOptions::BlendPoint Point = m_PendingBlendCaptures.front();
-        const uint64 Shown = m_World->GetShownTick();
-        const bool bDrawn = m_World->DrewBlendOverride();
-        if (!bDrawn && Shown <= Point.Tick)
+        const BlendPoint Point = m_PendingBlendCaptures.front();
+        if (m_World->DrewExactBlendPoint())
         {
-            return; // not there yet
+            m_PendingBlendCaptures.erase(m_PendingBlendCaptures.begin());
+            RequestCapture(
+                Point.Tick,
+                m_Options.ScreenshotBlend.size() > 1,
+                fmt::format("tick {} blended toward tick {} by {}", Point.Tick - 1, Point.Tick, Point.Factor));
         }
-        m_PendingBlendCaptures.erase(m_PendingBlendCaptures.begin());
-        m_World->SetBlendOverride(std::nullopt);
-        if (!bDrawn)
+        else if (Shown > Point.Tick)
         {
-            // The frame side went past the tick without holding it with the tick before it
+            // Do not hold up the points after it
+            m_PendingBlendCaptures.erase(m_PendingBlendCaptures.begin());
             F_LOG_ERROR("--screenshot-blend: no frame held ticks {} and {} (the frame side went to tick {})",
                         Point.Tick - 1,
                         Point.Tick,
                         Shown);
             ++m_ScreenshotsFailed;
-            return;
         }
-        const bool bManyPoints = m_Options.ScreenshotBlend.size() > 1;
-        Screenshot::Request(CaptureFilePath(m_Options.Screenshot, Point.Tick, bManyPoints),
-                            [this, Point](const ScreenshotResult& t_Result)
+    }
+
+    void Engine::RequestCapture(const uint64 t_Tick, const bool t_ManyFiles, String t_What)
+    {
+        // The renderer serves it at this frame's present; the callback runs on this thread
+        Screenshot::Request(CaptureFilePath(m_Options.Screenshot, t_Tick, t_ManyFiles),
+                            [this, What = std::move(t_What)](const ScreenshotResult& t_Result)
                             {
                                 if (!t_Result.Ok)
                                 {
                                     ++m_ScreenshotsFailed;
                                     return;
                                 }
-                                F_LOG_TRACE("Saved tick {} blended toward tick {} by {} ({}x{}) to {}",
-                                            Point.Tick - 1,
-                                            Point.Tick,
-                                            Point.Factor,
-                                            t_Result.Width,
-                                            t_Result.Height,
-                                            t_Result.Path);
+                                F_LOG_TRACE(
+                                    "Saved {}, {}x{}, to {}", What, t_Result.Width, t_Result.Height, t_Result.Path);
                             });
     }
 
