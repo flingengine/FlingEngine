@@ -101,6 +101,12 @@ namespace Fling
          */
         void SetGpuBlend(const bool t_On) { m_GpuBlend = t_On; }
 
+        /**
+         * Debug only: read the GPU's counts of hidden and out of view meshes back to the CPU. Off by
+         * default, since a readback costs time. Off: GetCullStats holds only what the CPU counted.
+         */
+        void SetGpuCullStats(const bool t_On) { m_ReadGpuCullStats = t_On; }
+
         /** What the last Draw drew and culled. */
         CullStats GetCullStats() const
         {
@@ -246,6 +252,8 @@ namespace Fling
         /** @see SetFrustumCulling */
         bool m_FrustumCulling = true;
         bool m_GpuBlend = true;
+        /** @see SetGpuCullStats */
+        bool m_ReadGpuCullStats = false;
 
         /** The view volume of the last CullMeshes */
         Frustum m_View;

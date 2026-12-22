@@ -467,11 +467,24 @@ namespace Fling
             m_ControlsError.clear();
             Controls.SetGpuBlend(bGpuBlend);
         }
+        bool bGpuCullStats = Controls.GpuCullStats();
+        if (ImGui::Checkbox("GPU cull counts (debug, reads back from the GPU)", &bGpuCullStats))
+        {
+            m_ControlsError.clear();
+            Controls.SetGpuCullStats(bGpuCullStats);
+        }
         const CullStats Culled = VulkanApp::Get().GetCullStats();
-        ImGui::TextDisabled("Last frame: %u meshes drawn, %u outside the view, %u occluded (hidden by other meshes)",
-                            Culled.Drawn,
-                            Culled.Culled,
-                            Culled.Occluded);
+        if (bGpuCullStats)
+        {
+            ImGui::TextDisabled("%u meshes drawn, %u outside the view, %u occluded (hidden by other meshes)",
+                                Culled.Drawn,
+                                Culled.Culled,
+                                Culled.Occluded);
+        }
+        else
+        {
+            ImGui::TextDisabled("CPU counts only: %u meshes drawn, %u outside the view", Culled.Drawn, Culled.Culled);
+        }
 
         if (!m_ControlsError.empty())
         {

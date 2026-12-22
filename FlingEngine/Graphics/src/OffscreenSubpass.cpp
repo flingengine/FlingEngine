@@ -132,10 +132,11 @@ namespace Fling
         {
             m_Occlusion->ReleaseRetired();
         }
-        // The GPU counted the hidden meshes of a frame that finished (a few frames ago)
-        m_OccludedCount = bOcclusion ? m_Occlusion->ReadOccludedCount() : 0;
-        m_GpuFrustumCulled = bOcclusion ? m_Occlusion->ReadFrustumCulledCount() : 0;
-        if (m_Occlusion)
+        // Debug only (SetGpuCullStats): the GPU counted the meshes of a frame that finished (a few frames ago)
+        const bool bReadStats = m_ReadGpuCullStats && bOcclusion;
+        m_OccludedCount = bReadStats ? m_Occlusion->ReadOccludedCount() : 0;
+        m_GpuFrustumCulled = bReadStats ? m_Occlusion->ReadFrustumCulledCount() : 0;
+        if (bReadStats)
         {
             m_Occlusion->QueueStatsReadback();
         }

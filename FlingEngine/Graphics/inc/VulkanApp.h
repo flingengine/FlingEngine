@@ -165,6 +165,12 @@ namespace Fling
          */
         void SetGpuBlend(bool t_On);
 
+        /**
+         * Debug only: read the GPU's cull counts back to the CPU for GetCullStats, from the next frame.
+         * Off until it is turned on. The mesh pass holds the value; Engine::Present calls it before every frame.
+         */
+        void SetGpuCullStats(bool t_On);
+
         /** The meshes the last frame drew and culled. Zero before the first frame and under --null-render. */
         CullStats GetCullStats() const;
 

@@ -506,6 +506,14 @@ namespace Fling
         }
     }
 
+    void VulkanApp::SetGpuCullStats(const bool t_On)
+    {
+        if (m_MeshPass != nullptr)
+        {
+            m_MeshPass->SetGpuCullStats(t_On);
+        }
+    }
+
     CullStats VulkanApp::GetCullStats() const
     {
         return m_MeshPass != nullptr ? m_MeshPass->GetCullStats() : CullStats{};

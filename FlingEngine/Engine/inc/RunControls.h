@@ -95,6 +95,13 @@ namespace Fling
         void SetGpuBlend(bool t_On);
 
         /**
+         * Debug only: read the GPU's cull counts back to the CPU. Off at startup, and not a run
+         * setting. Engine::Present gives it to VulkanApp::SetGpuCullStats.
+         */
+        bool GpuCullStats() const { return m_GpuCullStats; }
+        void SetGpuCullStats(bool t_On) { m_GpuCullStats = t_On; }
+
+        /**
          * Ask for a new simulation rate (World::RequestSimHz, applied at the next tick
          * boundary). False, with the reason, for a rate that is not from 1 to 1000, or while
          * an input replay plays or a recording runs. The same rate as now is accepted and
@@ -152,6 +159,7 @@ namespace Fling
         bool m_FrustumCulling = true;
         bool m_OcclusionCulling = true;
         bool m_GpuBlend = true;
+        bool m_GpuCullStats = false;
         uint32 m_MaxFps = 0;
 
         /** True while the cap is the monitor's refresh rate and no one has set it. */

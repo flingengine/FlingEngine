@@ -10,7 +10,7 @@ draws, so the picture is the same. Issue #252.
 | --- | --- |
 | `--occlusion-culling on|off` | Run setting. On by default |
 | `[Engine] OcclusionCulling` | The same, in `Config/EngineConf.ini` |
-| Editor, GPU Options | A checkbox, and the count of hidden meshes (the value of the previous frame) |
+| Editor, GPU Options | A checkbox. The count of hidden meshes needs "GPU cull counts" (debug, off by default: it reads back from the GPU; the value is a few frames old) |
 
 The pass turns itself off when the compute shaders did not load, or the device cannot sample the
 depth format or store `R32_SFLOAT` images. It works on a software driver (llvmpipe).
