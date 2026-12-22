@@ -178,6 +178,9 @@ into `Skills/`.
   [`Plans/physics.md`](Plans/physics.md).
 - Profiler: capture sessions (CPU, GPU, memory, entity counts), the output files, the
   `FlingProf` tool, and the later GUI: [`Plans/profiler.md`](Plans/profiler.md).
+- Live iteration (a designer and an agent in the running game): the missing features (picking,
+  debug shapes, triggers, edit commands, remote control, hot reload), and which code is runtime,
+  dev tools or editor: [`Plans/live-iteration.md`](Plans/live-iteration.md).
 
 ## Contribution conventions
 
