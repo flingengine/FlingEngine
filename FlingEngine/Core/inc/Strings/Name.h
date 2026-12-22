@@ -66,8 +66,7 @@ namespace Fling
         template <NameLiteral Literal>
         struct NameLiteralRegistrar
         {
-            static inline const bool Registered =
-                Literal.View().empty() || RegisterLiteralName(HashText(Literal.View()), Literal.View());
+            static inline const bool Registered = RegisterLiteralName(HashText(Literal.View()), Literal.View());
         };
 
         /**
@@ -78,6 +77,20 @@ namespace Fling
          */
         template <typename Type, const bool& Registered>
         struct WithRegistration
+        {
+            using Result = Type;
+        };
+
+        /** The return type of operator""_name: always Type, and it registers the literal. */
+        template <typename Type, NameLiteral Literal, bool IsEmpty = Literal.View().empty()>
+        struct NameLiteralResult
+        {
+            using Result = typename WithRegistration<Type, NameLiteralRegistrar<Literal>::Registered>::Result;
+        };
+
+        /** The empty literal is None, which has no text to register. */
+        template <typename Type, NameLiteral Literal>
+        struct NameLiteralResult<Type, Literal, true>
         {
             using Result = Type;
         };
@@ -183,8 +196,7 @@ namespace Fling
          * table before main.
          */
         template <Detail::NameLiteral Literal>
-        consteval typename Detail::WithRegistration<Name, Detail::NameLiteralRegistrar<Literal>::Registered>::Result
-        operator""_name()
+        consteval typename Detail::NameLiteralResult<Name, Literal>::Result operator""_name()
         {
             if constexpr (Literal.View().empty())
             {
