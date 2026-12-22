@@ -747,6 +747,7 @@ namespace Fling
         VulkanApp::Get().SetFrustumCulling(m_Controls->FrustumCulling());
         VulkanApp::Get().SetOcclusionCulling(m_Controls->OcclusionCulling());
         VulkanApp::Get().SetGpuBlend(m_Controls->GpuBlend());
+        VulkanApp::Get().SetGpuCullStats(m_Controls->GpuCullStats());
         FLING_PROFILE_SCOPE("Frame.Present");
         VulkanApp::Get().Update(t_DeltaTime, m_World->GetPresentedStorage());
 
