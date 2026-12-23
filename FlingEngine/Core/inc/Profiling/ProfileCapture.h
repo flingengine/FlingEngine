@@ -132,9 +132,6 @@ namespace Fling
     /** For each frame that has GPU passes: the time from the start of its first pass to the end of its last. */
     CORE_API std::map<uint64, int64> ProfileGpuFrames(const ProfileCapture& t_Capture);
 
-    /** Where the summary of a capture is: a.flingprof has a.summary.json. */
-    CORE_API String ProfileSummaryPath(StringView t_CapturePath);
-
     /** The summary of a capture, as JSON text. Skills/profiling.md describes the fields. */
     CORE_API String SummarizeCapture(const ProfileCapture& t_Capture);
 

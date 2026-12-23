@@ -423,16 +423,6 @@ namespace Fling
         return Frames;
     }
 
-    String ProfileSummaryPath(const StringView t_CapturePath)
-    {
-        StringView Stem = t_CapturePath;
-        if (Stem.ends_with(ProfileCapture::Extension))
-        {
-            Stem.remove_suffix(ProfileCapture::Extension.size());
-        }
-        return String(Stem) + ".summary.json";
-    }
-
     String SummarizeCapture(const ProfileCapture& t_Capture)
     {
         const ProfileTimes Frames = ProfileTimes::Of(DurationsOf(t_Capture.Find(ProfilerBackend::FrameScope)));

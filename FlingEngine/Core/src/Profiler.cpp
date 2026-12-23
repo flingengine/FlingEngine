@@ -335,7 +335,7 @@ namespace Fling
             }
         }
 
-        /** The thread that moves events from the rings to the file, and makes the summary at the end. */
+        /** The thread that moves events from the rings to the file, and closes it at the end. */
         class CaptureWriter final : public Runnable
         {
         public:
@@ -371,7 +371,7 @@ namespace Fling
                 return 0;
             }
 
-            /** After the thread has ended. Empty: every file was written. */
+            /** After the thread has ended. Empty: the file was written. */
             const String& GetError() const { return m_Error; }
 
         private:
@@ -570,21 +570,7 @@ namespace Fling
                 {
                     m_Error = "Cannot write all of " + m_Path;
                 }
-                else
-                {
-                    WriteSummary();
-                }
                 Log(m_Error.empty(), m_Error.empty() ? "Profile capture saved to " + m_Path : m_Error);
-            }
-
-            void WriteSummary()
-            {
-                ProfileCapture Capture;
-                if (!ProfileCapture::Load(m_Path, Capture, m_Error))
-                {
-                    return;
-                }
-                FlingPaths::SaveFile(ProfileSummaryPath(m_Path), SummarizeCapture(Capture), m_Error);
             }
 
             const String m_Path;
@@ -656,7 +642,7 @@ namespace Fling
         }
         if (C.WriterThread)
         {
-            // The files of the last capture
+            // The file of the last capture
             C.WriterThread->Join();
             C.WriterThread.reset();
         }

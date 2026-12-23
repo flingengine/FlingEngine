@@ -90,8 +90,8 @@ namespace Fling
      *   --gpu-blend on|off  Blend the meshes that move between two ticks on the GPU (on) or on the CPU
      *                       (off). Needs occlusion culling. Overrides [Engine] GpuBlend
      *   --profile           Time the FLING_PROFILE_SCOPE scopes and print a table of them at exit
-     *   --profile-capture F Record the run to the profile capture F (.flingprof) and its summary
-     *                       (.summary.json), relative to the project. Read them with FlingProf
+     *   --profile-capture F Record the run to the profile capture F (.flingprof), relative to the project.
+     *                       Read it with FlingProf
      *   --profile-frames A:B  Record only frames A to B of --profile-capture (the first frame is 1)
      *   --thread-jitter S:U --exec threaded only: sleep a random 0..U microseconds (seed S) before each wake
      *                       and after each publish on the game thread, and before each frame

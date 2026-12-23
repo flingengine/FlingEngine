@@ -56,9 +56,9 @@ namespace Fling::ProfilerBackend
     CORE_API void DeclareOrder(StringView t_Parent, std::span<const StringView> t_Names);
 
     /**
-     * Wait until the files of the last capture are written (StopCapture first).
+     * Wait until the file of the last capture is written (StopCapture first).
      *
-     * @return False if a file could not be written. t_OutError says why
+     * @return False if the file could not be written. t_OutError says why
      */
     CORE_API bool WaitForCapture(String& t_OutError);
 

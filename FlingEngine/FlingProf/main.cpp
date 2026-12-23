@@ -28,7 +28,7 @@ namespace
     constexpr const char* Usage =
         "FlingProf reads profile captures (Skills/profiling.md).\n"
         "\n"
-        "  FlingProf summary <capture> [--json]      The numbers of a run. --json: as <capture>.summary.json\n"
+        "  FlingProf summary <capture> [--json]      The numbers of a run. --json: for scripts and agents\n"
         "  FlingProf frame <capture> <N>             Every scope of frame N, on each thread and the GPU\n"
         "  FlingProf scope <capture> <name>          One scope over time\n"
         "  FlingProf diff <a>... --vs <b>... [--all] Compare two builds. Give 3 or more runs of each, so that\n"

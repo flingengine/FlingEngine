@@ -36,9 +36,9 @@ costs one relaxed atomic load. This stays, because optimized builds are the ones
 
 - `<name>.flingprof`: the full timeline, in a binary format with a version number. The header has the
   build type, the GPU and driver, the run settings, the level and the seed.
-- `<name>.summary.json`: small; an agent reads it first. It has frame time percentiles, the top
-  scopes by self time (the time not spent in child scopes), the worst frames with their largest
-  scopes, allocations for each scope, and the counters.
+- One file for each capture. `FlingProf summary --json` makes the small text that an agent reads first: frame
+  time percentiles, the top scopes by self time (the time not spent in child scopes), the worst frames with
+  their largest scopes, allocations for each scope, and the counters.
 
 ### `FlingProf` command line tool
 
@@ -51,8 +51,7 @@ costs one relaxed atomic load. This stays, because optimized builds are the ones
 | `check-order` | Compare the order in which the systems ran with the declared schedule |
 | `export` | Write JSON that the Perfetto trace viewer opens. It adds no dependency |
 
-The tool and the GUI use one loader: `Profiling/ProfileCapture.h` in Core. The summary is made with it too, by the
-writer thread at the end of a capture.
+The tool and the GUI use one loader: `Profiling/ProfileCapture.h` in Core.
 
 ## Phases
 

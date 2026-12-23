@@ -37,7 +37,7 @@ namespace
 {
     using Catch::Matchers::ContainsSubstring;
 
-    /** A file in the temporary folder, removed with its summary at the end of the test. */
+    /** A file in the temporary folder, removed at the end of the test. */
     class TempCapture
     {
     public:
@@ -54,7 +54,6 @@ namespace
         {
             std::error_code Ignored;
             std::filesystem::remove(PathFromUtf8(m_Path), Ignored);
-            std::filesystem::remove(PathFromUtf8(ProfileSummaryPath(m_Path)), Ignored);
         }
 
     private:
@@ -242,8 +241,7 @@ TEST_CASE("A capture has the scopes, their nesting and the counters of every thr
         REQUIRE(bAllRight);
     }
 
-    // The summary is next to it, and says the same
-    const String Summary = ReadFile(ProfileSummaryPath(File.Path()));
+    const String Summary = SummarizeCapture(Capture);
     REQUIRE_THAT(Summary, ContainsSubstring("\"fling-profile-summary\""));
     REQUIRE_THAT(Summary, ContainsSubstring("ProfilerTest.Inner"));
     REQUIRE_THAT(ExportPerfetto(Capture), ContainsSubstring("\"traceEvents\""));

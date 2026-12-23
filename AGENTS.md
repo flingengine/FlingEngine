@@ -67,7 +67,7 @@ platform setup (Vulkan SDK, GLFW, etc.).
   `Screenshot.h`; the editor's GPU Options window has a Take screenshot button. Detail:
   [`Skills/testing.md`](Skills/testing.md#seeing-the-game-without-a-window).
 - See where the time goes: add `--profile-capture <file>` to any run (it works with
-  `--null-render`, `--offscreen` and a window), then read `<file>.summary.json`: frame, tick
+  `--null-render`, `--offscreen` and a window), then run `FlingProf summary <file> --json`: frame, tick
   and GPU times, the slowest scopes and frames, allocations, and entity counts. `FlingProf`
   shows one frame, compares two builds (`diff`) and checks that the systems ran in the declared
   order (`check-order`). `--profile` only prints a table of scopes at exit. Every ECS system

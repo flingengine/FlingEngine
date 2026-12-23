@@ -41,10 +41,12 @@ void PickTargetSystem::FixedUpdate(Context& ctx) const
 With no file name, a capture goes to `Saved/Profiles/`. In a window, use `--play`: the editor runs no ticks.
 The exit code of a run is 1 when `--profile-capture` was asked for and not made.
 
-A capture is two files:
+A capture is one file, `<name>.flingprof`, with every event in a binary format (`Core/src/Profiling/CaptureFormat.h`).
+FlingProf reads it. **Start with the summary**, which is small JSON text:
 
-- `<name>.summary.json`: small. **Read this first.**
-- `<name>.flingprof`: every event, in a binary format (`Core/src/Profiling/CaptureFormat.h`). Read it with FlingProf.
+```bash
+build/FlingEngine/FlingProf/bin/FlingProf summary <capture> --json
+```
 
 For a quick look with no file, `--profile` prints a table of all scopes at exit.
 
@@ -68,7 +70,7 @@ For a quick look with no file, `--profile` prints a table of all scopes at exit.
 
 | Command | What it does |
 |---------|--------------|
-| `summary <capture>` | The numbers of a run, as tables. `--json` prints the summary |
+| `summary <capture>` | The numbers of a run, as tables. `--json` prints the JSON summary |
 | `frame <capture> <N>` | Every scope of frame N, on each thread and the GPU |
 | `scope <capture> <name>` | One scope: times, what is around it, and its times over the run |
 | `diff <a>... --vs <b>...` | Compare two builds |

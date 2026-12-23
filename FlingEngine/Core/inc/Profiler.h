@@ -27,15 +27,15 @@ namespace Fling
     {
     public:
         /**
-         * Start to record. The capture is t_Path (.flingprof) with a summary next to it
-         * (.summary.json). A relative path is in the project folder. Empty: a new file in Saved/Profiles.
+         * Start to record to the file t_Path (.flingprof), which FlingProf reads. A relative path is in
+         * the project folder. Empty: a new file in Saved/Profiles.
          *
          * @return The full path of the capture. Empty if one is already recording, or if the
          *         file cannot be written (the log says which)
          */
         static String StartCapture(StringView t_Path = {});
 
-        /** Stop recording. The files are finished in the background, and the log says when. */
+        /** Stop recording. The file is finished in the background, and the log says when. */
         static void StopCapture();
 
         static bool IsCapturing();
