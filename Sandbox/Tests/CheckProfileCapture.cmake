@@ -5,6 +5,7 @@
 #
 # -DSANDBOX=<exe> -DFLINGPROF=<exe> -DROOT=<repo root> -DOUT=<folder>
 # Optional: -DOFFSCREEN=ON renders with Vulkan, and the capture must have the GPU passes too.
+# Optional: -DMEMORY=OFF does not look for allocations (the sanitizers have their own operator new).
 # Optional: -DREPLAY=OFF leaves out the key (no input replay in shipping builds).
 
 cmake_minimum_required( VERSION 3.21 )
@@ -70,6 +71,14 @@ function( check_summary _file _frame_count )
 			message( FATAL_ERROR "${_file} does not have ${_name}" )
 		endif()
 	endforeach()
+	if( NOT DEFINED MEMORY OR MEMORY )
+		# The hook (fling_profile_memory) is in the game: a frame allocates and frees
+		string( JSON _allocations GET "${_json}" threads 0 allocations )
+		string( JSON _frees GET "${_json}" threads 0 frees )
+		if( _allocations EQUAL 0 OR _frees EQUAL 0 )
+			message( FATAL_ERROR "${_file} has ${_allocations} allocations and ${_frees} frees: is the memory hook linked?" )
+		endif()
+	endif()
 	if( OFFSCREEN )
 		string( JSON _gpu GET "${_json}" gpuFrames count )
 		if( NOT _gpu EQUAL _count )

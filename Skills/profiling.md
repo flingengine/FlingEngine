@@ -106,7 +106,8 @@ test can see. `--exec direct` runs everything on one thread, so its numbers move
 - `Vk.WaitForGpu` long: the frame waits for the GPU. Look at `gpuPasses`.
 - GPU times need a driver with timestamps. `run.gpuClock` says how they are placed on the CPU time line:
   `calibrated`, or `estimated` when the driver has no `VK_EXT_calibrated_timestamps` (the lengths are
-  right, the start times can be late). llvmpipe is a CPU: its times say nothing about a GPU.
+  right, the start times can be some milliseconds off). llvmpipe is a CPU: its times say nothing about a GPU.
+- A pass starts when the GPU has finished the work before it, so the passes do not overlap.
 - To start or stop with F9 or the flags gets the GPU times of every frame. `Profiler::StopCapture` from code does
   not wait for the GPU, so the last two frames have none.
 - The allocation numbers count `operator new`, not direct `malloc` calls. Sanitizer builds have none.

@@ -8,45 +8,25 @@
 #include "LogicalDevice.h"
 #include "PhyscialDevice.h"
 #include "PlatformTime.h"
+#include "Profiling/GpuClock.h"
 #include "Profiling/ProfilerBackend.h"
 
 #include <algorithm>
 #include <atomic>
+#include <limits>
 
 namespace Fling
 {
     namespace
     {
-        /** Frames between two reads of the GPU clock: often enough that the two clocks do not drift apart. */
-        constexpr uint32 CalibrationInterval = 64;
+        /** The time between two reads of the GPU clock. */
+        constexpr int64 CalibrationIntervalNs = 100'000'000;
 
-        struct GpuClock
-        {
-            VkDevice Device = VK_NULL_HANDLE;
-            /** Nanoseconds in one tick of the GPU clock. 0: the queue has no timestamps. */
-            double PeriodNs = 0.0;
-            uint64 ValidMask = 0;
-            /** True when the driver can say what the GPU clock is now. */
-            bool Calibrated = false;
-            /** The same moment on both clocks. */
-            bool HasReference = false;
-            uint64 ReferenceTicks = 0;
-            int64 ReferenceNs = 0;
-            uint32 FramesToCalibration = 0;
-            bool On = false;
-
-            int64 ToCpuNs(const uint64 t_Ticks) const
-            {
-                // The distance, sign included, on a clock that can wrap around
-                uint64 Distance = (t_Ticks - ReferenceTicks) & ValidMask;
-                const bool bBefore = Distance > ValidMask / 2;
-                Distance = bBefore ? (ReferenceTicks - t_Ticks) & ValidMask : Distance;
-                const int64 Ns = static_cast<int64>(static_cast<double>(Distance) * PeriodNs);
-                return ReferenceNs + (bBefore ? -Ns : Ns);
-            }
-        };
-
+        VkDevice s_Device = VK_NULL_HANDLE;
         GpuClock s_Clock;
+        /** True when the driver can say what the GPU clock is now. */
+        bool s_Calibrated = false;
+        bool s_On = false;
         std::vector<GpuPassTimer*> s_Waiting;
         std::atomic<uint64> s_Allocations{0};
         std::atomic<uint64> s_AllocatedBytes{0};
@@ -63,18 +43,53 @@ namespace Fling
             VkCalibratedTimestampInfoEXT Info = {};
             Info.sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_EXT;
             Info.timeDomain = VK_TIME_DOMAIN_DEVICE_EXT;
-            uint64 Ticks = 0;
-            uint64 Deviation = 0;
-            // The CPU time in the middle of the call, so no CPU time domain is needed
-            const int64 BeforeNs = PlatformTime::SteadyNanoseconds();
-            if (vkGetCalibratedTimestampsEXT(s_Clock.Device, 1, &Info, &Ticks, &Deviation) != VK_SUCCESS)
+            // The GPU clock was read at some time in the call: take the middle of the shortest of a few calls, so
+            // that one that the system interrupted does not count
+            constexpr int Tries = 4;
+            constexpr int64 GoodNs = 5'000;
+            int64 BestNs = std::numeric_limits<int64>::max();
+            uint64 BestTicks = 0;
+            int64 MiddleNs = 0;
+            for (int i = 0; i < Tries && BestNs > GoodNs; ++i)
             {
-                return;
+                uint64 Ticks = 0;
+                uint64 Deviation = 0;
+                const int64 BeforeNs = PlatformTime::SteadyNanoseconds();
+                if (vkGetCalibratedTimestampsEXT(s_Device, 1, &Info, &Ticks, &Deviation) != VK_SUCCESS)
+                {
+                    return;
+                }
+                const int64 TookNs = PlatformTime::SteadyNanoseconds() - BeforeNs;
+                if (TookNs < BestNs)
+                {
+                    BestNs = TookNs;
+                    BestTicks = Ticks;
+                    MiddleNs = BeforeNs + TookNs / 2;
+                }
             }
-            const int64 AfterNs = PlatformTime::SteadyNanoseconds();
-            s_Clock.ReferenceTicks = Ticks & s_Clock.ValidMask;
-            s_Clock.ReferenceNs = BeforeNs + (AfterNs - BeforeNs) / 2;
-            s_Clock.HasReference = true;
+            s_Clock.AddReference(BestTicks, MiddleNs);
+        }
+
+        /** VkPhysicalDeviceProperties::driverVersion as text. Vulkan leaves its layout to the vendor. */
+        String DriverVersionText(const uint32 t_Vendor, const uint32 t_Version)
+        {
+            constexpr uint32 Nvidia = 0x10DE;
+            if (t_Vendor == Nvidia)
+            {
+                // As NVIDIA writes it: 620.73.04
+                const uint32 Patch = (t_Version >> 6) & 0xFF;
+                return std::to_string(t_Version >> 22) + "." + std::to_string((t_Version >> 14) & 0xFF) +
+                       (Patch < 10 ? ".0" : ".") + std::to_string(Patch);
+            }
+#if defined(_WIN32)
+            constexpr uint32 Intel = 0x8086;
+            if (t_Vendor == Intel)
+            {
+                return std::to_string(t_Version >> 14) + "." + std::to_string(t_Version & 0x3FFF);
+            }
+#endif
+            return std::to_string(VK_VERSION_MAJOR(t_Version)) + "." + std::to_string(VK_VERSION_MINOR(t_Version)) +
+                   "." + std::to_string(VK_VERSION_PATCH(t_Version));
         }
     } // namespace
 
@@ -120,8 +135,7 @@ namespace Fling
 
     void GpuProfiler::Init(const LogicalDevice& t_Device)
     {
-        s_Clock = GpuClock{};
-        s_Clock.Device = t_Device.GetVkDevice();
+        s_Device = t_Device.GetVkDevice();
 
         const VkPhysicalDevice Physical = t_Device.GetPhysicalDevice()->GetVkPhysicalDevice();
         uint32 Count = 0;
@@ -130,39 +144,42 @@ namespace Fling
         vkGetPhysicalDeviceQueueFamilyProperties(Physical, &Count, Families.data());
         const uint32 Bits = Families[t_Device.GetGraphicsFamily()].timestampValidBits;
         const VkPhysicalDeviceProperties& Props = t_Device.GetPhysicalDevice()->GetDeviceProps();
-        if (Bits > 0)
-        {
-            s_Clock.PeriodNs = static_cast<double>(Props.limits.timestampPeriod);
-            s_Clock.ValidMask = Bits >= 64 ? ~uint64{0} : (uint64{1} << Bits) - 1;
-        }
+        s_Clock = Bits > 0 ? GpuClock(static_cast<double>(Props.limits.timestampPeriod), Bits) : GpuClock{};
         // The function is there only when the device was made with the extension
-        s_Clock.Calibrated = vkGetCalibratedTimestampsEXT != nullptr && Bits > 0;
+        s_Calibrated = vkGetCalibratedTimestampsEXT != nullptr && s_Clock.IsValid();
+        if (s_Calibrated)
+        {
+            // Now, so that the first frame of a capture has the measured rate of the clock already
+            Calibrate();
+        }
 
         ProfilerBackend::SetMetadata("gpu", Props.deviceName);
-        ProfilerBackend::SetMetadata("gpuDriver", std::to_string(Props.driverVersion));
+        ProfilerBackend::SetMetadata("gpuDriver", DriverVersionText(Props.vendorID, Props.driverVersion));
         ProfilerBackend::SetMetadata("gpuClock",
-                                     Bits == 0 ? "none" : (s_Clock.Calibrated ? "calibrated" : "estimated"));
+                                     !s_Clock.IsValid() ? "none" : (s_Calibrated ? "calibrated" : "estimated"));
     }
 
     void GpuProfiler::Shutdown()
     {
+        s_Device = VK_NULL_HANDLE;
         s_Clock = GpuClock{};
+        s_Calibrated = false;
+        s_On = false;
         s_Waiting.clear();
     }
 
     void GpuProfiler::BeginFrame()
     {
-        ReadFinished();
-        const bool bOn = ProfilerBackend::IsCapturing() && s_Clock.PeriodNs > 0.0;
-        if (bOn && s_Clock.Calibrated && (!s_Clock.On || s_Clock.FramesToCalibration == 0))
+        const bool bOn = ProfilerBackend::IsCapturing() && s_Clock.IsValid();
+        if (bOn && s_Calibrated &&
+            (!s_On || PlatformTime::SteadyNanoseconds() - s_Clock.ReferenceNs() >= CalibrationIntervalNs))
         {
             Calibrate();
-            s_Clock.FramesToCalibration = CalibrationInterval;
         }
-        s_Clock.On = bOn;
+        ReadFinished();
+        s_On = bOn;
         if (bOn)
         {
-            s_Clock.FramesToCalibration -= s_Clock.FramesToCalibration > 0 ? 1 : 0;
             FLING_PROFILE_COUNTER("Vulkan.MemoryAllocations", s_Allocations.load(std::memory_order_relaxed));
             FLING_PROFILE_COUNTER("Vulkan.MemoryAllocatedBytes", s_AllocatedBytes.load(std::memory_order_relaxed));
         }
@@ -170,13 +187,13 @@ namespace Fling
 
     bool GpuProfiler::IsOn()
     {
-        return s_Clock.On;
+        return s_On;
     }
 
     void GpuProfiler::OnSubmit(CommandBuffer& t_Buffer)
     {
         GpuPassTimer* const Timer = t_Buffer.GetPassTimer();
-        if (!s_Clock.On || Timer == nullptr || Timer->m_Passes.empty())
+        if (!s_On || Timer == nullptr || Timer->m_Passes.empty())
         {
             return;
         }
@@ -224,7 +241,7 @@ namespace Fling
         std::erase(s_Waiting, this);
         if (m_Pool != VK_NULL_HANDLE)
         {
-            vkDestroyQueryPool(s_Clock.Device, m_Pool, nullptr);
+            vkDestroyQueryPool(s_Device, m_Pool, nullptr);
         }
     }
 
@@ -243,7 +260,7 @@ namespace Fling
             Info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
             Info.queryType = VK_QUERY_TYPE_TIMESTAMP;
             Info.queryCount = MaxPasses * 2;
-            VK_CHECK_RESULT(vkCreateQueryPool(s_Clock.Device, &Info, nullptr, &m_Pool));
+            VK_CHECK_RESULT(vkCreateQueryPool(s_Device, &Info, nullptr, &m_Pool));
         }
         vkCmdResetQueryPool(t_Commands, m_Pool, 0, MaxPasses * 2);
     }
@@ -258,7 +275,9 @@ namespace Fling
         const uint32 Index = static_cast<uint32>(m_Passes.size());
         m_Passes.push_back({ProfilerBackend::RegisterName(t_Name), static_cast<uint32>(m_Open.size())});
         m_Open.push_back(Index);
-        vkCmdWriteTimestamp(t_Commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, m_Pool, Index * 2);
+        // When the work before the pass is done, not when the GPU reads the command (the top of the pipe): some GPUs
+        // read far ahead, and the passes would overlap
+        vkCmdWriteTimestamp(t_Commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_Pool, Index * 2);
     }
 
     void GpuPassTimer::EndPass(VkCommandBuffer t_Commands)
@@ -290,7 +309,7 @@ namespace Fling
             return;
         }
         // No wait: a query that is not available gives 0
-        vkGetQueryPoolResults(s_Clock.Device,
+        vkGetQueryPoolResults(s_Device,
                               m_Pool,
                               0,
                               Count,
@@ -298,36 +317,27 @@ namespace Fling
                               Results,
                               sizeof(Result),
                               VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+        if (!s_Calibrated && Results[0].Available != 0)
+        {
+            // The GPU cannot start before the submit
+            s_Clock.AddNotBefore(Results[0].Ticks, m_SubmitNs);
+        }
+        if (!s_Clock.HasReference())
+        {
+            return;
+        }
         for (const uint32 i : m_Ended)
         {
             const Result& Start = Results[i * 2];
             const Result& End = Results[i * 2 + 1];
-            if (Start.Available == 0 || End.Available == 0)
+            if (Start.Available != 0 && End.Available != 0)
             {
-                continue;
+                ProfilerBackend::RecordGpuScope(m_Passes[i].Name,
+                                                s_Clock.ToCpuNs(Start.Ticks),
+                                                s_Clock.DurationNs(Start.Ticks, End.Ticks),
+                                                m_Passes[i].Depth,
+                                                m_ProfileFrame);
             }
-            const uint64 StartTicks = Start.Ticks & s_Clock.ValidMask;
-            if (!s_Clock.Calibrated)
-            {
-                // The GPU cannot start before the submit. The submission that waited the least gives the best estimate
-                if (!s_Clock.HasReference)
-                {
-                    s_Clock.HasReference = true;
-                    s_Clock.ReferenceTicks = StartTicks;
-                    s_Clock.ReferenceNs = m_SubmitNs;
-                }
-                s_Clock.ReferenceNs += std::max<int64>(m_SubmitNs - s_Clock.ToCpuNs(StartTicks), 0);
-            }
-            if (!s_Clock.HasReference)
-            {
-                continue;
-            }
-            const uint64 Ticks = (End.Ticks - Start.Ticks) & s_Clock.ValidMask;
-            ProfilerBackend::RecordGpuScope(m_Passes[i].Name,
-                                            s_Clock.ToCpuNs(StartTicks),
-                                            static_cast<int64>(static_cast<double>(Ticks) * s_Clock.PeriodNs),
-                                            m_Passes[i].Depth,
-                                            m_ProfileFrame);
         }
     }
 } // namespace Fling

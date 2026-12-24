@@ -989,8 +989,11 @@ namespace Fling
             OffscreenSubmission.pCommandBuffers = submitCommandBuffers.data();
             OffscreenSubmission.commandBufferCount = (uint32)submitCommandBuffers.size();
             // Signal off screen semaphore when this is completed
-            VK_CHECK_RESULT(
-                vkQueueSubmit(m_LogicalDevice->GetGraphicsQueue(), 1, &OffscreenSubmission, VK_NULL_HANDLE));
+            {
+                FLING_PROFILE_SCOPE("Vk.SubmitOffscreen");
+                VK_CHECK_RESULT(
+                    vkQueueSubmit(m_LogicalDevice->GetGraphicsQueue(), 1, &OffscreenSubmission, VK_NULL_HANDLE));
+            }
 
             // Wait for dependent semaphores. The pass samples the G-buffer in its fragment shaders, and its depth
             // tests start before the color output: the wait covers every stage
