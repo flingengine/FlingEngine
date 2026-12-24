@@ -27,12 +27,19 @@
  *
  * The scopes of a thread are in the order they ended, so a scope comes after what is inside it.
  * Meta, Thread and Order blocks come again at the end of the capture, and the last one counts.
- * A change to any of this raises Version.
+ *
+ * To change the format and still load old files:
+ * - A new kind of block, or a new value at the end of a Thread or End block, needs no new version. A loader skips
+ *   what it does not know. When it reads the new value, the value can be missing (Reader::AtEnd).
+ * - Any other change raises Version. Keep the old way to read next to the new one, by ProfileCapture::Version, and
+ *   add a capture of the new version to FlingTests/Core/Data. Raise MinVersion only to drop old files.
  */
 namespace Fling::CaptureFormat
 {
     inline constexpr char Magic[8] = {'F', 'L', 'I', 'N', 'G', 'P', 'R', 'F'};
+    /** What the writer makes, and the oldest that the loader reads. */
     inline constexpr uint32 Version = 1;
+    inline constexpr uint32 MinVersion = 1;
 
     enum class BlockType : uint32
     {

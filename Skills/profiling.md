@@ -42,7 +42,7 @@ With no file name, a capture goes to `Saved/Profiles/`. In a window, use `--play
 The exit code of a run is 1 when `--profile-capture` was asked for and not made.
 
 A capture is one file, `<name>.flingprof`, with every event in a binary format (`Core/src/Profiling/CaptureFormat.h`).
-FlingProf reads it. **Start with the summary**, which is small JSON text:
+FlingProf reads it, and files that older builds made too. **Start with the summary**, which is small JSON text:
 
 ```bash
 build/FlingEngine/FlingProf/bin/FlingProf summary <capture> --json
@@ -121,3 +121,5 @@ test can see. `--exec direct` runs everything on one thread, so its numbers move
   command buffer for many frames records it again when `GpuProfiler::IsOn` changes, as `OffscreenSubpass` does.
 - A build with the profiler compiled out checks its binary for profiler symbols after the link
   (`fling_check_no_profiler`), and fails if there are any.
+- The file has a version. `CaptureFormat.h` says how to change the format so that old files still load, and
+  `FlingTests/Core/Data` has a capture of each version, which a test loads.

@@ -76,6 +76,10 @@ namespace Fling
         int64 DurationNs = 0;
         /** Names that were not recorded: there were too many. */
         uint64 RefusedNames = 0;
+        /** The version of the file format. */
+        uint32 Version = 0;
+        /** Parts of the file that this build does not know, because a newer one made it. The rest is here. */
+        uint64 UnknownBlocks = 0;
         /** False when the run ended before the capture did (a crash). What was recorded is here. */
         bool Complete = false;
 
@@ -89,7 +93,7 @@ namespace Fling
         /**
          * Read a file.
          *
-         * @return False for a file that is not a capture, has another version, or is damaged
+         * @return False for a file that is not a capture, has a version that this build does not read, or is damaged
          */
         static CORE_API bool Load(StringView t_Path, ProfileCapture& t_Out, String& t_OutError);
 

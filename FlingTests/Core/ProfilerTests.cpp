@@ -19,6 +19,7 @@ TEST_CASE("Profiler calls compile in every build", "[Profiler]")
 #if WITH_PROFILER
 
 #include "FlingPaths.h"
+#include "PlatformTime.h"
 #include "Profiling/ProfileCapture.h"
 #include "Profiling/ProfilerBackend.h"
 #include "Strings/String.h"
@@ -401,6 +402,8 @@ TEST_CASE("The loader refuses what it cannot read, and keeps what a crash left",
     OtherVersion[8] = 99;
     REQUIRE_FALSE(ProfileCapture::Parse(OtherVersion, Capture, Error));
     REQUIRE_THAT(Error, ContainsSubstring("version 99"));
+    OtherVersion[8] = 0;
+    REQUIRE_FALSE(ProfileCapture::Parse(OtherVersion, Capture, Error));
 
     // Cut anywhere, it loads what is whole or says no, and never crashes
     for (size_t Size = 0; Size < Bytes.size(); ++Size)
@@ -419,6 +422,108 @@ TEST_CASE("The loader refuses what it cannot read, and keeps what a crash left",
         String Changed = Bytes;
         Changed[At] = static_cast<char>(Changed[At] ^ 0xFF);
         ProfileCapture::Parse(Changed, Capture, Error);
+    }
+}
+
+TEST_CASE("The loader skips blocks that a newer build added", "[Profiler]")
+{
+    const TempCapture File("newer");
+    Record(File, []() { FLING_PROFILE_SCOPE("ProfilerTest.Known"); });
+    const String Bytes = ReadFile(File.Path());
+    // After the magic and the version: a block of type 200 with 3 bytes
+    const String Newer = Bytes.substr(0, 12) + String("\xC8\0\0\0\x03\0\0\0abc", 11) + Bytes.substr(12);
+    ProfileCapture Capture;
+    String Error;
+    REQUIRE(ProfileCapture::Parse(Newer, Capture, Error));
+    REQUIRE(Capture.UnknownBlocks == 1);
+    REQUIRE(Capture.Complete);
+    REQUIRE(Capture.Find("ProfilerTest.Known").size() == 1);
+}
+
+// The captures in FlingTests/Core/Data, one for each version of the format. After a change that raises the
+// version, make the new one from the repo root with CoreTests "[MakeCaptureFile]". Never make an old one again: the
+// test is that files which exist still load.
+TEST_CASE("Make the capture file of this version", "[.][MakeCaptureFile]")
+{
+    const uint32 Tick = ProfilerBackend::RegisterName("Old.Tick");
+    const uint32 Pass = ProfilerBackend::RegisterName("Old.Pass");
+    const uint32 Part = ProfilerBackend::RegisterName("Old.Part");
+    const StringView Order[] = {"Old.First", "Old.Second"};
+    ProfilerBackend::DeclareOrder("Old.Tick", Order);
+    ProfilerBackend::SetMetadata("level", "Levels/Old.json");
+
+    const String Path = Profiler::StartCapture("FlingTests/Core/Data/new_version.flingprof");
+    REQUIRE_FALSE(Path.empty());
+    const std::shared_ptr<Thread> Worker = Thread::Create({.Name = "Old thread"},
+                                                          [&]()
+                                                          {
+                                                              for (uint64 i = 1; i <= 3; ++i)
+                                                              {
+                                                                  FLING_PROFILE_SCOPE_ID(Tick, i);
+                                                                  {
+                                                                      FLING_PROFILE_SCOPE("Old.First");
+                                                                      ProfilerBackend::OnAllocate(100);
+                                                                      ProfilerBackend::OnFree();
+                                                                  }
+                                                                  FLING_PROFILE_SCOPE("Old.Second");
+                                                                  FLING_PROFILE_COUNTER("Old.Counter", 2.5);
+                                                              }
+                                                          });
+    Worker->Join();
+    const int64 NowNs = PlatformTime::SteadyNanoseconds();
+    ProfilerBackend::RecordGpuScope(Part, NowNs + 1000, 500, 1, 7);
+    ProfilerBackend::RecordGpuScope(Pass, NowNs, 2000, 0, 7);
+    Profiler::StopCapture();
+    String Error;
+    REQUIRE(ProfilerBackend::WaitForCapture(Error));
+    WARN("Made " << Path << ". Give it the name capture_v<version>.flingprof");
+}
+
+TEST_CASE("Captures of every version that was released still load", "[Profiler]")
+{
+    for (const uint32 Version : {1u})
+    {
+        const String Path =
+            FlingPaths::ResolveProjectPath("FlingTests/Core/Data/capture_v" + std::to_string(Version) + ".flingprof");
+        ProfileCapture Capture;
+        String Error;
+        const bool bLoaded = ProfileCapture::Load(Path, Capture, Error);
+        INFO(Path << ": " << Error);
+        REQUIRE(bLoaded);
+        REQUIRE(Capture.Version == Version);
+        REQUIRE(Capture.Complete);
+        REQUIRE(Capture.UnknownBlocks == 0);
+        REQUIRE(Capture.DurationNs > 0);
+        REQUIRE(Capture.Metadata.at("level") == "Levels/Old.json");
+
+        const ProfileCapture::ThreadData* const Thread = ThreadNamed(Capture, "Old thread");
+        REQUIRE(Thread != nullptr);
+        REQUIRE(Thread->Scopes.size() == 9);
+        REQUIRE(Thread->Allocations == 3);
+        REQUIRE(Thread->Frees == 3);
+        REQUIRE(Thread->AllocatedBytes == 300);
+        for (uint32 i = 0; i < 9; i += 3)
+        {
+            const ProfileCapture::Scope* const S = &Thread->Scopes[i];
+            REQUIRE(Capture.NameOf(S[0]) == "Old.Tick");
+            REQUIRE(S[0].Number == i / 3 + 1);
+            REQUIRE(S[0].Parent == ProfileCapture::NoParent);
+            REQUIRE(Capture.NameOf(S[1]) == "Old.First");
+            REQUIRE(S[1].Parent == i);
+            REQUIRE(S[1].AllocatedBytes == 100);
+            REQUIRE(S[1].Allocations == 1);
+            REQUIRE(S[1].Frees == 1);
+            REQUIRE(Capture.NameOf(S[2]) == "Old.Second");
+            REQUIRE(S[2].Parent == i);
+        }
+        REQUIRE(Capture.Samples.size() == 3);
+        REQUIRE(Capture.Samples[0].Value == 2.5);
+        REQUIRE(Capture.Gpu.Scopes.size() == 2);
+        REQUIRE(Capture.Gpu.Scopes[0].DurationNs == 2000);
+        REQUIRE(Capture.Gpu.Scopes[0].Number == 7);
+        REQUIRE(Capture.Gpu.Scopes[1].Parent == 0);
+        REQUIRE(CheckProfileOrder(Capture).Ok());
+        REQUIRE(CheckProfileOrder(Capture).Checked == 3);
     }
 }
 

@@ -80,7 +80,9 @@ namespace Fling
                     m_Out.Complete = true;
                     break;
                 default:
-                    return false;
+                    // From a newer build
+                    ++m_Out.UnknownBlocks;
+                    break;
                 }
                 return t_In.Ok();
             }
@@ -287,10 +289,12 @@ namespace Fling
             t_OutError = "not a profile capture";
             return false;
         }
-        if (const uint32 FileVersion = In.Fixed32(); !In.Ok() || FileVersion != Version)
+        t_Out.Version = In.Fixed32();
+        if (!In.Ok() || t_Out.Version < CaptureFormat::MinVersion || t_Out.Version > CaptureFormat::Version)
         {
-            t_OutError = "the capture has version " + std::to_string(FileVersion) + ", and this build reads version " +
-                         std::to_string(Version);
+            t_OutError = "the capture has version " + std::to_string(t_Out.Version) +
+                         ", and this build reads versions " + std::to_string(CaptureFormat::MinVersion) + " to " +
+                         std::to_string(CaptureFormat::Version);
             return false;
         }
 

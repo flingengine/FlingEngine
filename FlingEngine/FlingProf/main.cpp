@@ -53,6 +53,12 @@ namespace
         {
             std::fprintf(stderr, "%s: the run ended before the capture did\n", String(t_Path).c_str());
         }
+        if (t_Out.UnknownBlocks > 0)
+        {
+            std::fprintf(stderr,
+                         "%s: a newer build made it, with data that this FlingProf does not know\n",
+                         String(t_Path).c_str());
+        }
         if (const uint64 Dropped = t_Out.DroppedEvents(); Dropped > 0)
         {
             std::fprintf(stderr,
