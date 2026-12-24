@@ -1,4 +1,5 @@
 #include "Misc/SimulationCheck.h"
+#include "Platform.h"
 #include "Threading/JobSystem.h"
 #include "Threading/Lane.h"
 #include "Threading/Mutex.h"
@@ -8,8 +9,13 @@
 #include <catch2/catch_all.hpp>
 #include <stdexcept>
 #include <thread>
+
 #include <utility>
 #include <vector>
+
+#if FLING_LINUX
+#include <sched.h>
+#endif
 
 using namespace Fling;
 
@@ -182,3 +188,32 @@ TEST_CASE("The default worker count leaves hardware threads free", "[JobSystem]"
     REQUIRE(JobSystem::DefaultWorkerCount() <= JobSystem::DefaultMaxWorkers);
     REQUIRE((hardware < 3 || JobSystem::DefaultWorkerCount() <= hardware - 2));
 }
+
+#if FLING_LINUX
+TEST_CASE("The default worker count follows the CPUs the thread may use", "[JobSystem]")
+{
+    cpu_set_t allowed;
+    CPU_ZERO(&allowed);
+    REQUIRE(sched_getaffinity(0, sizeof(allowed), &allowed) == 0);
+    int first = 0;
+    while (!CPU_ISSET(first, &allowed))
+    {
+        ++first;
+    }
+
+    uint32 pinned = JobSystem::DefaultMaxWorkers;
+    std::thread(
+        [first, &pinned]()
+        {
+            cpu_set_t one;
+            CPU_ZERO(&one);
+            CPU_SET(first, &one);
+            if (sched_setaffinity(0, sizeof(one), &one) == 0)
+            {
+                pinned = JobSystem::DefaultWorkerCount();
+            }
+        })
+        .join();
+    REQUIRE(pinned == 0);
+}
+#endif

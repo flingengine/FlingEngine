@@ -46,6 +46,12 @@ namespace Fling
 
         static uint64 CurrentNativeId();
 
+        /**
+         * The CPUs that this process may run on: an affinity mask (taskset, a container's
+         * cpuset, a console's reserved core) can allow fewer than the machine has. 0 if unknown.
+         */
+        static uint32 AvailableCpuCount();
+
     private:
         NativeThread() = default;
 

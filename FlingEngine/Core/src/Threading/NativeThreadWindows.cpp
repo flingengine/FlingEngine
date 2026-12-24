@@ -6,7 +6,9 @@
 #include "Strings/WindowsStrings.h"
 #include "Threading/NativeThread.h"
 
+#include <bit>
 #include <memory>
+#include <thread>
 
 namespace Fling
 {
@@ -115,6 +117,17 @@ namespace Fling
     bool NativeThread::SetCurrentPriority(ThreadPriority t_Priority)
     {
         return SetThreadPriority(GetCurrentThread(), WindowsPriority(t_Priority)) != 0;
+    }
+
+    uint32 NativeThread::AvailableCpuCount()
+    {
+        DWORD_PTR Process = 0;
+        DWORD_PTR System = 0;
+        if (GetProcessAffinityMask(GetCurrentProcess(), &Process, &System) && Process != 0)
+        {
+            return static_cast<uint32>(std::popcount(static_cast<uint64>(Process)));
+        }
+        return std::thread::hardware_concurrency();
     }
 
     bool NativeThread::SetCurrentAffinity(uint64 t_Mask)

@@ -1,4 +1,5 @@
 #include "Logger.h"
+#include "NativeThread.h"
 #include "Threading/CpuRelax.h"
 #include "Threading/JobSystem.h"
 #include "Threading/Thread.h"
@@ -6,7 +7,6 @@
 #include <algorithm>
 #include <optional>
 #include <string>
-#include <thread>
 
 namespace Fling
 {
@@ -38,8 +38,8 @@ namespace Fling
 
     uint32 JobSystem::DefaultWorkerCount()
     {
-        const uint32 Hardware = std::thread::hardware_concurrency();
-        return Hardware > 2 ? std::min(Hardware - 2, DefaultMaxWorkers) : 0;
+        const uint32 Cpus = NativeThread::AvailableCpuCount();
+        return Cpus > 2 ? std::min(Cpus - 2, DefaultMaxWorkers) : 0;
     }
 
     bool JobSystem::InJob()

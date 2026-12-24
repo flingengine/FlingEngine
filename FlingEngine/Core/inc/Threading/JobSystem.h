@@ -48,8 +48,8 @@ namespace Fling
         static constexpr uint32 MaxWorkers = 63;
 
         /**
-         * The workers to start when no setting gives a number: the hardware threads less
-         * two (the thread that calls ParallelFor runs jobs too, and one stays free for
+         * The workers to start when no setting gives a number: the CPUs that this process
+         * may use, less two (the thread that calls ParallelFor runs jobs too, and one stays free for
          * input and audio), at most DefaultMaxWorkers.
          */
         static CORE_API uint32 DefaultWorkerCount();

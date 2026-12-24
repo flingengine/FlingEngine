@@ -218,7 +218,7 @@ JobSystem::ParallelFor(jobsOrNull, count, grain, fn); // with no pool: in order,
   a lock across `ParallelFor` that a job can take.
 - A job has the simulation check and the lane of its caller.
 - `--workers N` or `[Engine] Workers` (0 to 63) sets the count. The default is
-  the hardware threads less two, at most 7. 0 runs every job on the caller.
+  the CPUs that the process may use less two, at most 7. 0 runs every job on the caller.
 - An idle worker spins for 40 microseconds, then sleeps.
 
 It is used by the parallel loops of systems, and by the renderer's loops over
