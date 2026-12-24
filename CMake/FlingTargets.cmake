@@ -118,7 +118,7 @@ function(fling_validate_schedule TARGET)
 		return()
 	endif()
 	add_custom_command(TARGET ${TARGET} POST_BUILD
-		COMMAND $<TARGET_FILE:${TARGET}> --null-render --unattended --validate-schedule
+		COMMAND ${TARGET} --null-render --unattended --validate-schedule
 		WORKING_DIRECTORY "${FLING_ROOT_DIR}"
 		COMMENT "Checking the ECS system schedule of ${TARGET}"
 		VERBATIM
