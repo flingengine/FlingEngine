@@ -8,6 +8,7 @@
 #include "FlingTypes.h"
 #include "Threading/JobSystem.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cstddef>
 #include <memory>
@@ -196,10 +197,12 @@ namespace Fling
      * ctx.ParallelQuery, and used where it is made: it cannot be moved or kept.
      *
      * The rows are cut into slices of at most MaxRowsPerSlice rows of one chunk, and the
-     * slices are grouped into jobs of about that many rows. Both depend only on the
-     * storage, never on the workers, so a loop that writes only its own rows gives the
-     * same bits with any number of workers. A query with one job runs on the calling
-     * thread and wakes no worker.
+     * slices are grouped into jobs: at least MaxRowsPerSlice rows each, and more for a big
+     * query, so that there are about TargetJobs of them. A job of a few cheap rows costs
+     * more to hand out than to run. RowsPerJob changes this for expensive rows. The split
+     * depends only on the storage, never on the workers, so a loop that writes only its
+     * own rows gives the same bits with any number of workers. A query with one job runs
+     * on the calling thread and wakes no worker.
      *
      * After the first use on a thread, a loop allocates nothing (Collect does, for its list).
      */
@@ -209,23 +212,34 @@ namespace Fling
     public:
         static constexpr uint32 MaxRowsPerSlice = 256;
 
+        /** A big query is cut into about this many jobs: enough to even out the threads. */
+        static constexpr size_t TargetJobs = 64;
+
         using Chunk = ChunkContext<A, Range>;
 
         ParallelRange(const Detail::ParallelReads& t_Reads, JobSystem* t_Jobs, Range&& t_Range)
             : m_Reads(t_Reads), m_Jobs(t_Jobs), m_Range(std::move(t_Range)), m_Cut(Borrow())
         {
             m_Range.AppendSlices(m_Cut.Slices, MaxRowsPerSlice);
-            // A new archetype's first chunks are small, so jobs take neighbors until they are worth a wake
-            uint32 Rows = MaxRowsPerSlice;
-            for (uint32 i = 0; i < m_Cut.Slices.size(); ++i)
-            {
-                if (Rows >= MaxRowsPerSlice)
-                {
-                    m_Cut.Jobs.push_back(i);
-                    Rows = 0;
-                }
-                Rows += m_Cut.Slices[i].End - m_Cut.Slices[i].Begin;
-            }
+            const size_t Total = m_Cut.Slices.empty() ? 0
+                                                      : m_Cut.Slices.back().FirstRow +
+                                                            (m_Cut.Slices.back().End - m_Cut.Slices.back().Begin);
+            GroupIntoJobs(std::max<size_t>(MaxRowsPerSlice, Total / TargetJobs));
+        }
+
+        /**
+         * Give each job about t_Rows rows, for a loop whose rows cost a lot: with the default,
+         * MaxRowsPerSlice rows or fewer run on one thread. 1 makes one job for each row.
+         *
+         *     ctx.ParallelQuery<Path, const Goal>().RowsPerJob(8).ForEach(FindPaths);
+         */
+        ParallelRange& RowsPerJob(const uint32 t_Rows)
+        {
+            const uint32 Rows = std::max<uint32>(t_Rows, 1);
+            m_Cut.Slices.clear();
+            m_Range.AppendSlices(m_Cut.Slices, std::min(Rows, MaxRowsPerSlice));
+            GroupIntoJobs(Rows);
+            return *this;
         }
 
         ParallelRange(const ParallelRange&) = delete;
@@ -328,6 +342,22 @@ namespace Fling
                 All.Cuts.push_back(std::make_unique<Cut>());
             }
             return *All.Cuts[All.Depth++];
+        }
+
+        /** A job takes neighbor slices until it has t_Rows rows: a new archetype's first chunks are small. */
+        void GroupIntoJobs(const size_t t_Rows)
+        {
+            m_Cut.Jobs.clear();
+            size_t Rows = t_Rows;
+            for (uint32 i = 0; i < m_Cut.Slices.size(); ++i)
+            {
+                if (Rows >= t_Rows)
+                {
+                    m_Cut.Jobs.push_back(i);
+                    Rows = 0;
+                }
+                Rows += m_Cut.Slices[i].End - m_Cut.Slices[i].Begin;
+            }
         }
 
         template <typename Fn>

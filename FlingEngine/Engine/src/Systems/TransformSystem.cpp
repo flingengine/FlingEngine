@@ -3,6 +3,8 @@
 #include "Systems/TransformSystem.h"
 #include "TransformUtil.h"
 
+#include <atomic>
+
 namespace Fling
 {
     namespace
@@ -18,18 +20,25 @@ namespace Fling
             }
         }
 
-        void QueueChildren(TransformWork& t_Work,
+        /** The roots that one job of the walk takes at least. */
+        constexpr size_t MinRootsPerJob = 32;
+
+        /** A big world is walked in about this many jobs. */
+        constexpr size_t TargetJobs = 64;
+
+        void QueueChildren(TransformWork::Walk& t_Walk,
                            const Entity t_Parent,
                            const Children& t_Children,
                            const glm::mat4& t_ParentWorld)
         {
             for (const Entity Child : t_Children.Value)
             {
-                t_Work.Pending.push_back(TransformWork::Item{Child, t_Parent, t_ParentWorld});
+                t_Walk.Pending.push_back(TransformWork::Item{Child, t_Parent, t_ParentWorld});
             }
         }
 
-        void WriteWorld(Context& ctx, const Entity t_Entity, const glm::mat4& t_World)
+        /** It can run in a job: a LocalToWorld that is missing goes on a list, to add later. */
+        void WriteWorld(Context& ctx, TransformWork::Walk& t_Walk, const Entity t_Entity, const glm::mat4& t_World)
         {
             if (LocalToWorld* Out = ctx.TryGet<LocalToWorld>(t_Entity))
             {
@@ -37,21 +46,30 @@ namespace Fling
             }
             else
             {
-                ctx.Add(t_Entity, LocalToWorld{t_World, 1});
+                t_Walk.Missing.push_back(TransformWork::NewWorld{t_Entity, t_World});
             }
+        }
+
+        /** Not in a job. */
+        void AddMissing(Context& ctx, TransformWork::Walk& t_Walk)
+        {
+            for (const TransformWork::NewWorld& New : t_Walk.Missing)
+            {
+                ctx.Add(New.Self, LocalToWorld{New.World, 1});
+            }
+            t_Walk.Missing.clear();
         }
 
         /**
          * Give every entity below the queued ones its matrix. A parent is always done before
-         * its children. Returns how many entities got a matrix.
+         * its children. Adds the number of entities that got a matrix to t_Walk.Done.
          */
-        size_t RunPending(Context& ctx, TransformWork& t_Work)
+        void RunPending(Context& ctx, TransformWork::Walk& t_Walk)
         {
-            size_t Done = 0;
-            while (!t_Work.Pending.empty())
+            while (!t_Walk.Pending.empty())
             {
-                const TransformWork::Item Item = t_Work.Pending.back();
-                t_Work.Pending.pop_back();
+                const TransformWork::Item Item = t_Walk.Pending.back();
+                t_Walk.Pending.pop_back();
 
                 // Parent is the one source of truth. A Children list that does not agree with it is ignored, so
                 // each entity is done one time and bad data cannot make a loop.
@@ -63,21 +81,70 @@ namespace Fling
                 }
 
                 const glm::mat4 World = Item.ParentWorld * TransformUtil::LocalMatrix(*Local);
-                WriteWorld(ctx, Item.Child, World);
-                ++Done;
+                WriteWorld(ctx, t_Walk, Item.Child, World);
+                ++t_Walk.Done;
                 if (const Children* Below = ctx.TryGet<const Children>(Item.Child))
                 {
-                    QueueChildren(t_Work, Item.Child, *Below, World);
+                    QueueChildren(t_Walk, Item.Child, *Below, World);
                 }
             }
-            return Done;
+        }
+
+        /**
+         * The entities below each root, parents first. Each entity is below one root (its
+         * Parent says which), so the roots are shared by the workers. Returns how many
+         * entities got a matrix.
+         */
+        size_t WalkRoots(Context& ctx, TransformWork& t_Work)
+        {
+            t_Work.Roots.clear();
+            for (auto [entity, local, children] : ctx.Query<const Transform, const Children>(Without<Parent>{}))
+            {
+                t_Work.Roots.push_back(TransformWork::Root{&local, &children, entity});
+            }
+
+            const size_t Count = t_Work.Roots.size();
+            const size_t Grain = Math::Max(MinRootsPerJob, Count / TargetJobs);
+            const size_t Jobs = JobSystem::JobCount(Count, Grain);
+            // One more than the jobs: the last one is for the serial walks after them
+            if (t_Work.Walks.size() < Jobs + 1)
+            {
+                t_Work.Walks.resize(Jobs + 1);
+            }
+            for (TransformWork::Walk& Walk : t_Work.Walks)
+            {
+                Walk.Done = 0;
+            }
+
+            JobSystem::ParallelFor(ctx.Jobs(),
+                                   Count,
+                                   Grain,
+                                   [&ctx, &t_Work, Grain](const size_t t_Begin, const size_t t_End)
+                                   {
+                                       TransformWork::Walk& Walk = t_Work.Walks[t_Begin / Grain];
+                                       for (size_t i = t_Begin; i < t_End; ++i)
+                                       {
+                                           const TransformWork::Root& Root = t_Work.Roots[i];
+                                           QueueChildren(
+                                               Walk, Root.Self, *Root.Below, TransformUtil::LocalMatrix(*Root.Local));
+                                           RunPending(ctx, Walk);
+                                       }
+                                   });
+
+            // In job order: the order of a serial walk
+            size_t Reached = 0;
+            for (TransformWork::Walk& Walk : t_Work.Walks)
+            {
+                AddMissing(ctx, Walk);
+                Reached += Walk.Done;
+            }
+            return Reached;
         }
     } // namespace
 
     void TransformSystem::FixedUpdate(Context& ctx) const
     {
         TransformWork& Work = ctx.Singleton<TransformWork>();
-        Work.Pending.clear();
 
         // 1. Roots: most entities. One pass over the two columns.
         ctx.ParallelForEach<const Transform, LocalToWorld>(
@@ -94,30 +161,45 @@ namespace Fling
             ctx.Add(entity, LocalToWorld{TransformUtil::LocalMatrix(local), 1});
         }
 
-        // 3. The entities below each root, parents first
-        size_t Reached = 0;
-        for (auto [entity, local, children] : ctx.Query<const Transform, const Children>(Without<Parent>{}))
-        {
-            QueueChildren(Work, entity, children, TransformUtil::LocalMatrix(local));
-            Reached += RunPending(ctx, Work);
-        }
+        // 3. The entities below each root
+        size_t Reached = WalkRoots(ctx, Work);
 
         // 4. A child whose parent is dead, or has no Transform, has nothing to be relative to: it is a root
-        size_t Expected = 0;
-        for (auto [entity, local, link] : ctx.Query<const Transform, const Parent>())
+        auto Links = ctx.ParallelQuery<const Transform, const Parent>();
+        std::atomic<size_t> Orphans{0};
+        Links.ForEach(
+            [&Orphans](auto& t_Chunk)
+            {
+                for (auto [entity, local, link] : t_Chunk)
+                {
+                    if (t_Chunk.template TryGet<const Transform>(link.Value) == nullptr)
+                    {
+                        Orphans.fetch_add(1, std::memory_order_relaxed);
+                    }
+                }
+            });
+        // A count: it is the same whatever order the jobs added to it
+        const size_t Expected = Links.Size() - Orphans.load(std::memory_order_relaxed);
+        if (Orphans.load(std::memory_order_relaxed) != 0)
         {
-            if (ctx.TryGet<const Transform>(link.Value) != nullptr)
+            TransformWork::Walk& Walk = Work.Walks.back();
+            Walk.Done = 0;
+            for (auto [entity, local, link] : ctx.Query<const Transform, const Parent>())
             {
-                ++Expected;
-                continue;
+                if (ctx.TryGet<const Transform>(link.Value) != nullptr)
+                {
+                    continue;
+                }
+                const glm::mat4 World = TransformUtil::LocalMatrix(local);
+                WriteWorld(ctx, Walk, entity, World);
+                if (const Children* Below = ctx.TryGet<const Children>(entity))
+                {
+                    QueueChildren(Walk, entity, *Below, World);
+                    RunPending(ctx, Walk);
+                }
             }
-            const glm::mat4 World = TransformUtil::LocalMatrix(local);
-            WriteWorld(ctx, entity, World);
-            if (const Children* Below = ctx.TryGet<const Children>(entity))
-            {
-                QueueChildren(Work, entity, *Below, World);
-                Reached += RunPending(ctx, Work);
-            }
+            AddMissing(ctx, Walk);
+            Reached += Walk.Done;
         }
 
         // 5. Every child was reached through Children, unless Children does not agree with Parent (a Parent
@@ -131,10 +213,12 @@ namespace Fling
                            "Their matrices are right, but slower to make. Set parents with HierarchyUtil::SetParent.",
                            Expected - Math::Min(Reached, Expected));
             }
+            TransformWork::Walk& Walk = Work.Walks.back();
             for (auto [entity, local, link] : ctx.Query<const Transform, const Parent>())
             {
-                WriteWorld(ctx, entity, TransformUtil::WorldFromParents(ctx, local, link.Value));
+                WriteWorld(ctx, Walk, entity, TransformUtil::WorldFromParents(ctx, local, link.Value));
             }
+            AddMissing(ctx, Walk);
         }
     }
 } // namespace Fling

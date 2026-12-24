@@ -360,6 +360,13 @@ namespace Fling
         }
 
         /**
+         * The workers, for a system that splits its own work with JobSystem::ParallelFor, when
+         * a loop over one query cannot (a walk down a tree). Null: run it on this thread.
+         * The compiler does not check what such a job writes: give each job its own entities.
+         */
+        JobSystem* Jobs() const { return m_Core.Jobs(); }
+
+        /**
          * As Query, for a loop that workers share: see ParallelRange. The result has Size,
          * ForEach(fn) and Collect<R>(fn). fn gets one ChunkContext for each run of rows.
          */
@@ -388,6 +395,20 @@ namespace Fling
         void ParallelForEach(const Fn& t_Fn, Filters... filters)
         {
             ParallelQuery<Ts...>(filters...).ForEach(t_Fn);
+        }
+
+        /**
+         * Query(...).Each on the workers: t_Fn takes (T&...) or (Entity, T&...), for one row.
+         *
+         *     ctx.ParallelEach<Transform, const Velocity>(
+         *         [dt](Transform& xf, const Velocity& velocity) { xf.Position += velocity.Value * dt; });
+         *
+         * The rules of ParallelForEach apply. Use that to read other entities.
+         */
+        template <typename... Ts, typename Fn, typename... Filters>
+        void ParallelEach(const Fn& t_Fn, Filters... filters)
+        {
+            ParallelForEach<Ts...>([&t_Fn](auto& t_Chunk) { t_Chunk.Each(t_Fn); }, filters...);
         }
 
         /**

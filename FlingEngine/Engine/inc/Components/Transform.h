@@ -65,9 +65,10 @@ namespace Fling
     static_assert(sizeof(LocalToWorld) == 68 && offsetof(LocalToWorld, Version) == 64);
 
     /**
-     * The work list of Engine.Transform: the children that wait for their matrix, each
-     * with the world matrix of its parent. Empty between ticks. It is a singleton so
-     * that the list keeps its memory, and the system allocates nothing in a steady tick.
+     * The lists of the hierarchy walk of Engine.Transform: the roots with children, and
+     * for each job the children it has not visited yet, each with the world matrix of its
+     * parent. It is a singleton so that the lists keep their memory, and the system
+     * allocates nothing in a steady tick.
      */
     struct TransformWork
     {
@@ -83,7 +84,34 @@ namespace Fling
             glm::mat4 ParentWorld{1.0f};
         };
 
-        std::vector<Item> Pending;
+        /** A root that has children. The pointers are good while its system runs. */
+        struct Root
+        {
+            const Transform* Local = nullptr;
+            const Children* Below = nullptr;
+            Entity Self = Entity::Null;
+        };
+
+        /** A matrix for an entity that has no LocalToWorld yet. */
+        struct NewWorld
+        {
+            Entity Self = Entity::Null;
+            glm::mat4 World{1.0f};
+        };
+
+        /** The lists of one walk down from roots. Each job of the walk has its own. */
+        struct Walk
+        {
+            std::vector<Item> Pending;
+            std::vector<NewWorld> Missing;
+            /** The entities below a root that got a matrix. */
+            size_t Done = 0;
+        };
+
+        std::vector<Root> Roots;
+
+        /** One for each job. It only grows, so the lists keep their memory. */
+        std::vector<Walk> Walks;
 
         /** True after the system logged that Parent and Children do not agree, so it logs one time. */
         bool WarnedOutOfStep = false;
