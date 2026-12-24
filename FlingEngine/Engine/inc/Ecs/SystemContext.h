@@ -408,7 +408,7 @@ namespace Fling
         template <typename... Ts, typename Fn, typename... Filters>
         void ParallelEach(const Fn& t_Fn, Filters... filters)
         {
-            ParallelForEach<Ts...>([&t_Fn](auto& t_Chunk) { t_Chunk.Each(t_Fn); }, filters...);
+            ParallelQuery<Ts...>(filters...).Each(t_Fn);
         }
 
         /**

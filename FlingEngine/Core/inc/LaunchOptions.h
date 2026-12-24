@@ -92,6 +92,8 @@ namespace Fling
      *   --workers N         N worker threads for the parallel loops of systems, 0 to 63. 0: each
      *                       loop runs on the thread of its system. The result is the same with
      *                       any number. Overrides [Engine] Workers
+     *   --parallel-min-us N A parallel loop that would take less than N microseconds runs on one
+     *                       thread. 0: split every loop. Overrides [Engine] ParallelMinUs
      *   --profile           Time the FLING_PROFILE_SCOPE scopes and print a table of them at exit
      *   --thread-jitter S:U --exec threaded only: sleep a random 0..U microseconds (seed S) before each wake
      *                       and after each publish on the game thread, and before each frame
@@ -189,6 +191,9 @@ namespace Fling
 
         /** --workers: the job system's worker threads. Empty: not on the command line. RunSettings checks the range. */
         std::optional<uint32> Workers;
+
+        /** --parallel-min-us. Empty: not on the command line. RunSettings checks the range. */
+        std::optional<uint32> ParallelMinUs;
 
         /** --thread-jitter: the seed and the longest sleep in microseconds. 0 microseconds means off. */
         uint32 JitterSeed = 0;

@@ -131,6 +131,8 @@ namespace
             if (workers >= 0)
             {
                 Jobs = std::make_unique<JobSystem>(static_cast<uint32>(workers));
+                // Split every loop, so that the workers take part whatever the loops cost
+                Jobs->SetMinParallelMicroseconds(0);
             }
         }
 
@@ -265,5 +267,41 @@ TEST_CASE("Engine.Transform gives the same matrices with any number of workers",
         }
         REQUIRE(matrices.size() == reference.size());
         REQUIRE(std::memcmp(matrices.data(), reference.data(), matrices.size() * sizeof(glm::mat4)) == 0);
+    }
+}
+
+TEST_CASE("A loop that chooses by cost gives the results of a serial loop", "[ecs][parallel]")
+{
+    std::vector<float> reference;
+    std::vector<Entity> collected;
+    // 1 us: the loops are shared after their first tick. The default: they may stay serial
+    for (const int threshold : {-1, 1, static_cast<int>(JobSystem::DefaultMinParallelMicroseconds)})
+    {
+        World world(threshold < 0 ? -1 : 3);
+        if (threshold > 0)
+        {
+            world.Jobs->SetMinParallelMicroseconds(static_cast<uint32>(threshold));
+        }
+        world.Systems.Add<ParallelSystem>();
+        Fill(world.Storage);
+        world.Start();
+        for (int tick = 0; tick < 6; ++tick)
+        {
+            world.Runner->RunTick(WorldRole::Play);
+        }
+
+        const Found& found = world.Storage.Singleton<Found>();
+        REQUIRE(found.Parallel == found.Serial);
+        REQUIRE(found.Switched == found.SwitchedSerial);
+        if (threshold < 0)
+        {
+            reference = Values(world.Storage);
+            collected = found.Parallel;
+            continue;
+        }
+        const std::vector<float> values = Values(world.Storage);
+        REQUIRE(values.size() == reference.size());
+        REQUIRE(std::memcmp(values.data(), reference.data(), values.size() * sizeof(float)) == 0);
+        REQUIRE(found.Parallel == collected);
     }
 }

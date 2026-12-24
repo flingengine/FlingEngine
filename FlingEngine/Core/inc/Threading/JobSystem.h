@@ -58,6 +58,31 @@ namespace Fling
         static constexpr uint32 DefaultMaxWorkers = 7;
 
         /**
+         * A loop that is estimated to take less than this on one thread does not wake a
+         * worker: to hand out jobs costs some microseconds. The parallel loops of queries
+         * (ParallelRange) use it. ParallelFor does not: its caller gives the grain.
+         */
+        static constexpr uint32 DefaultMinParallelMicroseconds = 30;
+
+        /** The measured cost of one loop in the code, which such a loop keeps between calls. */
+        struct LoopCost
+        {
+            /** Time for one row on the calling thread alone, in picoseconds. 0: not measured. */
+            std::atomic<uint64> SerialPicosPerRow{0};
+            /** The same, start to end, when the loop was shared with the workers. */
+            std::atomic<uint64> SharedPicosPerRow{0};
+            std::atomic<uint32> Calls{0};
+        };
+
+        /** 0: every loop is split, whatever it costs (tests of the split use it). */
+        void SetMinParallelMicroseconds(const uint32 t_Microseconds)
+        {
+            m_MinParallelMicroseconds.store(t_Microseconds, std::memory_order_relaxed);
+        }
+
+        uint32 MinParallelMicroseconds() const { return m_MinParallelMicroseconds.load(std::memory_order_relaxed); }
+
+        /**
          * Start the workers. With 0, every job runs on the calling thread. A worker that
          * the OS cannot start is left out.
          */
@@ -199,6 +224,8 @@ namespace Fling
 
         /** Goes up with each new batch, so a spinning worker sees it with no lock. */
         std::atomic<uint64> m_Pushed{0};
+
+        std::atomic<uint32> m_MinParallelMicroseconds{DefaultMinParallelMicroseconds};
 
         std::vector<std::shared_ptr<Thread>> m_Workers;
     };

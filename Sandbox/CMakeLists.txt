@@ -156,7 +156,7 @@ if( FLING_BUILD_TESTS )
                 -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}> -DROOT=${FLING_ROOT_DIR}
                 -DINPUT=Sandbox/Tests/Input/toggle_rotate_and_lights.input.jsonl -DINPUT_HAS_NO_MOUSE=ON
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/TickDumps/workers -DTICKS=90 -DSIM_HZ=30
-                "-DVARIANTS=--exec direct --workers 0|--exec direct --workers 1|--exec direct --workers 7|--exec inline --workers 7|--exec threaded --workers 0|--exec threaded --workers 7"
+                "-DVARIANTS=--exec direct --workers 0|--exec direct --workers 1 --parallel-min-us 0|--exec direct --workers 7 --parallel-min-us 0|--exec direct --workers 7|--exec inline --workers 7 --parallel-min-us 0|--exec threaded --workers 0|--exec threaded --workers 7 --parallel-min-us 0|--exec threaded --workers 7"
                 -P "${FLING_ROOT_DIR}/Sandbox/Tests/CompareExecModes.cmake"
         )
         set_tests_properties( "Sandbox: tick dump workers" PROPERTIES

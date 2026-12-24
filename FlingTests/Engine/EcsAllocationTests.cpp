@@ -245,6 +245,7 @@ TEST_CASE("A steady tick with a parallel loop takes no memory from the global he
 #else
     const uint32 workers = GENERATE(0u, 3u);
     JobSystem jobs(workers);
+    jobs.SetMinParallelMicroseconds(0);
     EntityStorage storage;
     SystemRegistry systems;
     systems.Add<TransformSystem>();

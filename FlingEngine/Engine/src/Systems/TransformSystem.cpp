@@ -147,13 +147,9 @@ namespace Fling
         TransformWork& Work = ctx.Singleton<TransformWork>();
 
         // 1. Roots: most entities. One pass over the two columns.
-        ctx.ParallelForEach<const Transform, LocalToWorld>(
-            [](auto& t_Chunk)
-            {
-                t_Chunk.Each([](const Transform& t_Local, LocalToWorld& t_Out)
-                             { SetWorld(t_Out, TransformUtil::LocalMatrix(t_Local)); });
-            },
-            Without<Parent>{});
+        ctx.ParallelEach<const Transform, LocalToWorld>([](const Transform& t_Local, LocalToWorld& t_Out)
+                                                        { SetWorld(t_Out, TransformUtil::LocalMatrix(t_Local)); },
+                                                        Without<Parent>{});
 
         // 2. Roots that are new this tick get their LocalToWorld at the end of the tick
         for (auto [entity, local] : ctx.Query<const Transform>(Without<Parent, LocalToWorld>{}))

@@ -451,8 +451,16 @@ ctx.ParallelForEach<Transform, const Velocity>(
     Without<Frozen>{});
 ```
 
-The function gets one `ChunkContext` for each run of rows (at most 256, of one
-storage chunk). Use `chunk.Each` or `for (auto [entity, a, b] : chunk)`.
+For a loop that only needs its own row, use the short form:
+
+```cpp
+ctx.ParallelEach<Transform, const Velocity>(
+    [dt](Transform& xf, const Velocity& velocity) { xf.Position += velocity.Value * dt; });
+```
+
+With `ParallelForEach`, the function gets one `ChunkContext` for each run of rows
+(at most 256, of one storage chunk). Use `chunk.Each` or
+`for (auto [entity, a, b] : chunk)`.
 
 | To | Use |
 | --- | --- |
@@ -475,11 +483,25 @@ The rules:
 - A query that needs a Sparse component (in `Ts` or `With`) does not compile.
 
 The result is the same, bit for bit, with any number of workers
-(`--workers N`). Use a parallel loop only where `--profile` shows that the
-system is slow: a loop of 256 rows or fewer runs on the system's thread, and a
-loop of a few thousand cheap rows gains little, because to wake a worker takes
-some microseconds. `Engine.Transform` (roots), `Graphics.PublishSnapshot`
-(meshes) and `Sandbox.Rotator` use one.
+(`--workers N`).
+
+The loop chooses how to run. It measures its cost, and a loop that would take
+less than `ParallelMinUs` microseconds (30 by default) stays on the system's
+thread. A longer one is shared, in jobs sized from that cost, and only while
+that is measured to be faster. Timing decides only which thread runs a row,
+never what `fn` gets. Three settings and
+one call change the choice:
+
+| | |
+| --- | --- |
+| `--workers 0` or `[Engine] Workers=0` | No worker threads: every loop is serial |
+| `--parallel-min-us N` or `[Engine] ParallelMinUs` | The threshold. 0 splits every loop, for tests |
+| `ctx.ParallelQuery<Ts...>().RowsPerJob(n)` | Fixed jobs of `n` rows, for a loop whose cost changes a lot from call to call |
+
+A loop that only adds or copies a few numbers is limited by memory and gains
+little. The automatic choice keeps it on one thread when that is faster. To walk a tree, where a job writes other
+entities, see `Engine.Transform`: it uses `JobSystem::ParallelFor` over the
+roots (`ctx.Jobs()`), which the compiler does not check.
 
 ## Threads, determinism, and rollback
 

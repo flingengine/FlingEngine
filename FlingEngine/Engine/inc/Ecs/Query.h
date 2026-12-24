@@ -404,6 +404,18 @@ namespace Fling
             std::array<std::byte*, GetCount == 0 ? 1 : GetCount> Columns{};
         };
 
+        /** The rows that AppendSlices makes slices of, with those that a per-row check skips. */
+        size_t RowCount() const
+        {
+            static_assert(CanSlice, "A query that needs a Sparse component cannot be cut into slices. Use Query.");
+            size_t rows = 0;
+            for (size_t a = 0; a < m_ArchCount; ++a)
+            {
+                rows += Detail::QueryRowLimit(m_RowStart, a);
+            }
+            return rows;
+        }
+
         /**
          * Append the query's rows to t_Out, in the order that the query visits them, as slices
          * of at most t_MaxRows rows. A slice does not cross a chunk. The slices depend only on

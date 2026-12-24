@@ -166,10 +166,12 @@ namespace Fling
         t_Out.Headless = t_Options.IsHeadless();
         t_Out.HeadlessFlag = t_Options.Offscreen ? "--offscreen" : "--null-render";
         t_Out.Workers = JobSystem::DefaultWorkerCount();
+        t_Out.ParallelMinUs = JobSystem::DefaultMinParallelMicroseconds;
 
         const NumberRange SimHzRange{.Min = SimRate::MinHz, .Max = SimRate::MaxHz, .Unit = "ticks a second"};
         const NumberRange MaxFpsRange{.Min = 1, .Max = MaxMaxFps, .AllowZero = true, .Unit = "frames a second"};
         const NumberRange WorkersRange{.Min = 0, .Max = JobSystem::MaxWorkers, .Unit = "worker threads"};
+        const NumberRange ParallelMinRange{.Min = 0, .Max = 1000000, .AllowZero = true, .Unit = "microseconds"};
         if (!PickExec(t_Options.Exec, t_Config.Exec, t_Out.Exec, t_Out.ExecSource, t_OutError) ||
             !PickNumber(t_Options.SimHz,
                         t_Config.SimHz,
@@ -219,6 +221,14 @@ namespace Fling
                         WorkersRange,
                         t_Out.Workers,
                         t_Out.WorkersSource,
+                        t_OutError) ||
+            !PickNumber(t_Options.ParallelMinUs,
+                        t_Config.ParallelMinUs,
+                        "parallel-min-us",
+                        Keys::ParallelMinUsKey,
+                        ParallelMinRange,
+                        t_Out.ParallelMinUs,
+                        t_Out.ParallelMinUsSource,
                         t_OutError))
         {
             return false;
@@ -307,7 +317,8 @@ namespace Fling
                OnOffName(FrustumCulling) + " (" + SettingSourceName(FrustumCullingSource) + "), occlusion culling " +
                OnOffName(OcclusionCulling) + " (" + SettingSourceName(OcclusionCullingSource) + "), gpu blend " +
                OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + "), workers " +
-               std::to_string(Workers) + " (" + SettingSourceName(WorkersSource) + ")";
+               std::to_string(Workers) + " (" + SettingSourceName(WorkersSource) + "), parallel min " +
+               std::to_string(ParallelMinUs) + " us (" + SettingSourceName(ParallelMinUsSource) + ")";
     }
 
     uint32 LimiterFps(const uint32 t_MaxFps,

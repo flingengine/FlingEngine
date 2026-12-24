@@ -9,7 +9,10 @@
 #include "Threading/JobSystem.h"
 
 #include <algorithm>
+#include <atomic>
+#include <bit>
 #include <cassert>
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <type_traits>
@@ -196,13 +199,19 @@ namespace Fling
      * A query whose rows are shared by the workers of a JobSystem. Made by
      * ctx.ParallelQuery, and used where it is made: it cannot be moved or kept.
      *
-     * The rows are cut into slices of at most MaxRowsPerSlice rows of one chunk, and the
-     * slices are grouped into jobs: at least MaxRowsPerSlice rows each, and more for a big
-     * query, so that there are about TargetJobs of them. A job of a few cheap rows costs
-     * more to hand out than to run. RowsPerJob changes this for expensive rows. The split
-     * depends only on the storage, never on the workers, so a loop that writes only its
-     * own rows gives the same bits with any number of workers. A query with one job runs
-     * on the calling thread and wakes no worker.
+     * The loop scales itself, so most loops need no setting:
+     *
+     * - The rows are cut into slices of one chunk: about TargetJobs of them, from
+     *   MinRowsPerSlice to MaxRowsPerSlice rows. t_Fn gets one slice at a time, and the
+     *   slices depend only on the storage.
+     * - The loop measures what it costs. A loop that is estimated to take less than
+     *   JobSystem::MinParallelMicroseconds runs on the calling thread and wakes no worker.
+     *   A longer one is shared, in jobs big enough to be worth handing out, and stays
+     *   shared only while that is measured to be faster than one thread.
+     * - With no workers, the loop is a plain serial loop.
+     *
+     * Timing decides only which thread runs a slice, never what the slices are. So a loop
+     * that writes only its own rows gives the same bits with any number of workers.
      *
      * After the first use on a thread, a loop allocates nothing (Collect does, for its list).
      */
@@ -212,34 +221,25 @@ namespace Fling
     public:
         static constexpr uint32 MaxRowsPerSlice = 256;
 
+        static constexpr uint32 MinRowsPerSlice = 16;
+
         /** A big query is cut into about this many jobs: enough to even out the threads. */
         static constexpr size_t TargetJobs = 64;
+
+        /** A loop that chooses by cost tries the slower way again after this many calls. */
+        static constexpr uint32 ProbeCalls = 64;
+
+        /** The first calls of a loop run on one thread: the first one has cold caches. */
+        static constexpr uint32 WarmupCalls = 2;
+
+        /** A serial try of a loop that is much faster shared happens only if it takes less than this. */
+        static constexpr uint32 MaxProbeMicroseconds = 500;
 
         using Chunk = ChunkContext<A, Range>;
 
         ParallelRange(const Detail::ParallelReads& t_Reads, JobSystem* t_Jobs, Range&& t_Range)
-            : m_Reads(t_Reads), m_Jobs(t_Jobs), m_Range(std::move(t_Range)), m_Cut(Borrow())
+            : m_Reads(t_Reads), m_Jobs(t_Jobs), m_Range(std::move(t_Range)), m_Rows(m_Range.RowCount()), m_Cut(Borrow())
         {
-            m_Range.AppendSlices(m_Cut.Slices, MaxRowsPerSlice);
-            const size_t Total = m_Cut.Slices.empty() ? 0
-                                                      : m_Cut.Slices.back().FirstRow +
-                                                            (m_Cut.Slices.back().End - m_Cut.Slices.back().Begin);
-            GroupIntoJobs(std::max<size_t>(MaxRowsPerSlice, Total / TargetJobs));
-        }
-
-        /**
-         * Give each job about t_Rows rows, for a loop whose rows cost a lot: with the default,
-         * MaxRowsPerSlice rows or fewer run on one thread. 1 makes one job for each row.
-         *
-         *     ctx.ParallelQuery<Path, const Goal>().RowsPerJob(8).ForEach(FindPaths);
-         */
-        ParallelRange& RowsPerJob(const uint32 t_Rows)
-        {
-            const uint32 Rows = std::max<uint32>(t_Rows, 1);
-            m_Cut.Slices.clear();
-            m_Range.AppendSlices(m_Cut.Slices, std::min(Rows, MaxRowsPerSlice));
-            GroupIntoJobs(Rows);
-            return *this;
         }
 
         ParallelRange(const ParallelRange&) = delete;
@@ -252,13 +252,36 @@ namespace Fling
             --Buffers().Depth;
         }
 
+        /**
+         * Turn the automatic choice off, and give each job about t_Rows rows. Only for a loop
+         * whose cost the measurement cannot follow: rows that cost much more in one call than
+         * in the call before, or few rows that each cost a lot. 1 makes one job for each row.
+         *
+         *     ctx.ParallelQuery<Path, const Goal>().RowsPerJob(1).ForEach(FindPaths);
+         */
+        ParallelRange& RowsPerJob(const uint32 t_Rows)
+        {
+            m_RowsPerJob = std::max<uint32>(t_Rows, 1);
+            m_Cut.Slices.clear();
+            return *this;
+        }
+
         /** The rows of the query. */
         size_t Size() const
         {
             static_assert(!Range::ChecksRows, "Rows of a Sparse or Enableable query can be skipped: use Collect");
-            return m_Cut.Slices.empty()
-                       ? 0
-                       : m_Cut.Slices.back().FirstRow + (m_Cut.Slices.back().End - m_Cut.Slices.back().Begin);
+            return m_Rows;
+        }
+
+        /**
+         * Call t_Fn(T&...) or t_Fn(Entity, T&...) for every row (ctx.ParallelEach). When the
+         * loop stays on this thread it is Query(...).Each, with no slices to cut.
+         */
+        template <typename Fn>
+        void Each(const Fn& t_Fn) const
+        {
+            Choose([this, &t_Fn]() { m_Range.Each(t_Fn); },
+                   [this, &t_Fn](const size_t t_Slice) { m_Range.EachInSlice(m_Cut.Slices[t_Slice], t_Fn); });
         }
 
         /** Call t_Fn(chunk) for every slice, on the workers and this thread, and wait. */
@@ -284,22 +307,31 @@ namespace Fling
         {
             static_assert(std::is_invocable_v<const Fn&, Chunk&, ChunkOutput<R>&>,
                           "The loop takes (auto& chunk, Fling::ChunkOutput<R>& out), and cannot be mutable.");
-            std::vector<std::vector<R>> Parts(m_Cut.Slices.size());
-            ForEachSlice(
-                [this, &t_Fn, &Parts](const size_t t_Slice)
-                {
-                    Chunk Rows(m_Range, m_Cut.Slices[t_Slice], m_Reads);
-                    ChunkOutput<R> Out(Parts[t_Slice]);
-                    t_Fn(Rows, Out);
-                });
-
+            CutSlices();
             std::vector<R> All;
+            std::vector<std::vector<R>> Parts(m_Cut.Slices.size());
+            const auto RunSlice = [this, &t_Fn](const size_t t_Slice, std::vector<R>& t_Out)
+            {
+                Chunk Rows(m_Range, m_Cut.Slices[t_Slice], m_Reads);
+                ChunkOutput<R> Out(t_Out);
+                t_Fn(Rows, Out);
+            };
+            Choose(
+                [this, &RunSlice, &All]()
+                {
+                    for (size_t s = 0; s < m_Cut.Slices.size(); ++s)
+                    {
+                        RunSlice(s, All);
+                    }
+                },
+                [&RunSlice, &Parts](const size_t t_Slice) { RunSlice(t_Slice, Parts[t_Slice]); });
+
             size_t Count = 0;
             for (const std::vector<R>& Part : Parts)
             {
                 Count += Part.size();
             }
-            All.reserve(Count);
+            All.reserve(All.size() + Count);
             for (std::vector<R>& Part : Parts)
             {
                 for (R& Each : Part)
@@ -345,7 +377,7 @@ namespace Fling
         }
 
         /** A job takes neighbor slices until it has t_Rows rows: a new archetype's first chunks are small. */
-        void GroupIntoJobs(const size_t t_Rows)
+        void GroupIntoJobs(const size_t t_Rows) const
         {
             m_Cut.Jobs.clear();
             size_t Rows = t_Rows;
@@ -360,27 +392,162 @@ namespace Fling
             }
         }
 
+        static int64 NowNanoseconds()
+        {
+            // The wall clock, not PlatformTime: it only chooses which threads do the work
+            return std::chrono::duration_cast<std::chrono::nanoseconds>(
+                       std::chrono::steady_clock::now().time_since_epoch())
+                .count();
+        }
+
+        void CutSlices() const
+        {
+            if (m_Cut.Slices.empty())
+            {
+                const size_t Rows = m_RowsPerJob != 0
+                                        ? std::min(m_RowsPerJob, MaxRowsPerSlice)
+                                        : std::clamp<size_t>(m_Rows / TargetJobs, MinRowsPerSlice, MaxRowsPerSlice);
+                m_Range.AppendSlices(m_Cut.Slices, static_cast<uint32>(Rows));
+            }
+        }
+
+        /** t_Whole on this thread, as a job would run it. */
+        template <typename Fn>
+        static void RunHere(const Fn& t_Whole)
+        {
+            JobSystem::ParallelFor(nullptr, 1, 1, [&t_Whole](size_t, size_t) { t_Whole(); });
+        }
+
+        /** The slices in jobs of t_Rows rows. */
+        template <typename Fn>
+        void RunShared(const Fn& t_Fn, const size_t t_Rows) const
+        {
+            GroupIntoJobs(t_Rows);
+            const std::vector<uint32>& Jobs = m_Cut.Jobs;
+            const size_t Slices = m_Cut.Slices.size();
+            m_Jobs->ParallelFor(Jobs.size(),
+                                1,
+                                [&](const size_t t_Begin, const size_t t_End)
+                                {
+                                    const size_t Last = t_End < Jobs.size() ? Jobs[t_End] : Slices;
+                                    for (size_t s = Jobs[t_Begin]; s < Last; ++s)
+                                    {
+                                        t_Fn(s);
+                                    }
+                                });
+        }
+
         template <typename Fn>
         void ForEachSlice(const Fn& t_Fn) const
         {
-            const std::vector<uint32>& Jobs = m_Cut.Jobs;
-            const size_t Slices = m_Cut.Slices.size();
-            JobSystem::ParallelFor(m_Jobs,
-                                   Jobs.size(),
-                                   1,
-                                   [&](const size_t t_Begin, const size_t t_End)
-                                   {
-                                       const size_t Last = t_End < Jobs.size() ? Jobs[t_End] : Slices;
-                                       for (size_t s = Jobs[t_Begin]; s < Last; ++s)
-                                       {
-                                           t_Fn(s);
-                                       }
-                                   });
+            Choose(
+                [this, &t_Fn]()
+                {
+                    CutSlices();
+                    for (size_t s = 0; s < m_Cut.Slices.size(); ++s)
+                    {
+                        t_Fn(s);
+                    }
+                },
+                t_Fn);
+        }
+
+        /**
+         * Run the loop: all of it on this thread (t_Whole), or slice by slice on the workers
+         * too (t_Slice).
+         */
+        template <typename Whole, typename Fn>
+        void Choose(const Whole& t_Whole, const Fn& t_Fn) const
+        {
+            // Nothing to decide, and nothing to measure
+            if (m_Jobs == nullptr || m_Jobs->WorkerCount() == 0 || m_Rows == 0)
+            {
+                RunHere(t_Whole);
+                return;
+            }
+            const uint32 MinMicroseconds = m_Jobs->MinParallelMicroseconds();
+            if (m_RowsPerJob != 0 || MinMicroseconds == 0)
+            {
+                CutSlices();
+                RunShared(t_Fn, m_RowsPerJob != 0 ? m_RowsPerJob : std::max<size_t>(m_Rows / TargetJobs, 1));
+                return;
+            }
+
+            // One for each loop in the code, as each has its own Fn
+            static JobSystem::LoopCost s_Cost;
+            const uint64 Serial = s_Cost.SerialPicosPerRow.load(std::memory_order_relaxed);
+            const uint64 Shared = s_Cost.SharedPicosPerRow.load(std::memory_order_relaxed);
+            const uint64 MinPicos = static_cast<uint64>(MinMicroseconds) * 1'000'000;
+            const uint32 Call = s_Cost.Calls.fetch_add(1, std::memory_order_relaxed);
+            const bool bShare = Call >= WarmupCalls && ShouldShare(Call, Serial, Shared, MinPicos);
+
+            const int64 Start = NowNanoseconds();
+            if (bShare)
+            {
+                CutSlices();
+                // A job of a quarter of the threshold is worth handing out
+                RunShared(t_Fn, std::max<size_t>({m_Rows / TargetJobs, MinPicos / 4 / Serial, 1}));
+            }
+            else
+            {
+                RunHere(t_Whole);
+            }
+            const uint64 Taken = static_cast<uint64>(NowNanoseconds() - Start);
+
+            std::atomic<uint64>& Cost = bShare ? s_Cost.SharedPicosPerRow : s_Cost.SerialPicosPerRow;
+            const uint64 Before = bShare ? Shared : Serial;
+            const uint64 Measured = std::max<uint64>(Taken * 1000 / m_Rows, 1);
+            // A slow sample can be a cold cache or a preempted thread, so a fast one counts in full
+            Cost.store(Before == 0 || Measured < Before ? Measured : (Before + Measured) / 2,
+                       std::memory_order_relaxed);
+        }
+
+        /** Often while the loop is new, as its first samples are the least good. */
+        static constexpr bool IsProbeCall(const uint32 t_Call)
+        {
+            return t_Call >= ProbeCalls ? t_Call % ProbeCalls == 0 : t_Call >= 4 && std::has_single_bit(t_Call);
+        }
+
+        /**
+         * Share the loop only when that is faster. It is measured both ways: the other way
+         * gets two calls at 4, 8, 16 and 32, then every ProbeCalls calls, so a change of
+         * the world or the machine shows.
+         */
+        bool
+        ShouldShare(const uint32 t_Call, const uint64 t_Serial, const uint64 t_Shared, const uint64 t_MinPicos) const
+        {
+            // Not measured yet, or too short to be worth a wake
+            if (t_Serial == 0 || t_Serial * m_Rows < t_MinPicos)
+            {
+                return false;
+            }
+            if (t_Shared == 0)
+            {
+                return true;
+            }
+            // Sharing keeps other cores busy, so it must win by a fifth, not by the noise
+            const bool bFaster = t_Shared + t_Shared / 4 < t_Serial;
+            // Two calls in a row: the first finds the rows in the caches of the other way, so only
+            // the second is a fair sample
+            const bool bProbe = IsProbeCall(t_Call) || IsProbeCall(t_Call - 1);
+            if (!bProbe)
+            {
+                return bFaster;
+            }
+            // Never run a long loop on one thread only to measure it: that is a hitch
+            const bool bProbeSerialIsCheap =
+                t_Serial < 2 * t_Shared || t_Serial * m_Rows < static_cast<uint64>(MaxProbeMicroseconds) * 1'000'000;
+            return bFaster ? !bProbeSerialIsCheap : true;
         }
 
         const Detail::ParallelReads m_Reads;
         JobSystem* m_Jobs;
         Range m_Range;
+        /** The rows of the query, with those that a per-row check skips. */
+        size_t m_Rows;
+        /** Empty until a loop needs the slices. */
         Cut& m_Cut;
+        /** RowsPerJob. 0: the loop chooses. */
+        uint32 m_RowsPerJob = 0;
     };
 } // namespace Fling
