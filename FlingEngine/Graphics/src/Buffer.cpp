@@ -1,4 +1,5 @@
 #include "Buffer.h"
+#include "GpuProfiler.h"
 #include "GraphicsHelpers.h"
 #include "Logger.h"
 #include "LogicalDevice.h"
@@ -102,6 +103,7 @@ namespace Fling
 		{
 			F_LOG_FATAL("Failed to alocate buffer memory!");
 		}
+		GpuProfiler::OnMemoryAllocated(AllocInfo.allocationSize);
 
 		//Map this buffer and copy the data to the given data pointer if one was specified
 		if (t_Data)

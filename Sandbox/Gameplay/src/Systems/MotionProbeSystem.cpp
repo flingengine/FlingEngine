@@ -1,4 +1,5 @@
 #include "Logger.h"
+#include "Profiler.h"
 #include "Systems/MotionProbeSystem.h"
 
 #include <cmath>
@@ -14,6 +15,10 @@ namespace Sandbox
     {
         const Fling::RenderSnapshot& snapshot = ctx.Singleton<const Fling::RenderSnapshot>();
         MotionProbe& probe = ctx.Singleton<MotionProbe>();
+
+        // The system has a scope already. This one leaves out the rest of Update, and shows how a game adds its own
+        FLING_PROFILE_SCOPE("Sandbox.MotionProbe.Measure");
+        FLING_PROFILE_COUNTER("Sandbox.ProbedMeshes", snapshot.Meshes.size());
 
         // The same meshes in the same order as the last frame (a spawn or a removal skips one frame)
         const bool same = probe.Keys.size() == snapshot.Meshes.size();

@@ -1,0 +1,491 @@
+#include "Profiling/ProfileCapture.h"
+#include "Profiling/ProfilerBackend.h"
+#include "Strings/String.h"
+#include "Strings/StringUtils.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <exception>
+#include <fstream>
+#include <map>
+#include <span>
+#include <vector>
+
+using namespace Fling;
+
+namespace
+{
+    /** The exit codes, for scripts. */
+    enum Result : int
+    {
+        Success = 0,
+        /** check-order found an error. */
+        Failed = 1,
+        /** The arguments or a file are not usable, or there was nothing to check. */
+        CannotRun = 2,
+    };
+
+    constexpr const char* Usage =
+        "FlingProf reads profile captures (Skills/profiling.md).\n"
+        "\n"
+        "  FlingProf summary <capture> [--json]      The numbers of a run. --json: for scripts and agents\n"
+        "  FlingProf frame <capture> <N>             Every scope of frame N, on each thread and the GPU\n"
+        "  FlingProf scope <capture> <name>          One scope over time\n"
+        "  FlingProf diff <a>... --vs <b>... [--all] Compare two builds. Give 3 or more runs of each, so that\n"
+        "                                            noise is not reported. --all: the rows with no change too\n"
+        "  FlingProf check-order <capture>           Did the systems run in the declared order? 0: yes, 1: no\n"
+        "  FlingProf export <capture> <out.json>     A trace for https://ui.perfetto.dev\n";
+
+    double Ms(const int64 t_Ns)
+    {
+        return static_cast<double>(t_Ns) * 1e-6;
+    }
+
+    bool Load(const StringView t_Path, ProfileCapture& t_Out)
+    {
+        String Error;
+        if (!ProfileCapture::Load(t_Path, t_Out, Error))
+        {
+            std::fprintf(stderr, "%s\n", Error.c_str());
+            return false;
+        }
+        if (!t_Out.Complete)
+        {
+            std::fprintf(stderr, "%s: the run ended before the capture did\n", String(t_Path).c_str());
+        }
+        if (t_Out.UnknownBlocks > 0)
+        {
+            std::fprintf(stderr,
+                         "%s: a newer build made it, with data that this FlingProf does not know\n",
+                         String(t_Path).c_str());
+        }
+        if (const uint64 Dropped = t_Out.DroppedEvents(); Dropped > 0)
+        {
+            std::fprintf(stderr,
+                         "%s: %llu events were lost (a buffer was full)\n",
+                         String(t_Path).c_str(),
+                         static_cast<unsigned long long>(Dropped));
+        }
+        return true;
+    }
+
+    void PrintTimes(const StringView t_What, const ProfileTimes& t_Times)
+    {
+        if (t_Times.Count > 0)
+        {
+            std::printf("%-12s %8llu  avg %9.4f  p50 %9.4f  p95 %9.4f  p99 %9.4f  max %9.4f ms\n",
+                        String(t_What).c_str(),
+                        static_cast<unsigned long long>(t_Times.Count),
+                        t_Times.AverageMs,
+                        t_Times.P50Ms,
+                        t_Times.P95Ms,
+                        t_Times.P99Ms,
+                        t_Times.MaxMs);
+        }
+    }
+
+    ProfileTimes TimesOf(const std::vector<const ProfileCapture::Scope*>& t_Scopes)
+    {
+        std::vector<int64> Durations;
+        for (const ProfileCapture::Scope* Each : t_Scopes)
+        {
+            Durations.push_back(Each->DurationNs);
+        }
+        return ProfileTimes::Of(std::move(Durations));
+    }
+
+    void PrintTable(const std::vector<ProfileScopeStats>& t_Table, const StringView t_Title)
+    {
+        if (t_Table.empty())
+        {
+            return;
+        }
+        std::printf("\n%-40s %9s %10s %10s %9s %9s %9s\n",
+                    String(t_Title).c_str(),
+                    "calls",
+                    "self ms",
+                    "total ms",
+                    "avg",
+                    "max",
+                    "allocs");
+        for (size_t i = 0; i < std::min<size_t>(t_Table.size(), 40); ++i)
+        {
+            const ProfileScopeStats& Each = t_Table[i];
+            std::printf("%-40s %9llu %10.3f %10.3f %9.4f %9.4f %9llu\n",
+                        Each.Name.c_str(),
+                        static_cast<unsigned long long>(Each.Calls),
+                        Ms(Each.SelfNs),
+                        Ms(Each.TotalNs),
+                        Ms(Each.TotalNs) / static_cast<double>(Each.Calls),
+                        Ms(Each.MaxNs),
+                        static_cast<unsigned long long>(Each.SelfAllocations));
+        }
+    }
+
+    int Summary(const ProfileCapture& t_Capture, const bool t_Json)
+    {
+        if (t_Json)
+        {
+            std::printf("%s", SummarizeCapture(t_Capture).c_str());
+            return Success;
+        }
+        for (const auto& [Key, Value] : t_Capture.Metadata)
+        {
+            std::printf("%-18s %s\n", Key.c_str(), Value.c_str());
+        }
+        std::printf("\n");
+        PrintTimes("frames", TimesOf(t_Capture.Find(ProfilerBackend::FrameScope)));
+        PrintTimes("ticks", TimesOf(t_Capture.Find(ProfilerBackend::TickScope)));
+        std::vector<int64> GpuFrames;
+        for (const auto& [Frame, DurationNs] : ProfileGpuFrames(t_Capture))
+        {
+            GpuFrames.push_back(DurationNs);
+        }
+        PrintTimes("gpu frames", ProfileTimes::Of(std::move(GpuFrames)));
+        PrintTable(ProfileScopeTable(t_Capture), "scope");
+        PrintTable(ProfileScopeTable(t_Capture, true), "gpu pass");
+
+        std::printf("\n%-40s %9s %9s %9s %12s\n", "thread", "scopes", "allocs", "frees", "bytes");
+        for (const ProfileCapture::ThreadData& Each : t_Capture.Threads)
+        {
+            std::printf("%-40s %9zu %9llu %9llu %12llu\n",
+                        Each.Name.c_str(),
+                        Each.Scopes.size(),
+                        static_cast<unsigned long long>(Each.Allocations),
+                        static_cast<unsigned long long>(Each.Frees),
+                        static_cast<unsigned long long>(Each.AllocatedBytes));
+        }
+
+        std::map<StringView, double> LastValues;
+        for (const ProfileCapture::Sample& Each : t_Capture.Samples)
+        {
+            LastValues[t_Capture.Names[Each.Name]] = Each.Value;
+        }
+        if (!LastValues.empty())
+        {
+            std::printf("\n%-40s %12s\n", "counter", "last");
+        }
+        for (const auto& [Name, Value] : LastValues)
+        {
+            std::printf("%-40s %12.6g\n", String(Name).c_str(), Value);
+        }
+        return Success;
+    }
+
+    void PrintScope(const ProfileCapture& t_Capture, const ProfileCapture::Scope& t_Scope, const int64 t_FromNs)
+    {
+        const String Name = String(t_Scope.Depth * 2, ' ') + t_Capture.NameOf(t_Scope) +
+                            (t_Scope.Number != 0 ? " " + std::to_string(t_Scope.Number) : "");
+        std::printf("  %9.4f  %9.4f  %9.4f  %7u  %s\n",
+                    Ms(t_Scope.StartNs - t_FromNs),
+                    Ms(t_Scope.DurationNs),
+                    Ms(t_Scope.SelfNs),
+                    t_Scope.SelfAllocations,
+                    Name.c_str());
+    }
+
+    int Frame(const ProfileCapture& t_Capture, const uint32 t_Number)
+    {
+        const std::vector<const ProfileCapture::Scope*> Frames = t_Capture.Find(ProfilerBackend::FrameScope);
+        const auto Found = std::ranges::find_if(
+            Frames, [&](const ProfileCapture::Scope* t_Each) { return t_Each->Number == t_Number; });
+        if (Found == Frames.end())
+        {
+            if (Frames.empty())
+            {
+                std::fprintf(stderr, "The capture has no frames\n");
+            }
+            else
+            {
+                std::fprintf(stderr,
+                             "No frame %u: the capture has %llu to %llu\n",
+                             t_Number,
+                             static_cast<unsigned long long>(Frames.front()->Number),
+                             static_cast<unsigned long long>(Frames.back()->Number));
+            }
+            return CannotRun;
+        }
+        const ProfileCapture::Scope& Whole = **Found;
+        std::printf("Frame %u: %.4f ms\n", t_Number, Ms(Whole.DurationNs));
+        std::printf("  %9s  %9s  %9s  %7s\n", "start ms", "ms", "self ms", "allocs");
+        for (const ProfileCapture::ThreadData& Thread : t_Capture.Threads)
+        {
+            bool bTitle = false;
+            for (const ProfileCapture::Scope& Each : Thread.Scopes)
+            {
+                if (Each.StartNs <= Whole.EndNs() && Each.EndNs() >= Whole.StartNs)
+                {
+                    if (!bTitle)
+                    {
+                        std::printf("%s\n", Thread.Name.c_str());
+                        bTitle = true;
+                    }
+                    PrintScope(t_Capture, Each, Whole.StartNs);
+                }
+            }
+        }
+        bool bTitle = false;
+        for (const ProfileCapture::Scope& Each : t_Capture.Gpu.Scopes)
+        {
+            if (Each.Number == t_Number)
+            {
+                if (!bTitle)
+                {
+                    std::printf("GPU (the passes of this frame)\n");
+                    bTitle = true;
+                }
+                PrintScope(t_Capture, Each, Whole.StartNs);
+            }
+        }
+        return Success;
+    }
+
+    int Scope(const ProfileCapture& t_Capture, const StringView t_Name)
+    {
+        std::vector<const ProfileCapture::Scope*> Calls = t_Capture.Find(t_Name);
+        for (const ProfileCapture::Scope& Each : t_Capture.Gpu.Scopes)
+        {
+            if (t_Capture.NameOf(Each) == t_Name)
+            {
+                Calls.push_back(&Each);
+            }
+        }
+        if (Calls.empty())
+        {
+            std::fprintf(stderr, "No scope '%s'. Names with it:\n", String(t_Name).c_str());
+            for (const String& Each : t_Capture.Names)
+            {
+                if (!Each.empty() && Each.find(t_Name) != String::npos)
+                {
+                    std::fprintf(stderr, "  %s\n", Each.c_str());
+                }
+            }
+            return CannotRun;
+        }
+        PrintTimes("calls", TimesOf(Calls));
+
+        // Where it runs, by the scope around it
+        std::map<String, uint64> Around;
+        const auto CountParents = [&](const ProfileCapture::ThreadData& t_Thread)
+        {
+            for (const ProfileCapture::Scope& Each : t_Thread.Scopes)
+            {
+                if (t_Capture.NameOf(Each) == t_Name)
+                {
+                    ++Around[t_Thread.Name + " / " +
+                             (Each.Parent == ProfileCapture::NoParent
+                                  ? String("(top)")
+                                  : t_Capture.NameOf(t_Thread.Scopes[Each.Parent]))];
+                }
+            }
+        };
+        std::ranges::for_each(t_Capture.Threads, CountParents);
+        CountParents(t_Capture.Gpu);
+        for (const auto& [Where, Count] : Around)
+        {
+            std::printf("in %-40s %8llu\n", Where.c_str(), static_cast<unsigned long long>(Count));
+        }
+
+        constexpr int64 Parts = 20;
+        std::vector<std::vector<int64>> ByTime(Parts);
+        const int64 LengthNs = std::max<int64>(t_Capture.DurationNs, 1);
+        for (const ProfileCapture::Scope* Each : Calls)
+        {
+            const int64 Part = std::clamp<int64>(Each->StartNs * Parts / LengthNs, 0, Parts - 1);
+            ByTime[static_cast<size_t>(Part)].push_back(Each->DurationNs);
+        }
+        std::printf("\n%10s %8s %9s %9s %9s\n", "from ms", "calls", "avg", "p95", "max");
+        for (int64 i = 0; i < Parts; ++i)
+        {
+            const ProfileTimes Times = ProfileTimes::Of(ByTime[static_cast<size_t>(i)]);
+            std::printf("%10.1f %8llu %9.4f %9.4f %9.4f\n",
+                        Ms(LengthNs * i / Parts),
+                        static_cast<unsigned long long>(Times.Count),
+                        Times.AverageMs,
+                        Times.P95Ms,
+                        Times.MaxMs);
+        }
+        return Success;
+    }
+
+    int Diff(const std::span<const StringView> t_Args)
+    {
+        std::vector<ProfileCapture> Sides[2];
+        size_t Side = 0;
+        bool bAll = false;
+        for (const StringView Each : t_Args)
+        {
+            if (Each == "--vs")
+            {
+                Side = 1;
+            }
+            else if (Each == "--all")
+            {
+                bAll = true;
+            }
+            else if (!Load(Each, Sides[Side].emplace_back()))
+            {
+                return CannotRun;
+            }
+        }
+        if (Sides[0].empty() || Sides[1].empty())
+        {
+            std::fprintf(stderr, "diff needs captures of two builds: FlingProf diff a1 a2 a3 --vs b1 b2 b3\n");
+            return CannotRun;
+        }
+        for (const StringView Key : {"build", "gpu", "level", "settings", "platform"})
+        {
+            const auto ValueOf = [Key](const ProfileCapture& t_Capture)
+            {
+                const auto Found = t_Capture.Metadata.find(String(Key));
+                return Found != t_Capture.Metadata.end() ? Found->second : String{};
+            };
+            const String First = ValueOf(Sides[0].front());
+            for (const std::vector<ProfileCapture>& Captures : Sides)
+            {
+                if (std::ranges::any_of(Captures,
+                                        [&](const ProfileCapture& t_Each) { return ValueOf(t_Each) != First; }))
+                {
+                    std::printf("Warning: the runs do not have the same '%s'\n", String(Key).c_str());
+                    break;
+                }
+            }
+        }
+
+        size_t Changes = 0;
+        size_t Unknown = 0;
+        std::printf("%-9s %-52s %12s %12s %8s\n", "", "metric", "a", "b", "change");
+        for (const ProfileDiffRow& Row : DiffProfiles(Sides[0], Sides[1]))
+        {
+            Changes += Row.Change == ProfileChange::Slower || Row.Change == ProfileChange::Faster ? 1 : 0;
+            Unknown += Row.Change == ProfileChange::Unknown ? 1 : 0;
+            if (Row.Change == ProfileChange::None && !bAll)
+            {
+                continue;
+            }
+            const bool bTime = Row.Unit == "ms";
+            StringView Word = "same";
+            switch (Row.Change)
+            {
+            case ProfileChange::Slower:
+                Word = bTime ? "SLOWER" : "MORE";
+                break;
+            case ProfileChange::Faster:
+                Word = bTime ? "FASTER" : "FEWER";
+                break;
+            case ProfileChange::Unknown:
+                Word = "maybe";
+                break;
+            case ProfileChange::None:
+                break;
+            }
+            char Percent[16] = "new";
+            if (Row.A != 0.0)
+            {
+                std::snprintf(Percent, sizeof(Percent), "%+.1f%%", (Row.B - Row.A) / Row.A * 100.0);
+            }
+            std::printf("%-9s %-52s %12.4f %12.4f %8s %s\n",
+                        String(Word).c_str(),
+                        Row.Metric.c_str(),
+                        Row.A,
+                        Row.B,
+                        Percent,
+                        String(Row.Unit).c_str());
+        }
+        if (Unknown > 0)
+        {
+            std::printf("%zu numbers differ, but noise can do that: give %zu or more runs of each build\n",
+                        Unknown,
+                        MinDiffRuns);
+        }
+        else
+        {
+            std::printf(Changes == 0 ? "No change\n" : "%zu changes\n", Changes);
+        }
+        return Success;
+    }
+
+    int CheckOrder(const ProfileCapture& t_Capture)
+    {
+        const ProfileOrderCheck Check = CheckProfileOrder(t_Capture);
+        for (const String& Each : Check.Notes)
+        {
+            std::printf("Note: %s\n", Each.c_str());
+        }
+        for (const String& Each : Check.Errors)
+        {
+            std::printf("Error: %s\n", Each.c_str());
+        }
+        if (Check.Checked == 0)
+        {
+            std::printf("Nothing to check: the capture has no tick and no frame with a declared order\n");
+            return CannotRun;
+        }
+        std::printf("Order %s: %llu errors in %llu ticks and frames\n",
+                    Check.Ok() ? "ok" : "WRONG",
+                    static_cast<unsigned long long>(Check.ErrorCount),
+                    static_cast<unsigned long long>(Check.Checked));
+        return Check.Ok() ? Success : Failed;
+    }
+
+    int Export(const ProfileCapture& t_Capture, const StringView t_Path)
+    {
+        std::ofstream File(PathFromUtf8(t_Path), std::ios::binary | std::ios::trunc);
+        File << ExportPerfetto(t_Capture);
+        File.close();
+        if (!File)
+        {
+            std::fprintf(stderr, "Cannot write %s\n", String(t_Path).c_str());
+            return CannotRun;
+        }
+        return Success;
+    }
+
+    int Run(const std::span<const StringView> t_Args)
+    {
+        const StringView Command = t_Args.empty() ? StringView{} : t_Args[0];
+        if (Command == "diff")
+        {
+            return Diff(t_Args.subspan(1));
+        }
+        ProfileCapture Capture;
+        const bool bJson = t_Args.size() == 3 && t_Args[2] == "--json";
+        uint32 Number = 0;
+        if (Command == "summary" && (t_Args.size() == 2 || bJson))
+        {
+            return Load(t_Args[1], Capture) ? Summary(Capture, bJson) : CannotRun;
+        }
+        if (Command == "frame" && t_Args.size() == 3 && StringUtils::TryParseUint32(t_Args[2], Number))
+        {
+            return Load(t_Args[1], Capture) ? Frame(Capture, Number) : CannotRun;
+        }
+        if (Command == "scope" && t_Args.size() == 3)
+        {
+            return Load(t_Args[1], Capture) ? Scope(Capture, t_Args[2]) : CannotRun;
+        }
+        if (Command == "check-order" && t_Args.size() == 2)
+        {
+            return Load(t_Args[1], Capture) ? CheckOrder(Capture) : CannotRun;
+        }
+        if (Command == "export" && t_Args.size() == 3)
+        {
+            return Load(t_Args[1], Capture) ? Export(Capture, t_Args[2]) : CannotRun;
+        }
+        std::fputs(Usage, stderr);
+        return CannotRun;
+    }
+} // namespace
+
+int main(const int argc, const char* argv[])
+{
+    try
+    {
+        const std::vector<StringView> Args(argv + 1, argv + argc);
+        return Run(Args);
+    }
+    catch (const std::exception& Error)
+    {
+        std::fprintf(stderr, "%s\n", Error.what());
+        return CannotRun;
+    }
+}

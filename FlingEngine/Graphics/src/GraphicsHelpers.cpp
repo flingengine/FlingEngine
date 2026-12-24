@@ -1,4 +1,5 @@
 #include "FlingIntegers.h"
+#include "GpuProfiler.h"
 #include "GraphicsHelpers.h"
 #include "Logger.h"
 #include "LogicalDevice.h"
@@ -68,6 +69,7 @@ namespace Fling
             {
                 F_LOG_FATAL("Failed to alocate buffer memory!");
             }
+            GpuProfiler::OnMemoryAllocated(AllocInfo.allocationSize);
             vkBindBufferMemory(t_Device, t_Buffer, t_BuffMemory, 0);
         }
 
@@ -200,6 +202,7 @@ namespace Fling
             {
                 F_LOG_FATAL("Failed to allocate image memory!");
             }
+            GpuProfiler::OnMemoryAllocated(allocInfo.allocationSize);
 
             VK_CHECK_RESULT(vkBindImageMemory(Device, t_Image, t_Memory, 0));
         }
