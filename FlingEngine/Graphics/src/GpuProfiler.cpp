@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstring>
 
 namespace Fling
 {
@@ -52,11 +51,11 @@ namespace Fling
         std::atomic<uint64> s_Allocations{0};
         std::atomic<uint64> s_AllocatedBytes{0};
 
-        bool HasExtension(const std::vector<VkExtensionProperties>& t_All, const char* t_Name)
+        bool HasExtension(const std::vector<VkExtensionProperties>& t_All, const StringView t_Name)
         {
             return std::ranges::any_of(t_All,
                                        [t_Name](const VkExtensionProperties& t_Each)
-                                       { return std::strcmp(t_Each.extensionName, t_Name) == 0; });
+                                       { return StringView(t_Each.extensionName) == t_Name; });
         }
 
         void Calibrate()
@@ -87,14 +86,14 @@ namespace Fling
         vkEnumerateInstanceExtensionProperties(nullptr, &Count, nullptr);
         std::vector<VkExtensionProperties> All(Count);
         vkEnumerateInstanceExtensionProperties(nullptr, &Count, All.data());
-        const char* const Name = VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME;
-        const auto IsSame = [Name](const char* t_Each)
+        const auto IsSame = [](const StringView t_Each)
         {
-            return std::strcmp(t_Each, Name) == 0;
+            return t_Each == VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME;
         };
-        if (HasExtension(All, Name) && std::ranges::none_of(t_Extensions, IsSame))
+        if (HasExtension(All, VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME) &&
+            std::ranges::none_of(t_Extensions, IsSame))
         {
-            t_Extensions.push_back(Name);
+            t_Extensions.push_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
         }
     }
 
@@ -249,7 +248,7 @@ namespace Fling
         vkCmdResetQueryPool(t_Commands, m_Pool, 0, MaxPasses * 2);
     }
 
-    void GpuPassTimer::BeginPass(VkCommandBuffer t_Commands, const char* t_Name)
+    void GpuPassTimer::BeginPass(VkCommandBuffer t_Commands, const StringView t_Name)
     {
         if (!GpuProfiler::IsOn() || m_Passes.size() == MaxPasses)
         {

@@ -186,7 +186,7 @@ namespace Fling
         ExitCode Shutdown(ExitCode t_Code);
 
         /** How this run renders, for logs: null, offscreen or vulkan. */
-        const char* RenderName() const;
+        StringView RenderName() const;
 
         /** Write a one-line summary of this run to stdout, in the --log-format. */
         void PrintExitSummary(ExitCode t_Code) const;

@@ -63,12 +63,12 @@ namespace
         return true;
     }
 
-    void PrintTimes(const char* t_What, const ProfileTimes& t_Times)
+    void PrintTimes(const StringView t_What, const ProfileTimes& t_Times)
     {
         if (t_Times.Count > 0)
         {
             std::printf("%-12s %8llu  avg %9.4f  p50 %9.4f  p95 %9.4f  p99 %9.4f  max %9.4f ms\n",
-                        t_What,
+                        String(t_What).c_str(),
                         static_cast<unsigned long long>(t_Times.Count),
                         t_Times.AverageMs,
                         t_Times.P50Ms,
@@ -88,14 +88,20 @@ namespace
         return ProfileTimes::Of(std::move(Durations));
     }
 
-    void PrintTable(const std::vector<ProfileScopeStats>& t_Table, const char* t_Title)
+    void PrintTable(const std::vector<ProfileScopeStats>& t_Table, const StringView t_Title)
     {
         if (t_Table.empty())
         {
             return;
         }
-        std::printf(
-            "\n%-40s %9s %10s %10s %9s %9s %9s\n", t_Title, "calls", "self ms", "total ms", "avg", "max", "allocs");
+        std::printf("\n%-40s %9s %10s %10s %9s %9s %9s\n",
+                    String(t_Title).c_str(),
+                    "calls",
+                    "self ms",
+                    "total ms",
+                    "avg",
+                    "max",
+                    "allocs");
         for (size_t i = 0; i < std::min<size_t>(t_Table.size(), 40); ++i)
         {
             const ProfileScopeStats& Each = t_Table[i];
@@ -321,11 +327,11 @@ namespace
             std::fprintf(stderr, "diff needs captures of two builds: FlingProf diff a1 a2 a3 --vs b1 b2 b3\n");
             return CannotRun;
         }
-        for (const char* const Key : {"build", "gpu", "level", "settings", "platform"})
+        for (const StringView Key : {"build", "gpu", "level", "settings", "platform"})
         {
             const auto ValueOf = [Key](const ProfileCapture& t_Capture)
             {
-                const auto Found = t_Capture.Metadata.find(Key);
+                const auto Found = t_Capture.Metadata.find(String(Key));
                 return Found != t_Capture.Metadata.end() ? Found->second : String{};
             };
             const String First = ValueOf(Sides[0].front());
@@ -334,7 +340,7 @@ namespace
                 if (std::ranges::any_of(Captures,
                                         [&](const ProfileCapture& t_Each) { return ValueOf(t_Each) != First; }))
                 {
-                    std::printf("Warning: the runs do not have the same '%s'\n", Key);
+                    std::printf("Warning: the runs do not have the same '%s'\n", String(Key).c_str());
                     break;
                 }
             }
@@ -351,8 +357,8 @@ namespace
             {
                 continue;
             }
-            const bool bTime = StringView(Row.Unit) == "ms";
-            const char* Word = "same";
+            const bool bTime = Row.Unit == "ms";
+            StringView Word = "same";
             switch (Row.Change)
             {
             case ProfileChange::Slower:
@@ -372,7 +378,13 @@ namespace
             {
                 std::snprintf(Percent, sizeof(Percent), "%+.1f%%", (Row.B - Row.A) / Row.A * 100.0);
             }
-            std::printf("%-9s %-52s %12.4f %12.4f %8s %s\n", Word, Row.Metric.c_str(), Row.A, Row.B, Percent, Row.Unit);
+            std::printf("%-9s %-52s %12.4f %12.4f %8s %s\n",
+                        String(Word).c_str(),
+                        Row.Metric.c_str(),
+                        Row.A,
+                        Row.B,
+                        Percent,
+                        String(Row.Unit).c_str());
         }
         if (Unknown > 0)
         {

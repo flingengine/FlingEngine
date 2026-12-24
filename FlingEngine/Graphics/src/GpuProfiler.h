@@ -2,6 +2,7 @@
 
 #include "FlingTypes.h"
 #include "FlingVulkan.h"
+#include "Strings/String.h"
 
 #include <vector>
 
@@ -63,7 +64,7 @@ namespace Fling
 
         /** The recording starts. Outside a render pass. */
         void OnBegin(VkCommandBuffer t_Commands);
-        void BeginPass(VkCommandBuffer t_Commands, const char* t_Name);
+        void BeginPass(VkCommandBuffer t_Commands, StringView t_Name);
         void EndPass(VkCommandBuffer t_Commands);
 
     private:

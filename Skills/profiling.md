@@ -23,8 +23,8 @@ void PickTargetSystem::FixedUpdate(Context& ctx) const
   so a capture does not change a tick (a CTest compares the state hashes).
 - It needs no `#if`. With the profiler compiled out (`WITH_PROFILER` is 0, as in shipping builds) the
   macros are nothing, the value of a counter is not evaluated, and the `Profiler` functions do nothing.
-- Cost, measured in a Release build: 0.4 ns for a scope when the profiler is off, about 50 ns with `--profile`,
-  about 80 ns in a capture. Do not put a scope inside a loop over thousands of entities: put it around the loop.
+- Cost, measured in a Release build: under 1 ns for a scope when the profiler is off, about 50 ns with `--profile`,
+  80 to 160 ns in a capture. Do not put a scope inside a loop over thousands of entities: put it around the loop.
 - To see the allocations of your game, call `fling_profile_memory( <target> )` in the CMake file of the
   executable, as `Sandbox/CMakeLists.txt` does.
 

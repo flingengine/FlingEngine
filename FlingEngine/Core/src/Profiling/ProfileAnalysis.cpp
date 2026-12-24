@@ -297,7 +297,7 @@ namespace Fling
         void AddDiffRows(const std::vector<RunNumbers>& t_A,
                          const std::vector<RunNumbers>& t_B,
                          std::map<String, double> RunNumbers::*t_Part,
-                         const char* t_Unit,
+                         const StringView t_Unit,
                          const double t_Floor,
                          std::vector<ProfileDiffRow>& t_Out)
         {

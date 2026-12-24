@@ -166,7 +166,7 @@ namespace Fling
     {
         String Metric;
         /** "ms", or "allocs". */
-        const char* Unit = "ms";
+        StringView Unit = "ms";
         double A = 0.0;
         double B = 0.0;
         ProfileChange Change = ProfileChange::None;

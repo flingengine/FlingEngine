@@ -180,9 +180,9 @@ TEST_CASE("Profiler keeps every name apart past 256", "[Profiler]")
     }
     ProfilerBackend::SetTotalsEnabled(false);
     const String Report = ProfilerBackend::TotalsReport(0.0);
-    for (const char* const Name : {"ProfilerTest.Many0 ", "ProfilerTest.Many300 ", "ProfilerTest.Many599 "})
+    for (const StringView Name : {"ProfilerTest.Many0 ", "ProfilerTest.Many300 ", "ProfilerTest.Many599 "})
     {
-        REQUIRE_THAT(Report, ContainsSubstring(Name));
+        REQUIRE_THAT(Report, ContainsSubstring(String(Name)));
     }
     ProfilerBackend::ResetTotals();
 }
@@ -222,7 +222,7 @@ TEST_CASE("A capture has the scopes, their nesting and the counters of every thr
     REQUIRE(Capture.Samples[0].Value == -2.5);
     REQUIRE(Capture.Names[Capture.Samples[0].Name] == "ProfilerTest.Counter");
 
-    for (const char* const Name : {"Capture test A", "Capture test B"})
+    for (const StringView Name : {"Capture test A", "Capture test B"})
     {
         const ProfileCapture::ThreadData* const Thread = ThreadNamed(Capture, Name);
         REQUIRE(Thread != nullptr);
@@ -479,7 +479,7 @@ TEST_CASE("diff reports a change, and not the noise between runs of one build", 
     {
         for (const ProfileDiffRow& Row : DiffProfiles(t_A, t_B))
         {
-            if (Row.Metric == "System (self, per frame)" && StringView(Row.Unit) == "ms")
+            if (Row.Metric == "System (self, per frame)" && Row.Unit == "ms")
             {
                 return Row.Change;
             }

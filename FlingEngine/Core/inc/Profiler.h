@@ -50,7 +50,7 @@ namespace Fling
         /** One FLING_PROFILE_SCOPE or FLING_PROFILE_COUNTER in the code. */
         struct ProfileSite
         {
-            const char* Name;
+            StringView Name;
             /** The id of the name. 0 until the first call that records. */
             std::atomic<uint32> Id{0};
         };

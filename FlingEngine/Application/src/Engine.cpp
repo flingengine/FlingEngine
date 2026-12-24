@@ -1202,7 +1202,7 @@ namespace Fling
         return t_Code;
     }
 
-    const char* Engine::RenderName() const
+    StringView Engine::RenderName() const
     {
         return m_Options.NullRender ? "null" : (m_Options.Offscreen ? "offscreen" : "vulkan");
     }
@@ -1211,7 +1211,7 @@ namespace Fling
     {
         const double WallSeconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - m_StartTime).count();
-        const char* Render = RenderName();
+        const String Render(RenderName());
 
         if (m_Options.Format == LogFormat::Json)
         {
@@ -1220,7 +1220,7 @@ namespace Fling
                 ToInt(t_Code),
                 static_cast<unsigned long long>(m_TicksAtExit),
                 m_Seed,
-                Render,
+                Render.c_str(),
                 WallSeconds);
         }
         else
@@ -1229,7 +1229,7 @@ namespace Fling
                         ToInt(t_Code),
                         static_cast<unsigned long long>(m_TicksAtExit),
                         m_Seed,
-                        Render,
+                        Render.c_str(),
                         WallSeconds);
         }
 

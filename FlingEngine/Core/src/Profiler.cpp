@@ -601,7 +601,7 @@ namespace Fling
             return *s_Control;
         }
 
-        String LocalTime(const char* t_Format)
+        String LocalTime(const StringView t_Format)
         {
             const std::time_t Now = std::time(nullptr);
             std::tm Local = {};
@@ -611,7 +611,7 @@ namespace Fling
             localtime_r(&Now, &Local);
 #endif
             std::ostringstream Text;
-            Text << std::put_time(&Local, t_Format);
+            Text << std::put_time(&Local, String(t_Format).c_str());
             return Text.str();
         }
 
