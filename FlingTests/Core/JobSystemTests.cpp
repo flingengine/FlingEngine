@@ -9,7 +9,6 @@
 #include <catch2/catch_all.hpp>
 #include <stdexcept>
 #include <thread>
-
 #include <utility>
 #include <vector>
 
