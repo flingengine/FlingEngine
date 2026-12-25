@@ -590,6 +590,10 @@ namespace Fling
 
         BuildSwapChainResources();
 
+        // The camera makes its projection again in its next update
+        const VkExtent2D Extent = m_SwapChain->GetExtents();
+        m_Camera->SetAspectRatio(static_cast<float>(Extent.width) / static_cast<float>(Extent.height));
+
         for (RenderPipeline* Pipeline : m_RenderPipelines)
         {
             Pipeline->OnSwapchainResized();
