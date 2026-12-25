@@ -339,6 +339,20 @@ namespace Fling
         m_Types.push_back(std::move(desc));
     }
 
+    void ModuleRegistration::AddUpTo(const ModuleRegistration& other, const Mark& mark)
+    {
+        m_Types.insert(m_Types.end(), other.m_Types.begin(), other.m_Types.begin() + mark.Types);
+        m_Removed.insert(m_Removed.end(), other.m_Removed.begin(), other.m_Removed.begin() + mark.Removed);
+        m_Errors.insert(m_Errors.end(), other.m_Errors.begin(), other.m_Errors.begin() + mark.Errors);
+    }
+
+    void ModuleRegistration::TakeFrom(ModuleRegistration&& other)
+    {
+        m_Types = std::move(other.m_Types);
+        m_Removed = std::move(other.m_Removed);
+        m_Errors = std::move(other.m_Errors);
+    }
+
     TypeRegistry TypeRegistry::Build(const ModuleRegistration& modules)
     {
         TypeRegistry registry;
@@ -657,7 +671,7 @@ namespace Fling
         {
             for (const FieldDesc& field : type.Fields)
             {
-                if (field.Transient)
+                if (field.Transient && !context.LoadTransientFields)
                 {
                     continue;
                 }
@@ -676,7 +690,7 @@ namespace Fling
 
             for (const StringView key : source->Keys())
             {
-                if (!IsKnownKey(type, key))
+                if (context.WarnUnknownFields && !IsKnownKey(type, key))
                 {
                     F_LOG_WARN(
                         "{}: '{}' has an unknown field '{}'. It is ignored.", context.SourceName, type.Name, key);

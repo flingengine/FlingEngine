@@ -109,6 +109,12 @@ namespace Fling
 
         /** The file name, for warnings. */
         String SourceName;
+
+        /** Load Transient fields too. A hot reload does: it converts the values of the running game. */
+        bool LoadTransientFields = false;
+
+        /** Warn about a saved field that the type does not have. A hot reload does not: the code just removed it. */
+        bool WarnUnknownFields = true;
     };
 
     /**

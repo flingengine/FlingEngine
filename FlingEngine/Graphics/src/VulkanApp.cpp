@@ -93,6 +93,13 @@ namespace
 
 namespace Fling
 {
+    template <>
+    VulkanApp& Singleton<VulkanApp>::Get()
+    {
+        static VulkanApp Instance;
+        return Instance;
+    }
+
     static_assert(FrameSync::FramesInFlight == VkConfig::MAX_FRAMES_IN_FLIGHT,
                   "FrameSync and the swap chain resources must agree on the frames in flight");
 

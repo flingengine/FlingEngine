@@ -9,9 +9,7 @@
 #
 # Public deps propagate include dirs and link libs to consumers.
 # Private deps do not. Modules are STATIC by default (API macros become
-# empty); pass SHARED for a shared library. Shared modules are opt-in until
-# Singleton<T>::Get() is defined in its owning module rather than the header,
-# otherwise each shared library gets its own copy of every engine singleton.
+# empty); pass SHARED for a shared library. Shared modules are opt-in.
 #
 # Generated ${NAME}API.h (e.g. GraphicsAPI.h / GRAPHICS_API) is written to
 # that module's build dir and is PUBLIC, so only linkers of the module see it.
@@ -128,9 +126,18 @@ function(fling_add_module NAME)
 			${MODULE_PRIVATE_LIBS}
 	)
 
+	# Hot reload: a game library calls the engine functions in the executable, so they are
+	# visible (CMake/FlingHotReload.cmake). The code stays as fast: no other library replaces one
+	set(_visibility hidden)
+	if(FLING_HOT_RELOAD_ENABLED AND NOT WIN32)
+		set(_visibility default)
+		if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+			target_compile_options(${NAME} PRIVATE -fno-semantic-interposition)
+		endif()
+	endif()
 	set_target_properties(${NAME} PROPERTIES
 		FOLDER "Fling/Modules"
-		CXX_VISIBILITY_PRESET hidden
+		CXX_VISIBILITY_PRESET ${_visibility}
 		VISIBILITY_INLINES_HIDDEN ON
 	)
 

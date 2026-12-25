@@ -6,6 +6,7 @@
 # -DSANDBOX=<exe> -DFLINGPROF=<exe> -DROOT=<repo root> -DOUT=<folder>
 # Optional: -DOFFSCREEN=ON renders with Vulkan, and the capture must have the GPU passes too.
 # Optional: -DMEMORY=OFF does not look for allocations (the sanitizers have their own operator new).
+# Optional: -DHOT_RELOAD=ON also records a run that reloads the game library (Docs/hot-reload.md).
 # Optional: -DREPLAY=OFF leaves out the key (no input replay in shipping builds).
 
 cmake_minimum_required( VERSION 3.21 )
@@ -113,6 +114,19 @@ foreach( _exec IN LISTS _modes )
 		endif()
 	endforeach()
 endforeach()
+
+# The game library loads after ticks 10 and 30. All game code in the capture is the library's, so its
+# scopes, counters and allocations must reach the profiler in the executable. The second reload is in it too
+if( HOT_RELOAD )
+	set( _capture "${OUT}/hot-reload.flingprof" )
+	file( REMOVE "${_capture}" )
+	run_sandbox( _output --frames 60 --exec direct --hot-reload-at 10,30
+		--profile-capture "${_capture}" --profile-frames 12:40 )
+	set( _reload_scopes HotReload HotReload.Load HotReload.Swap HotReload.Migrate )
+	list( APPEND _expected ${_reload_scopes} )
+	check_summary( "${_capture}" 29 )
+	list( REMOVE_ITEM _expected ${_reload_scopes} )
+endif()
 
 # A frame that never comes fails the run, so a script does not read an old file
 execute_process(

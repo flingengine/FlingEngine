@@ -89,6 +89,23 @@ namespace Fling
 #endif // FLING_LINUX
     }
 
+    const String& FlingPaths::ExecutablePath()
+    {
+        static const String Path = []() -> String
+        {
+#if FLING_WINDOWS
+            std::wstring Wide(32768, L'\0');
+            const DWORD Length = GetModuleFileNameW(nullptr, Wide.data(), static_cast<DWORD>(Wide.size()));
+            Wide.resize(Length);
+            return PathToUtf8(std::filesystem::path(Wide));
+#else
+            std::error_code Error;
+            return PathToUtf8(std::filesystem::read_symlink("/proc/self/exe", Error));
+#endif
+        }();
+        return Path;
+    }
+
     String FlingPaths::ResolveProjectPath(const StringView t_Path)
     {
         const String& Root = ProjectDir();

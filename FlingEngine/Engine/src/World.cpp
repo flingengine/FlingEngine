@@ -16,6 +16,7 @@
 #include "Strings/String.h"
 #include "Threading/Lane.h"
 #include "World.h"
+#include "WorldSetup.h"
 
 #include <algorithm>
 #include <cassert>
@@ -23,7 +24,6 @@
 #include <cstdio>
 #include <limits>
 #include <random>
-#include <set>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -36,96 +36,6 @@ namespace Fling
         bool IsReservedEntityKey(const StringView key)
         {
             return key == "name" || key == "guid" || key == "title" || key == "version" || key == "NameComponent";
-        }
-
-        /** The id of the registered type with this saved-name hash, or InvalidComponentId. */
-        Detail::ComponentId FindComponentId(const TypeHash t_Hash)
-        {
-            for (Detail::ComponentId Id = 0; Id < Detail::MaxComponentTypes; ++Id)
-            {
-                const Detail::ComponentOps* Ops = Detail::g_ComponentOps[Id].load(std::memory_order_acquire);
-                if (Ops != nullptr && Ops->Key == t_Hash)
-                {
-                    return Id;
-                }
-            }
-            return Detail::InvalidComponentId;
-        }
-
-        /** The type and, when it is registered, every type it requires. */
-        std::vector<TypeHash> WithRequired(const TypeHash t_Hash, const TypeRegistry& t_Types)
-        {
-            std::vector<TypeHash> Hashes;
-            if (const TypeDesc* Type = t_Types.Find(t_Hash))
-            {
-                for (const TypeDesc* Each : t_Types.WithRequired(*Type))
-                {
-                    Hashes.push_back(Each->Hash);
-                }
-            }
-            else
-            {
-                Hashes.push_back(t_Hash);
-            }
-            return Hashes;
-        }
-
-        /**
-         * The storage-level published set (Docs/threading-model.md, "The published set"), by
-         * component id: each type of Schedule::Published with the types it requires. A type
-         * with no id is in no storage and is left out. Call it after SystemRunner::Create,
-         * which gives every type in the access lists its id. Returns one line per type that
-         * cannot be copied.
-         */
-        String MakePublishedSet(const Schedule& t_Schedule, const TypeRegistry& t_Types, PublishedSet& t_Out)
-        {
-            String Errors;
-            for (const PublishedType& Published : t_Schedule.Published)
-            {
-                for (const TypeHash Hash : WithRequired(Published.Hash, t_Types))
-                {
-                    const Detail::ComponentId Id = FindComponentId(Hash);
-                    if (Id == Detail::InvalidComponentId)
-                    {
-                        continue;
-                    }
-                    const String Reader(t_Schedule.Systems[Published.Readers.front()]->Info.Name);
-                    if (Detail::GetComponentOps(Id).Domain == ComponentDomain::Presentation)
-                    {
-                        // Nothing copies a Presentation type to the mirror, so the mirror entity would lack it
-                        Errors += Reader + " reads " + Published.Name + " at the frame rate, and it requires " +
-                                  Detail::GetComponentOps(Id).Name +
-                                  ", a Presentation type, which is never published. Remove the requirement.\n";
-                        continue;
-                    }
-                    String Error;
-                    if (!t_Out.AddById(Id, &Error))
-                    {
-                        Errors += Reader + " reads " + Published.Name + " at the frame rate, and " + Error +
-                                  ". Or read a copyable summary that a fixed system writes.\n";
-                    }
-                }
-                // Only the type a frame system blends: not the types it requires
-                const Detail::ComponentId Id = FindComponentId(Published.Hash);
-                if (Published.IsBlended() && Id != Detail::InvalidComponentId)
-                {
-                    t_Out.KeepBlendedById(Id);
-                }
-            }
-            return Errors;
-        }
-
-        /** True if the modules already have a type with this name. */
-        bool HasType(const ModuleRegistration& t_Modules, const char* t_Name)
-        {
-            for (const TypeDesc& Type : t_Modules.Types())
-            {
-                if (Type.Name == t_Name)
-                {
-                    return true;
-                }
-            }
-            return false;
         }
     } // namespace
 
@@ -151,19 +61,11 @@ namespace Fling
         F_LOG_TRACE("World Init!");
         assert(m_CurrentState == WorldState::NONE);
 
+        // A hot reload keeps what the engine modules registered, and replaces what the game adds from here
+        m_EngineModules = m_Modules.GetMark();
+        m_EngineSystems = m_Systems.GetMark();
         m_Game->Register(m_Modules);
-
-        // The level format always has the entity name and id, so every world knows these two
-        if (!HasType(m_Modules, NameComponent::Component.Name))
-        {
-            m_Modules.Component<NameComponent>([](TypeBuilder<NameComponent>& t_Type)
-                                               { t_Type.Field("Name", &NameComponent::Name); });
-        }
-        if (!HasType(m_Modules, EntityGuid::Component.Name))
-        {
-            m_Modules.Component<EntityGuid>([](TypeBuilder<EntityGuid>& t_Type)
-                                            { t_Type.Field("value", &EntityGuid::Value).ReadOnly(); });
-        }
+        WorldSetup::RegisterLevelTypes(m_Modules);
         m_Types = TypeRegistry::Build(m_Modules);
         m_TypesBuilt = true;
 
@@ -174,52 +76,12 @@ namespace Fling
         ScheduleResult Schedule = m_Systems.BuildSchedule();
         if (!Schedule.Ok() || !m_Types.Ok())
         {
-            m_ScheduleErrors = Schedule.Ok() ? String() : Schedule.ErrorReport();
-            for (const ScheduleError& Error : Schedule.Errors)
-            {
-                F_LOG_ERROR("System schedule: {}", Error.Message);
-            }
-            for (const String& Error : m_Types.Errors())
-            {
-                F_LOG_ERROR("Component types: {}", Error);
-                m_ScheduleErrors += "Component types: " + Error + "\n";
-            }
+            m_ScheduleErrors = WorldSetup::LogErrors(Schedule, m_Types);
             return false;
         }
         F_LOG_TRACE("System schedule: {} systems", m_Systems.Size());
 
-        // A component that a system uses must be registered when a rollback restores it (the
-        // state hash reads the registered fields: an error), or when it is saved (levels and
-        // the play snapshot lose it: a warning)
-        std::set<String> Reported;
-        String UnregisteredState;
-        for (const SystemDesc* Desc : m_Systems.Descs())
-        {
-            for (const AccessEntry& Entry : Desc->Access)
-            {
-                if (!Entry.Name || m_Types.Find(Entry.Name) || !Reported.insert(Entry.Name).second)
-                {
-                    continue;
-                }
-                if (IsRollbackState(Entry.Domain, Entry.Kind, Entry.Rollback))
-                {
-                    UnregisteredState += fmt::format("Component types: system {} uses {}, which a rollback restores "
-                                                     "(RollbackClass::Restore) and which is not registered, so the "
-                                                     "state hash cannot see it. Add it with "
-                                                     "ModuleRegistration::Component<T>(), or give it another "
-                                                     "RollbackClass.\n",
-                                                     Desc->Info.Name,
-                                                     Entry.Name);
-                }
-                else if (!Entry.Transient)
-                {
-                    F_LOG_WARN("System {} uses component {}, which is saved but not registered. Add it with "
-                               "ModuleRegistration::Component<T>(), or mark it Transient.",
-                               Desc->Info.Name,
-                               Entry.Name);
-                }
-            }
-        }
+        const String UnregisteredState = WorldSetup::CheckSystemTypes(m_Systems, m_Types);
         if (!UnregisteredState.empty())
         {
             F_LOG_ERROR("{}", UnregisteredState);
@@ -261,7 +123,7 @@ namespace Fling
         // What Inline and Threaded play copy for the frame systems (after Create: the types have
         // ids). Checked in every exec mode, so a schedule that cannot be published fails in Direct too.
         m_Published = PublishedSet{};
-        const String PublishErrors = MakePublishedSet(m_Runner->GetSchedule(), m_Types, m_Published);
+        const String PublishErrors = WorldSetup::MakePublishedSet(m_Runner->GetSchedule(), m_Types, m_Published);
         if (!PublishErrors.empty())
         {
             F_LOG_ERROR("Published set: {}", PublishErrors);

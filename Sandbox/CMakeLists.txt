@@ -12,13 +12,23 @@ endif()
 
 ################# Add Exe and link ######################
 
+# The gameplay code is also a library that the running game loads again (hot reload)
+set( _game_sources ${_source_list} )
+list( FILTER _game_sources INCLUDE REGEX "^${CMAKE_CURRENT_SOURCE_DIR}/Gameplay/" )
+list( REMOVE_ITEM _source_list ${_game_sources} )
+
 add_executable( ${PROJECT_NAME} ${_source_list} )
 fling_configure_target( ${PROJECT_NAME} )
 fling_set_bin_output( ${PROJECT_NAME} )
-fling_profile_memory( ${PROJECT_NAME} )
 fling_check_no_profiler( ${PROJECT_NAME} )
 
-target_include_directories( ${PROJECT_NAME} PRIVATE Gameplay/inc )
+fling_add_game_code( ${PROJECT_NAME}
+    GAME Sandbox::Game
+    HEADER SandboxGame.h
+    INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/Gameplay/inc"
+    SOURCES ${_game_sources}
+)
+fling_profile_memory( ${PROJECT_NAME} )
 
 # A schedule error fails the build (--validate-schedule after each link)
 fling_validate_schedule( ${PROJECT_NAME} )
@@ -111,6 +121,31 @@ if( FLING_BUILD_TESTS )
             TIMEOUT 300
         )
     endforeach()
+
+    # Hot reload (Docs/hot-reload.md): the game library loads into the running game at ticks 50
+    # and 120. Its code is the same as the executable's, so no tick may change.
+    if( FLING_HOT_RELOAD_ENABLED )
+        set( _reload_cases "lights|Levels/LightingTest.json" )
+        if( NOT FLING_PHYSICS_PROVIDER STREQUAL "None" )
+            list( APPEND _reload_cases "physics|Levels/PhysicsTest.json" )
+        endif()
+        foreach( _case IN LISTS _reload_cases )
+            string( REPLACE "|" ";" _parts "${_case}" )
+            list( GET _parts 0 _name )
+            list( GET _parts 1 _file )
+            add_test( NAME "Sandbox: hot reload ${_name}"
+                COMMAND ${CMAKE_COMMAND}
+                    -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}> -DROOT=${FLING_ROOT_DIR} -DLEVEL=${_file}
+                    -DOUT=${CMAKE_CURRENT_BINARY_DIR}/TickDumps/hot-reload-${_name} -DTICKS=200 -DSIM_HZ=30
+                    "-DVARIANTS=--exec direct --hot-reload-at 50,120|--exec inline --hot-reload-at 50,120|--exec threaded --hot-reload-at 50,120"
+                    -P "${FLING_ROOT_DIR}/Sandbox/Tests/CompareExecModes.cmake"
+            )
+            set_tests_properties( "Sandbox: hot reload ${_name}" PROPERTIES
+                PASS_REGULAR_EXPRESSION "Tick dumps are the same in every exec mode"
+                TIMEOUT 300
+            )
+        endforeach()
+    endif()
 
     # The ECS system schedule is valid, and --dump-schedule lists it and exits
     add_test( NAME "Sandbox: system schedule"
@@ -410,6 +445,7 @@ if( FLING_BUILD_TESTS )
             COMMAND ${CMAKE_COMMAND}
                 -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}> -DFLINGPROF=$<TARGET_FILE:FlingProf>
                 -DROOT=${FLING_ROOT_DIR} -DOUT=${CMAKE_BINARY_DIR}/TestOutput/ProfileCapture -DREPLAY=${_ProfileReplay}
+                -DHOT_RELOAD=${FLING_HOT_RELOAD_ENABLED}
                 -DMEMORY=${_ProfileMemory}
                 -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckProfileCapture.cmake"
         )

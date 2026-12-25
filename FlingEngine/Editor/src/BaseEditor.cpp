@@ -335,6 +335,18 @@ namespace Fling
 
             DrawPlayControls();
 
+#if WITH_HOT_RELOAD
+            if (const String Reload = OwningWorld()->GetHotReloadStatus(); !Reload.empty())
+            {
+                // The first line only: a schedule error has many. The tooltip and the log have all
+                ImGui::TextDisabled("Hot reload: %s", Reload.substr(0, Reload.find('\n')).c_str());
+                if (ImGui::IsItemHovered())
+                {
+                    ImGui::SetTooltip("%s", Reload.c_str());
+                }
+            }
+#endif
+
             ImGui::EndMenuBar();
         }
 

@@ -21,6 +21,7 @@ message( STATUS "Cmake mod path: " ${CMAKE_MODULE_PATH} )
 include(FlingTargets)
 include(FlingModule)
 include(FlingShaders)
+include(FlingHotReload)
 include(FlingPhysicsProvider)
 include (InstallRequiredSystemLibraries)
 
@@ -60,6 +61,16 @@ else()
     set( FLING_PROFILER_ENABLED OFF )
 endif()
 
+# Hot reload (Docs/hot-reload.md): the game's code is also built as a library next to the
+# executable, and the running game loads each new build of it. AUTO: in every build except shipping.
+set( FLING_HOT_RELOAD "AUTO" CACHE STRING "Hot reload of game code: AUTO (on unless DEFINE_SHIPPING), ON or OFF" )
+set_property( CACHE FLING_HOT_RELOAD PROPERTY STRINGS AUTO ON OFF )
+if( FLING_HOT_RELOAD AND NOT DEFINE_SHIPPING )
+    set( FLING_HOT_RELOAD_ENABLED ON )
+else()
+    set( FLING_HOT_RELOAD_ENABLED OFF )
+endif()
+
 OPTION( ENABLE_MULTICORE "ENABLE_MULTICORE will allow MSVC to use all cores by adding the /MP option" ON)
 
 # We can't have the editor without ImGUI!
@@ -86,6 +97,7 @@ message( STATUS "WITH_IMGUI_FLAG=${WITH_IMGUI_FLAG}" )
 message( STATUS "WITH_CRASH_HANDLER_FLAG=${WITH_CRASH_HANDLER_FLAG}" )
 message( STATUS "DEFINE_SHIPPING=${DEFINE_SHIPPING}" )
 message( STATUS "FLING_PROFILER=${FLING_PROFILER} (enabled: ${FLING_PROFILER_ENABLED})" )
+message( STATUS "FLING_HOT_RELOAD=${FLING_HOT_RELOAD} (enabled: ${FLING_HOT_RELOAD_ENABLED})" )
 message( STATUS "ENABLE_MULTICORE=${ENABLE_MULTICORE}" )
 message( STATUS "FLING_BUILD_TESTS=${FLING_BUILD_TESTS}" )
 message( STATUS "FLING_PHYSICS_PROVIDER=${FLING_PHYSICS_PROVIDER}" )

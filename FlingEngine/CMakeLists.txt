@@ -11,6 +11,11 @@ add_subdirectory( Physics )
 fling_add_selected_physics_provider()
 
 add_subdirectory( Graphics )
+
+# The hash of the engine headers that the executable and a hot reload library compare
+if( FLING_HOT_RELOAD_ENABLED )
+    fling_add_engine_stamp()
+endif()
 add_subdirectory( Application )
 
 # Editor is a leaf. Only editor applications link it.

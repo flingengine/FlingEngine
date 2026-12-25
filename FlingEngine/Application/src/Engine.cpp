@@ -5,6 +5,7 @@
 #include "FlingConfig.h"
 #include "FlingPaths.h"
 #include "FlingWindow.h"
+#include "GameReloader.h"
 #include "Input/GlfwInput.h"
 #include "Input/Input.h"
 #include "Input/PendingInputReader.h"
@@ -350,6 +351,18 @@ namespace Fling
 
     void Engine::MakeWorld()
     {
+#if WITH_HOT_RELOAD
+        m_PendingHotReloads = m_Options.HotReloadTicks;
+        if (m_Options.HotReload.value_or(!m_Options.IsHeadless()) || !m_PendingHotReloads.empty())
+        {
+            m_GameReloader = std::make_shared<GameReloader>();
+            if (std::shared_ptr<Game> Newer = m_GameReloader->LoadIfNewerThanExecutable())
+            {
+                m_GameImpl = std::move(Newer);
+            }
+        }
+#endif
+
         // The world owns the entity storage. The renderer and physics keep a reference
         // to it, so make the world first, and destroy it after them.
         m_World = std::make_shared<World>(m_GameImpl);
@@ -644,12 +657,18 @@ namespace Fling
                 m_World->SetExactBlendPoint(m_PendingBlendCaptures.empty()
                                                 ? std::nullopt
                                                 : std::optional<BlendPoint>(m_PendingBlendCaptures.front()));
+                ReloadChangedGame();
                 m_World->Update(DeltaTime);
             }
             DumpNewTicks();
             WriteStateDumps();
 
             HandleAppRequests();
+            if (m_HotReloadsFailed > 0)
+            {
+                F_LOG_ERROR("--hot-reload-at: a reload was refused. Exiting engine loop...");
+                break;
+            }
             if (m_World->ShouldQuit())
             {
                 F_LOG_TRACE("World should quit! Exiting engine loop...");
@@ -712,6 +731,12 @@ namespace Fling
                         m_World->GetShownTick());
             bCapturesOk = false;
         }
+        for (const uint64 Tick : m_PendingHotReloads)
+        {
+            F_LOG_ERROR("--hot-reload-at: the run ended before the reload after tick {}", Tick);
+            bCapturesOk = false;
+        }
+        bCapturesOk = bCapturesOk && m_HotReloadsFailed == 0;
 #if WITH_PROFILER
         if (!m_Options.ProfileCapture.empty() && !m_ProfileCaptureStarted)
         {
@@ -831,6 +856,30 @@ namespace Fling
         ++m_FramesRun;
     }
 
+    void Engine::ReloadChangedGame()
+    {
+#if WITH_HOT_RELOAD
+        if (!m_GameReloader)
+        {
+            return;
+        }
+        if (m_Options.HotReload.value_or(!m_Options.IsHeadless()))
+        {
+            // The steady clock: a headless run has a virtual one
+            const auto Now = std::chrono::steady_clock::now().time_since_epoch();
+            m_GameReloader->Poll(*m_World, std::chrono::duration_cast<std::chrono::nanoseconds>(Now).count());
+        }
+        // --hot-reload-at: the ticks stopped at this one (NextStopTick), so a run is the same every time
+        if (!m_PendingHotReloads.empty() && m_World->HasRunLastTick() &&
+            m_World->GetTickCount() >= m_PendingHotReloads.front())
+        {
+            m_PendingHotReloads.erase(m_PendingHotReloads.begin());
+            m_World->SetLastTick(NextStopTick());
+            m_HotReloadsFailed += m_GameReloader->Reload(*m_World) ? 0 : 1;
+        }
+#endif
+    }
+
     void Engine::HandleAppRequests()
     {
         for (const AppRequest Request : m_World->TakeAppRequests())
@@ -924,10 +973,20 @@ namespace Fling
         return (static_cast<uint64>(m_Options.Frames) + PerTick - 1) / PerTick;
     }
 
+    uint64 Engine::NextStopTick() const
+    {
+        const uint64 Last = LastTickOfRun();
+        if (m_PendingHotReloads.empty())
+        {
+            return Last;
+        }
+        return Last == 0 ? m_PendingHotReloads.front() : Math::Min(Last, m_PendingHotReloads.front());
+    }
+
     void Engine::SetUpExecMode()
     {
         m_World->SetExecMode(m_Settings.Exec);
-        m_World->SetLastTick(LastTickOfRun());
+        m_World->SetLastTick(NextStopTick());
         if (m_Settings.Exec != ExecMode::Threaded)
         {
             return;

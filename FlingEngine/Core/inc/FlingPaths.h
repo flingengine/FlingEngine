@@ -29,6 +29,9 @@ namespace Fling
         /** Returns directory where your current binary is */
         static const String& BinaryDir();
 
+        /** The absolute path of this executable. Empty if the system does not give it. */
+        static const String& ExecutablePath();
+
         /** Returns directory where engine log files are kept */
         static const String& EngineLogDir();
 

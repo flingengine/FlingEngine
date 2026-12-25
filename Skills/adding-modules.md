@@ -62,7 +62,7 @@ fling_add_module(UI
 | `PUBLIC_DEPS` | Fling modules whose headers consumers of UI may also include |
 | `PRIVATE_DEPS` | Fling modules UI uses internally; not pushed onto UI's consumers' include path |
 | `PUBLIC_LIBS` / `PRIVATE_LIBS` | Third-party CMake targets (glfw, ImGui, Vulkan::Vulkan, …) |
-| `SHARED` | Optional. Default is a static library; shared modules wait on `Singleton<T>::Get()` moving out of its header (each shared library would otherwise get its own singleton instances) |
+| `SHARED` | Optional. Default is a static library; the engine singletons define `Get()` in a `.cpp` file, so a shared library does not get instances of its own. A new singleton must do that too (`Singleton.hpp`) |
 
 CMake generates `UIAPI.h` (macro `UI_API`) into the UI build dir and puts that
 dir on UI's **public** include path. Do not check `UIAPI.h` into git.

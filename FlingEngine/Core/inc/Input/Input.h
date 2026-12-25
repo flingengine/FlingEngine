@@ -19,6 +19,11 @@
 
 namespace Fling
 {
+    class Input;
+
+    template <>
+    Input& Singleton<Input>::Get();
+
     /**
      * The engine's input: it owns the InputMessageHandler (the message queue and the
      * device interfaces), the playback and the recorder. It has no key queries. A fixed
