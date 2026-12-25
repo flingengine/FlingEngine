@@ -408,6 +408,14 @@ namespace Fling
         template <typename... Ts, typename Fn, typename... Filters>
         void ParallelEach(const Fn& t_Fn, Filters... filters)
         {
+            // With no workers, call Query's loop from here: behind ParallelRange the compiler optimizes
+            // it less, and a heavy row like Engine.Transform's gets about 10% slower
+            if (Jobs() == nullptr || Jobs()->WorkerCount() == 0)
+            {
+                const JobSystem::AsJob InAJob;
+                Query<Ts...>(filters...).Each(t_Fn);
+                return;
+            }
             ParallelQuery<Ts...>(filters...).Each(t_Fn);
         }
 

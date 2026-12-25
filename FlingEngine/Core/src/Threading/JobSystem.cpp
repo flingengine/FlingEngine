@@ -43,6 +43,16 @@ namespace Fling
         return Cpus > 2 ? std::min(Cpus - 2, DefaultMaxWorkers) : 0;
     }
 
+    JobSystem::AsJob::AsJob()
+    {
+        ++t_JobDepth;
+    }
+
+    JobSystem::AsJob::~AsJob()
+    {
+        --t_JobDepth;
+    }
+
     bool JobSystem::InJob()
     {
         return t_JobDepth > 0;

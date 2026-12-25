@@ -138,6 +138,18 @@ namespace Fling
         }
 
         /**
+         * InJob is true while one is alive: for a loop that stays on its thread and does not go
+         * through ParallelFor, so that the checks of a job still apply to it.
+         */
+        struct AsJob
+        {
+            CORE_API AsJob();
+            CORE_API ~AsJob();
+            AsJob(const AsJob&) = delete;
+            AsJob& operator=(const AsJob&) = delete;
+        };
+
+        /**
          * True while this thread runs a job of a ParallelFor, on a worker or on the calling
          * thread, also with no workers. Code that must not run in a job checks it.
          */
