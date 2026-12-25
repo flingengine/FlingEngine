@@ -743,7 +743,7 @@ namespace Fling
 
         AttachmentCreateInfo attachmentInfo = {};
 
-        // Seven attachments (6 color, 1 depth)
+        // Six attachments (5 color, 1 depth). The size of a pixel is what this pass costs most: 28 bytes of color
         attachmentInfo.Width = Extents.width;
         attachmentInfo.Height = Extents.height;
         attachmentInfo.LayerCount = 1;
@@ -763,16 +763,16 @@ namespace Fling
         attachmentInfo.Format = VK_FORMAT_R8G8B8A8_UNORM;
         m_OffscreenFrameBuf->AddAttachment(attachmentInfo);
 
-        // Attachment 3: Metal
+        // Attachment 3: Metal (x) and roughness (y)
         attachmentInfo.Format = VK_FORMAT_R8G8B8A8_UNORM;
         m_OffscreenFrameBuf->AddAttachment(attachmentInfo);
 
-        // Attachment 4: Roughness
-        attachmentInfo.Format = VK_FORMAT_R8G8B8A8_UNORM;
-        m_OffscreenFrameBuf->AddAttachment(attachmentInfo);
-
-        // Attachment 5: Emissive. A float format, because its light can be more than 1
-        attachmentInfo.Format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        // Attachment 4: Emissive. A float format, because its light can be more than 1. The first has half the size,
+        // and nearly every GPU can draw to it. Every GPU can draw to the second
+        attachmentInfo.Format = GraphicsHelpers::FindSupportedFormat(
+            {VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_FORMAT_R16G16B16A16_SFLOAT},
+            VK_IMAGE_TILING_OPTIMAL,
+            VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
         m_OffscreenFrameBuf->AddAttachment(attachmentInfo);
 
         // Depth attachment
@@ -783,7 +783,7 @@ namespace Fling
 
         PhysDevice->GetSupportedDepthFormat(&attDepthFormat);
 
-        // Attachment 6: Depth
+        // Attachment 5: Depth
         attachmentInfo.Format = attDepthFormat;
         // Sampled, so that the occlusion culling pass can build a depth pyramid from it
         attachmentInfo.Usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;

@@ -21,9 +21,9 @@ layout(set = 0, binding = 1) uniform FlingFrame
 layout(location = 0) out vec4 flingOutPosition;
 layout(location = 1) out vec4 flingOutNormal;
 layout(location = 2) out vec4 flingOutAlbedo;
-layout(location = 3) out vec4 flingOutMetal;
-layout(location = 4) out vec4 flingOutRoughness;
-layout(location = 5) out vec4 flingOutEmissive;
+// x: metal, y: roughness
+layout(location = 3) out vec4 flingOutMetalRoughness;
+layout(location = 4) out vec4 flingOutEmissive;
 
 /** What Surface can read about its pixel */
 struct SurfaceInput
@@ -81,8 +81,7 @@ void main()
     flingOutPosition = vec4(flingWorldPos, 1.0);
     flingOutNormal = vec4(o.Normal, 1.0);
     flingOutAlbedo = vec4(o.Albedo, 1.0);
-    flingOutMetal = vec4(vec3(o.Metal), 1.0);
-    flingOutRoughness = vec4(vec3(o.Roughness), 1.0);
-    // The glow spreads this over other pixels, so it must stay in the range of a 16 bit float
+    flingOutMetalRoughness = vec4(o.Metal, o.Roughness, 0.0, 1.0);
+    // The glow spreads this over other pixels, so it must stay in the range of its format (at most 64512)
     flingOutEmissive = vec4(clamp(o.Emissive, 0.0, 60000.0), 1.0);
 }

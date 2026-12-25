@@ -8,9 +8,8 @@
 layout (binding = 1) uniform sampler2D samplerposition;
 layout (binding = 2) uniform sampler2D samplerNormal;
 layout (binding = 3) uniform sampler2D samplerAlbedo;
-layout (binding = 4) uniform sampler2D samplerMetal;
-layout (binding = 5) uniform sampler2D samplerRoughness;
-layout (binding = 8) uniform sampler2D samplerEmissive;
+layout (binding = 4) uniform sampler2D samplerMetalRoughness;
+layout (binding = 5) uniform sampler2D samplerEmissive;
 
 // In UV from the vertex shader
 // True on a CPU driver such as llvmpipe (VK_PHYSICAL_DEVICE_TYPE_CPU): see the loop counts in main
@@ -56,8 +55,9 @@ void main()
 	vec3 fragPos = position.rgb;
 	vec3 normal = normalize(texture(samplerNormal, inUV).rgb);
 	vec4 albedo = texture(samplerAlbedo, inUV);
-	float roughness = texture(samplerRoughness, inUV).x;
-    float metal = texture(samplerMetal, inUV).x;
+	vec2 metalRoughness = texture(samplerMetalRoughness, inUV).xy;
+	float metal = metalRoughness.x;
+	float roughness = metalRoughness.y;
     vec3 specColor = mix( F0_NON_METAL.rrr, albedo.rgb, metal );
 
     // Use these to calculate shading and lighting in screen space, 

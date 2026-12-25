@@ -49,8 +49,8 @@ namespace Fling
         FrameBuffer* GetOffscreenFrameBuffer() const { return m_OffscreenFrameBuf; }
 
         /** The index of the image with SurfaceOutput.Emissive in the offscreen frame buffer */
-        static constexpr uint32 EmissiveAttachment = 5;
-        static constexpr uint32 DepthAttachment = 6;
+        static constexpr uint32 EmissiveAttachment = 4;
+        static constexpr uint32 DepthAttachment = 5;
 
         /**
          * The lights that the emissive meshes of this frame throw (EmissiveLight), without those that reach nothing

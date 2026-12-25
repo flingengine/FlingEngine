@@ -112,11 +112,10 @@ namespace Fling
                              Lit::Bindings{.samplerposition = Attachment(0),
                                            .samplerNormal = Attachment(1),
                                            .samplerAlbedo = Attachment(2),
-                                           .samplerMetal = Attachment(3),
-                                           .samplerRoughness = Attachment(4),
+                                           .samplerMetalRoughness = Attachment(3),
+                                           .samplerEmissive = Attachment(OffscreenSubpass::EmissiveAttachment),
                                            .lights = *m_LightingUboBuffers[i],
-                                           .ubo = *m_CameraUboBuffers[i],
-                                           .samplerEmissive = Attachment(OffscreenSubpass::EmissiveAttachment)});
+                                           .ubo = *m_CameraUboBuffers[i]});
         }
     }
 
