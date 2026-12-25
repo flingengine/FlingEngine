@@ -149,5 +149,10 @@ namespace Fling
                 Math::Min<std::chrono::nanoseconds>(std::chrono::nanoseconds(WaitNs), LongestWait);
             m_Waiter.WaitUntil(std::chrono::steady_clock::now() + Wait);
         }
+        else if (t_TicksRun == 0)
+        {
+            // A tick is due, but the host holds it (World::SetExactBlendPoint)
+            std::this_thread::yield();
+        }
     }
 } // namespace Fling

@@ -398,10 +398,15 @@ namespace Fling
         VkSubpassDependency dependency = {};
         dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
         dependency.dstSubpass = 0;
-        dependency.srcStageMask = m_State->m_WaitStages;
-        dependency.srcAccessMask = 0;
-        dependency.dstStageMask = m_State->m_WaitStages;
-        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        // All frames share one depth buffer: the clear waits for the depth writes of the frame before
+        const VkPipelineStageFlags DepthStages =
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        dependency.srcStageMask = m_State->m_WaitStages | DepthStages;
+        dependency.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        dependency.dstStageMask = m_State->m_WaitStages | DepthStages;
+        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 
         std::array<VkAttachmentDescription, 2> attachments = {colorAttachment, depthAttachment};
         VkRenderPassCreateInfo renderPassInfo = {};
@@ -582,12 +587,11 @@ namespace Fling
     {
         if (m_Capturer)
         {
-            // The last copy may still be on the GPU: wait for it, then the writer takes it
-            if (m_State->m_CaptureFrame >= 0 && m_LogicalDevice != nullptr)
+            // The last copies may still be on the GPU: wait for them, then the writer takes them
+            if (m_Capturer->HasRecorded() && m_LogicalDevice != nullptr)
             {
                 m_LogicalDevice->WaitForIdle();
-                m_Capturer->OnFrameDone();
-                m_State->m_CaptureFrame = -1;
+                m_Capturer->TakeAllFrames();
             }
             m_Capturer->Flush();
         }
@@ -613,6 +617,10 @@ namespace Fling
                                   : m_SwapChain->GetExtents());
 
         BuildSwapChainResources();
+
+        // The camera makes its projection again in its next update
+        const VkExtent2D Extent = m_SwapChain->GetExtents();
+        m_Camera->SetAspectRatio(static_cast<float>(Extent.width) / static_cast<float>(Extent.height));
 
         for (RenderPipeline* Pipeline : m_RenderPipelines)
         {
@@ -862,12 +870,8 @@ namespace Fling
         ApplyShaderChanges();
         GpuProfiler::BeginFrame();
 
-        // A screenshot's copy was in the frame of this slot: it is done, so the writer thread takes it
-        if (m_State->m_CaptureFrame >= 0 && FrameSync::IsDone(static_cast<uint64>(m_State->m_CaptureFrame)))
-        {
-            m_Capturer->OnFrameDone();
-            m_State->m_CaptureFrame = -1;
-        }
+        // The writer thread takes the screenshot copies of the frames that are done
+        m_Capturer->TakeDoneFrames();
 
         // Aquire the active image index. With the present thread the image was acquired ahead of the frame
         VkResult iResult = VK_SUCCESS;
@@ -969,16 +973,8 @@ namespace Fling
             CmdBuf->EndRenderPass();
 
             // A screenshot waits: the GPU copies this frame out in the same command buffer
-            // (nothing is recorded when none waits). One copy at a time: the capturer holds one until its frame is
-            // done.
-            if (m_State->m_CaptureFrame < 0)
-            {
-                m_Capturer->RecordCopy(CmdBuf->GetHandle(), *m_SwapChain, ImageIndex);
-                if (m_Capturer->HasRecorded())
-                {
-                    m_State->m_CaptureFrame = static_cast<int64>(Frame);
-                }
-            }
+            // (nothing is recorded when none waits)
+            m_Capturer->RecordCopy(CmdBuf->GetHandle(), *m_SwapChain, ImageIndex);
 
             // End command buffer recording
             CmdBuf->End();
@@ -1181,16 +1177,15 @@ namespace Fling
         m_State->m_Reloader.reset();
 #endif
         DestroyAcquireSemaphores();
-        if (m_State->m_CaptureFrame >= 0 && m_Capturer)
-        {
-            m_Capturer->OnFrameDone();
-            m_State->m_CaptureFrame = -1;
-        }
 
         Singleton<VulkanApp>::Shutdown();
 
         // Wait for the device to be ready before shutting down
         m_LogicalDevice->WaitForIdle();
+        if (m_Capturer)
+        {
+            m_Capturer->TakeAllFrames();
+        }
 
         // Cleanup render pipelines (created in BuildRenderPipelines) -----------------
         m_MeshPass = nullptr;

@@ -602,8 +602,19 @@ namespace Fling
         {
             Last = Math::Min(Last, Waiting.BeforeTick - 1);
         }
+        // A frame still has to draw this tick, blended with the one before it
+        if (m_TickRole == WorldRole::Play)
+        {
+            Last = Math::Min(Last, m_ExactBlendTick.load(std::memory_order_acquire));
+        }
         const uint64 Ran = m_Runner->TickCount();
         return Last <= Ran ? 0u : static_cast<uint32>(Math::Min<uint64>(Last - Ran, UINT32_MAX));
+    }
+
+    void World::SetExactBlendPoint(const std::optional<BlendPoint> t_Point)
+    {
+        m_Blend.SetExactPoint(t_Point);
+        m_ExactBlendTick.store(t_Point ? t_Point->Tick : std::numeric_limits<uint64>::max(), std::memory_order_release);
     }
 
     int64 World::NanosecondsToNextTick() const
