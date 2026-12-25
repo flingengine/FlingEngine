@@ -81,7 +81,7 @@ namespace Fling
         static VkPhysicalDevice ChooseBestPhysicalDevice(const std::vector<VkPhysicalDevice>& t_AvailableDevices,
                                                          const std::vector<const char*>& t_EnabledExtensions);
 
-#if FLING_DEBUG
+#ifndef FLING_SHIPPING
         // Debug messenger callbacks ---------------------------
         /** Debug message handler for Vulkan */
         VkDebugUtilsMessengerEXT m_DebugMessenger = VK_NULL_HANDLE;
