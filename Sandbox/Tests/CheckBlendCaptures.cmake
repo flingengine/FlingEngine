@@ -13,8 +13,10 @@ foreach( _var SANDBOX ROOT OUT )
 	endif()
 endforeach()
 
-set( _points 20:0.5,45:0.25 )
-set( _ticks 20 45 )
+# Ticks 30 to 36 are one frame apart in the variants with 1 frame per tick: each file must have its own
+# frame, also when all staging buffers of the capturer are in use
+set( _points 20:0.5,30:0.5,31:0.5,32:0.5,33:0.5,34:0.5,35:0.5,36:0.5,45:0.25 )
+set( _ticks 20 30 31 32 33 34 35 36 45 )
 set( _input Sandbox/Tests/Input/toggle_rotate_and_lights.input.jsonl )
 # name|exec|frames per tick|more flags
 set( _variants

@@ -554,12 +554,11 @@ namespace Fling
     {
         if (m_Capturer)
         {
-            // The last copy may still be on the GPU: wait for it, then the writer takes it
-            if (m_State->m_CaptureFrame >= 0 && m_LogicalDevice != nullptr)
+            // The last copies may still be on the GPU: wait for them, then the writer takes them
+            if (m_Capturer->HasRecorded() && m_LogicalDevice != nullptr)
             {
                 m_LogicalDevice->WaitForIdle();
-                m_Capturer->OnFrameDone();
-                m_State->m_CaptureFrame = -1;
+                m_Capturer->TakeAllFrames();
             }
             m_Capturer->Flush();
         }
@@ -801,12 +800,8 @@ namespace Fling
         FrameSync::Begin(Frame);
         GpuProfiler::BeginFrame();
 
-        // A screenshot's copy was in the frame of this slot: it is done, so the writer thread takes it
-        if (m_State->m_CaptureFrame >= 0 && FrameSync::IsDone(static_cast<uint64>(m_State->m_CaptureFrame)))
-        {
-            m_Capturer->OnFrameDone();
-            m_State->m_CaptureFrame = -1;
-        }
+        // The writer thread takes the screenshot copies of the frames that are done
+        m_Capturer->TakeDoneFrames();
 
         // Aquire the active image index. With the present thread the image was acquired ahead of the frame
         VkResult iResult = VK_SUCCESS;
@@ -905,16 +900,8 @@ namespace Fling
             CmdBuf->EndRenderPass();
 
             // A screenshot waits: the GPU copies this frame out in the same command buffer
-            // (nothing is recorded when none waits). One copy at a time: the capturer holds one until its frame is
-            // done.
-            if (m_State->m_CaptureFrame < 0)
-            {
-                m_Capturer->RecordCopy(CmdBuf->GetHandle(), *m_SwapChain, ImageIndex);
-                if (m_Capturer->HasRecorded())
-                {
-                    m_State->m_CaptureFrame = static_cast<int64>(Frame);
-                }
-            }
+            // (nothing is recorded when none waits)
+            m_Capturer->RecordCopy(CmdBuf->GetHandle(), *m_SwapChain, ImageIndex);
 
             // End command buffer recording
             CmdBuf->End();
@@ -1114,16 +1101,15 @@ namespace Fling
         }
         m_State->m_PresentThread.reset();
         DestroyAcquireSemaphores();
-        if (m_State->m_CaptureFrame >= 0 && m_Capturer)
-        {
-            m_Capturer->OnFrameDone();
-            m_State->m_CaptureFrame = -1;
-        }
 
         Singleton<VulkanApp>::Shutdown();
 
         // Wait for the device to be ready before shutting down
         m_LogicalDevice->WaitForIdle();
+        if (m_Capturer)
+        {
+            m_Capturer->TakeAllFrames();
+        }
 
         // Cleanup render pipelines (created in BuildRenderPipelines) -----------------
         m_MeshPass = nullptr;

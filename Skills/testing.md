@@ -254,7 +254,7 @@ reason; a request still waiting when the run ends fails too. `--screenshot` uses
 Use it for tools, tests and debugging, not to feed results back into the simulation: the
 callback arrives on the main thread, out of step with the ticks.
 
-Cost: nothing when nobody asks, and no stall when somebody does (`FrameCapturer` in
+Cost: nothing when nobody asks, and no stall for a single capture (`FrameCapturer` in
 `Graphics/src/FrameCapture.h`):
 
 - A frame with no request does two atomic loads (`Screenshot::HasPending()`, and "any
@@ -262,7 +262,9 @@ Cost: nothing when nobody asks, and no stall when somebody does (`FrameCapturer`
   are made on the first capture only.
 - The frame of a capture records one more barrier and a `vkCmdCopyImageToBuffer` into its
   own command buffer, after the render pass. That is GPU work in the frame's submit; the
-  CPU does not wait for it, and the swap chain is never made again.
+  CPU does not wait for it, and the swap chain is never made again. A request always gets the
+  frame it was made in. Captures in many frames one after the other can use all staging buffers:
+  then the frame waits until the writer has read one.
 - After the frame's fence, the staging buffer goes to the `Screenshot Writer` thread,
   which converts the pixels, encodes the PNG once and writes it to each requested path.
   The main thread copies nothing. At 1920x1080 on llvmpipe the encode takes about a second

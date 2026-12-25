@@ -69,8 +69,8 @@ pipelining.
   rare: the buffers grow by doubling.
 - Before the engine frees a model or a texture that a frame may use, call `VulkanApp::WaitForGpuIdle()`
   (`Engine` does this at shutdown).
-- A screenshot copy is recorded in one frame, and the capturer takes it when that frame is done
-  (`VulkanApp::State::m_CaptureFrame`). One copy is in flight at a time.
+- A screenshot copy is recorded in the frame that has the request, never in a later one, and its writer
+  thread takes it when that frame is done (`FrameCapturer::TakeDoneFrames`). Each frame in flight can have a copy.
 
 ## Checking it
 

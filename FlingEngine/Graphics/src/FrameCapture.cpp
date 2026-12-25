@@ -6,6 +6,8 @@
 #include "Threading/CommandRunnable.h"
 #include "Threading/Thread.h"
 
+#include <algorithm>
+#include <cassert>
 #include <cstring>
 #include <utility>
 
@@ -93,26 +95,44 @@ namespace Fling
 
     FrameCapturer::Slot* FrameCapturer::AcquireSlot(const VkDeviceSize t_Size)
     {
+        Slot* Free = nullptr;
         for (std::unique_ptr<Slot>& Each : m_Slots)
         {
-            if (Each->InUse.load(std::memory_order_acquire))
+            if (!Each->InUse.load(std::memory_order_acquire))
             {
-                continue;
+                Free = Each.get();
+                break;
             }
-            // The frame size changed (a resize): a buffer of the new size
-            if (Each->Staging == nullptr || Each->Staging->GetSize() != t_Size)
-            {
-                Each->Staging.reset();
-                Each->Mapped = nullptr;
-            }
-            return Each.get();
         }
-        if (m_Slots.size() >= MaxSlots)
+        if (Free == nullptr && m_Slots.size() < MaxSlots)
         {
-            return nullptr;
+            Free = m_Slots.emplace_back(std::make_unique<Slot>()).get();
         }
-        m_Slots.emplace_back(std::make_unique<Slot>());
-        return m_Slots.back().get();
+        if (Free == nullptr)
+        {
+            // The first slot that no frame in flight holds is with the writer
+            for (std::unique_ptr<Slot>& Each : m_Slots)
+            {
+                const bool bInFlight = std::any_of(m_Recorded.begin(),
+                                                   m_Recorded.end(),
+                                                   [&Each](const std::shared_ptr<Recorded>& t_Copy)
+                                                   { return t_Copy->Target == Each.get(); });
+                if (!bInFlight)
+                {
+                    Free = Each.get();
+                    break;
+                }
+            }
+            assert(Free != nullptr);
+            Free->InUse.wait(true, std::memory_order_acquire);
+        }
+        // The frame size changed (a resize): a buffer of the new size
+        if (Free->Staging == nullptr || Free->Staging->GetSize() != t_Size)
+        {
+            Free->Staging.reset();
+            Free->Mapped = nullptr;
+        }
+        return Free;
     }
 
     void FrameCapturer::Fail(std::vector<Screenshot::Pending>& t_Requests, const StringView t_Error)
@@ -130,28 +150,21 @@ namespace Fling
     void FrameCapturer::RecordCopy(const VkCommandBuffer t_Cmd, const Swapchain& t_SwapChain, const uint32 t_ImageIndex)
     {
         // The common case, every frame: nobody asked, so no lock
-        if (!Screenshot::HasPending() && m_Waiting.empty())
-        {
-            return;
-        }
-        for (Screenshot::Pending& Request : Screenshot::TakePending())
-        {
-            m_Waiting.push_back(std::move(Request));
-        }
-        if (m_Waiting.empty())
+        std::vector<Screenshot::Pending> Requests = Screenshot::TakePending();
+        if (Requests.empty())
         {
             return;
         }
 
         if (!t_SwapChain.CanCopyImages())
         {
-            Fail(m_Waiting, "the window's surface does not allow copying its images; use --offscreen");
+            Fail(Requests, "the window's surface does not allow copying its images; use --offscreen");
             return;
         }
         const VkFormat Format = t_SwapChain.GetImageFormat();
         if (!IsBgra(Format) && !IsRgba(Format))
         {
-            Fail(m_Waiting,
+            Fail(Requests,
                  "the frame's format (" + std::to_string(static_cast<int>(Format)) + ") is not 8-bit RGBA or BGRA");
             return;
         }
@@ -159,11 +172,6 @@ namespace Fling
         const VkExtent2D Extent = t_SwapChain.GetExtents();
         const VkDeviceSize Size = static_cast<VkDeviceSize>(Extent.width) * Extent.height * 4;
         Slot* Target = AcquireSlot(Size);
-        if (Target == nullptr)
-        {
-            // Every staging buffer is with the writer: a later frame serves these requests
-            return;
-        }
         if (Target->Staging == nullptr)
         {
             // Host-visible memory that the writer thread reads, kept mapped. Made on the first
@@ -176,7 +184,7 @@ namespace Fling
             if (MapResult != VK_SUCCESS || Target->Staging->m_MappedMem == nullptr)
             {
                 Target->Staging.reset();
-                Fail(m_Waiting,
+                Fail(Requests,
                      "cannot map the screenshot's staging memory (VkResult " +
                          std::to_string(static_cast<int>(MapResult)) + ")");
                 return;
@@ -249,20 +257,33 @@ namespace Fling
                              &Back);
 
         Target->InUse.store(true, std::memory_order_release);
-        m_Recorded = std::make_shared<Recorded>();
-        m_Recorded->Target = Target;
-        m_Recorded->Extent = Extent;
-        m_Recorded->Format = Format;
-        m_Recorded->Requests = std::move(m_Waiting);
-        m_Waiting.clear();
+        auto Copy = std::make_shared<Recorded>();
+        Copy->Target = Target;
+        Copy->Frame = FrameSync::Frame();
+        Copy->Extent = Extent;
+        Copy->Format = Format;
+        Copy->Requests = std::move(Requests);
+        m_Recorded.push_back(std::move(Copy));
     }
 
-    void FrameCapturer::OnFrameDone()
+    void FrameCapturer::TakeDoneFrames()
     {
-        if (m_Recorded == nullptr)
+        while (!m_Recorded.empty() && FrameSync::IsDone(m_Recorded.front()->Frame))
         {
-            return;
+            StartWrite();
         }
+    }
+
+    void FrameCapturer::TakeAllFrames()
+    {
+        while (!m_Recorded.empty())
+        {
+            StartWrite();
+        }
+    }
+
+    void FrameCapturer::StartWrite()
+    {
         if (m_WriterThread == nullptr)
         {
             // Made on the first capture: a run that takes none has no writer thread
@@ -276,8 +297,8 @@ namespace Fling
                 m_Writer.reset();
             }
         }
-        std::shared_ptr<Recorded> Capture = std::move(m_Recorded);
-        m_Recorded.reset();
+        std::shared_ptr<Recorded> Capture = std::move(m_Recorded.front());
+        m_Recorded.erase(m_Recorded.begin());
         if (m_Writer == nullptr)
         {
             Write(*Capture);
@@ -297,6 +318,7 @@ namespace Fling
         std::vector<uint8> Pixels(Size);
         std::memcpy(Pixels.data(), Target.Mapped, Size);
         Target.InUse.store(false, std::memory_order_release);
+        Target.InUse.notify_one();
 
         String Error;
         String Png;
@@ -344,12 +366,12 @@ namespace Fling
     void FrameCapturer::Flush()
     {
         // A copy that was recorded but whose frame never finished: nothing to write
-        if (m_Recorded != nullptr)
+        for (const std::shared_ptr<Recorded>& Copy : m_Recorded)
         {
-            m_Recorded->Target->InUse.store(false, std::memory_order_release);
-            Fail(m_Recorded->Requests, "the frame was not finished");
-            m_Recorded.reset();
+            Copy->Target->InUse.store(false, std::memory_order_release);
+            Fail(Copy->Requests, "the frame was not finished");
         }
+        m_Recorded.clear();
         if (m_WriterThread != nullptr)
         {
             // Kill runs the writes that are queued, then joins. A later capture starts it again
@@ -363,7 +385,6 @@ namespace Fling
     void FrameCapturer::Release()
     {
         Flush();
-        Fail(m_Waiting, "the renderer shut down before the next frame was drawn");
         m_Slots.clear();
     }
 } // namespace Fling
