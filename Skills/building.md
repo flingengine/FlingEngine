@@ -104,6 +104,28 @@ clang-cl:
 
 The work on this branch used clang-cl 20.1.8.
 
+## Checking a Windows build from Linux
+
+[`scripts/build-windows-local.sh`](../scripts/build-windows-local.sh) builds the
+working tree with Microsoft's compiler under Wine, in Docker, to find compile and
+link errors before CI does:
+
+```bash
+./scripts/build-windows-local.sh --accept-license   # first run: builds the image
+./scripts/build-windows-local.sh                    # Debug, MSVC 2026
+./scripts/build-windows-local.sh --toolset 2022 --config Release --test
+```
+
+It needs Docker on an x86_64 machine, and says so if Docker is missing or not
+usable. Output goes to `build/windows-msvc<year>-<type>/`. See `--help` for the
+options. The toolchain comes from [msvc-wine](https://github.com/mstorsjo/msvc-wine).
+`--accept-license` accepts Microsoft's
+[Build Tools license](https://go.microsoft.com/fwlink/?LinkId=2086102), which
+also means: do not push the image to a registry.
+
+This does not replace CI. It builds with Ninja, not the Visual Studio generator,
+does not cover MinGW, and Wine is not Windows, so treat `--test` results as a hint.
+
 ## Shaders
 
 The build compiles GLSL shaders to SPIR-V. Do not commit `.spv` files (they are
@@ -176,10 +198,12 @@ shipping (`DEFINE_SHIPPING=ON`). `ON` builds it anywhere, for example to profile
 shipping build locally; `OFF` compiles it out of a dev build.
 
 Code reads it as `WITH_PROFILER` (a PUBLIC definition on Core, 0 or 1). When it is 0
-there is no `Profiler` class, `FLING_PROFILE_SCOPE` is nothing, and `--profile` exits
-with code 3. Guard any code that calls `Profiler` directly with `#if WITH_PROFILER`;
-`FLING_PROFILE_SCOPE` needs no guard. The configure output says what was chosen
-(`FLING_PROFILER=AUTO (enabled: ON)`).
+the macros and functions of `Profiler.h` do nothing, so game code needs no guard;
+`--profile` and `--profile-capture` exit with code 3; and `FlingProf` is not built. Only
+engine code that uses `Profiling/ProfilerBackend.h` needs `#if WITH_PROFILER`. The
+configure output says what was chosen (`FLING_PROFILER=AUTO (enabled: ON)`). The link of
+Sandbox then fails if the binary still has code of the profiler (GCC and Clang).
+How to use it: [`profiling.md`](profiling.md).
 
 ## `FLING_PHYSICS_PROVIDER`
 

@@ -57,6 +57,8 @@ namespace Fling
 
         const char* DebugName() const override { return "G-buffer"; }
 
+        bool DrawsInFrameCommands() const override { return false; }
+
         void CreateGraphicsPipeline() override final;
 
         void GatherPrograms(std::vector<const ProgramDesc*>& t_Out) const override final;
@@ -293,6 +295,9 @@ namespace Fling
 
         /** Whether the recordings hold the two phase draw (OcclusionActive when they were made) */
         bool m_RecordedOcclusion = false;
+
+        /** Whether the recordings hold timestamps (GpuProfiler::IsOn when they were made) */
+        bool m_RecordedGpuTimes = false;
 
         /** Meshes the GPU found hidden in the previous frame */
         uint32 m_OccludedCount = 0;
