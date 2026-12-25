@@ -7,6 +7,7 @@
 #include "Logger.h"
 #include "LogicalDevice.h"
 #include "OffscreenSubpass.h"
+#include "Profiler.h"
 #include "SwapChain.h"
 #include "VulkanApp.h"
 #include "VulkanAppState.h"
@@ -226,7 +227,7 @@ namespace Fling
     void GlowSubpass::RecordBlur(CommandBuffer& t_CmdBuf) const
     {
         t_CmdBuf.Begin();
-        t_CmdBuf.BeginLabel(DebugName());
+        t_CmdBuf.BeginLabel("Glow.Blur");
         const VkCommandBuffer Cmd = t_CmdBuf.GetHandle();
 
         // Every level is written before it is read, so the picture of the last frame can go
@@ -282,6 +283,7 @@ namespace Fling
         {
             return;
         }
+        FLING_PROFILE_SCOPE("Glow.Record");
         RecordBlur(*m_BlurCmdBufs[FrameSync::Slot()]);
 
         const VkCommandBuffer Cmd = t_CmdBuf.GetHandle();

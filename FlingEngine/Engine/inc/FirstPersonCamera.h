@@ -46,8 +46,10 @@ namespace Fling
 
         private:
 			glm::vec3 m_front;
-			glm::vec3 m_up;
-			glm::vec3 m_right;
+			// Set here, because Update moves the camera along them before it makes them for the first time. Old
+			// memory with a NaN in it would stay in the position for good, also when nothing moves the camera
+			glm::vec3 m_up = glm::vec3(0.0f, 1.0f, 0.0f);
+			glm::vec3 m_right = glm::vec3(1.0f, 0.0f, 0.0f);
 			glm::vec3 m_worldUp;
 			glm::vec3 m_worldFront = { 0.f, 0.f, -1.0 };
 			bool m_IsRotating = false;

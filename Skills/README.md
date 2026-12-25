@@ -8,6 +8,7 @@ detail on a given topic. These files are meant to be read on demand, not all at 
 |------|--------|
 | [`building.md`](building.md) | Init scripts, build modes, CMake flags, per-platform setup |
 | [`testing.md`](testing.md) | Per-module Catch2 executables, adding tests, isolation tests |
+| [`profiling.md`](profiling.md) | Time code (`FLING_PROFILE_SCOPE`), record a profile capture, read and compare captures (FlingProf) |
 | [`coding-style.md`](coding-style.md) | Doc-comment conventions, formatting, what not to touch |
 | [`architecture.md`](architecture.md) | Current folder/module layout, where new code belongs |
 | [`input-playback.md`](input-playback.md) | Record and replay input (`--record-input`, `--replay-input`), the `.input.jsonl` format |

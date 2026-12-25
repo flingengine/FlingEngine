@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <span>
+#include <utility>
 
 namespace Fling
 {
@@ -64,8 +65,17 @@ namespace Fling
                 Sides[i] = glm::vec3(t_World[i]) * Half[i];
             }
         }
-        std::ranges::stable_sort(
-            Sides, std::ranges::greater{}, [](const glm::vec3& t_Side) { return glm::length(t_Side); });
+        // The longest first. Not std::stable_sort, which allocates, and this runs for each mesh in each frame
+        const auto Order = [&Sides](const size_t t_First, const size_t t_Second)
+        {
+            if (glm::length(Sides[t_First]) < glm::length(Sides[t_Second]))
+            {
+                std::swap(Sides[t_First], Sides[t_Second]);
+            }
+        };
+        Order(0, 1);
+        Order(1, 2);
+        Order(0, 1);
         const float Longest = glm::length(Sides[0]);
         const float Middle = glm::length(Sides[1]);
 

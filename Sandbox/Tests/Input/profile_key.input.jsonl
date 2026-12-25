@@ -1,0 +1,5 @@
+{"format":"fling-input","version":1}
+# Test data for the "Sandbox: profile capture" CTest (Sandbox/Tests/CheckProfileCapture.cmake).
+# F9 starts a profile capture at 0.5 s and stops it at 1 s.
+{"t":0.5,"type":"Press","key":"F9"}
+{"t":1.0,"type":"Press","key":"F9"}

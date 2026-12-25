@@ -4,6 +4,7 @@
 #include "FlingIntegers.h"
 #include "FlingVulkan.h"
 #include "FrameBuffer.h"
+#include "GpuProfiler.h"
 #include "GraphicsHelpers.h"
 #include "Logger.h"
 #include "LogicalDevice.h"
@@ -143,6 +144,12 @@ namespace Fling
             InvalidateCommandBuffers();
             m_RecordedOcclusion = bOcclusion;
         }
+        if (GpuProfiler::IsOn() != m_RecordedGpuTimes)
+        {
+            // The recordings hold the timestamps of a profile capture, or none
+            InvalidateCommandBuffers();
+            m_RecordedGpuTimes = GpuProfiler::IsOn();
+        }
 
         {
             // Before the meshes, so that a new mesh finds its surface ready
@@ -172,9 +179,9 @@ namespace Fling
             FLING_PROFILE_SCOPE("Offscreen.ResolveWorlds");
             ResolveWorlds(t_Snapshot);
         }
+        MakeEmissiveLights(t_Snapshot);
         {
             FLING_PROFILE_SCOPE("Offscreen.Cull");
-            MakeEmissiveLights(t_Snapshot);
             CullMeshes(t_Snapshot);
         }
 
@@ -385,6 +392,7 @@ namespace Fling
 
     void OffscreenSubpass::MakeEmissiveLights(const RenderSnapshot& t_Snapshot)
     {
+        FLING_PROFILE_SCOPE("Offscreen.EmissiveLights");
         m_EmissiveLights.clear();
         m_LightReach = 0.0f;
         for (size_t i = 0; i < t_Snapshot.Meshes.size() && i < m_ItemSlots.size(); ++i)
@@ -681,7 +689,9 @@ namespace Fling
         if (bOcclusion)
         {
             // Phase 0: what was visible last frame draws first
+            t_CmdBuf.BeginLabel("Occlusion.Phase0");
             m_Occlusion->RecordFirstPhase(t_CmdBuf.GetHandle());
+            t_CmdBuf.EndLabel();
         }
 
         t_CmdBuf.BeginRenderPass(*m_OffscreenFrameBuf, m_ClearValues);
@@ -693,7 +703,9 @@ namespace Fling
         {
             // Phase 1: test everything in view against the depth of the first draw, then draw
             // what it did not hide and was not drawn yet, over the same images
+            t_CmdBuf.BeginLabel("Occlusion.Phase1");
             m_Occlusion->RecordSecondPhase(t_CmdBuf.GetHandle());
+            t_CmdBuf.EndLabel();
             t_CmdBuf.BeginLoadRenderPass(*m_OffscreenFrameBuf);
             BeginDraws();
             RecordDraws(t_CmdBuf, *m_Occlusion->Draw2());

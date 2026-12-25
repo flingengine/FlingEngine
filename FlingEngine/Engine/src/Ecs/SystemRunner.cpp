@@ -11,6 +11,7 @@
 #include "MathUtils.h"
 #include "Misc/SimulationCheck.h"
 #include "PlatformTime.h"
+#include "Profiling/ProfilerBackend.h"
 
 #include <algorithm>
 #include <cassert>
@@ -56,7 +57,37 @@ namespace Fling
         assert(SimRate::IsValidHz(m_Config.SimHz));
         m_RunOrder = m_Schedule.RunOrder();
         m_Commands.resize(m_Systems.Size());
+#if WITH_PROFILER
+        DescribeToProfiler();
+#endif
     }
+
+#if WITH_PROFILER
+    void SystemRunner::DescribeToProfiler()
+    {
+        const auto nameOf = [this](const uint32 system) -> StringView
+        {
+            const char* const name = m_Schedule.Systems[system]->Info.Name;
+            return name != nullptr ? name : "(system with no name)";
+        };
+        m_ProfileTickId = ProfilerBackend::RegisterName(ProfilerBackend::TickScope);
+        for (uint32 i = 0; i < m_Systems.Size(); ++i)
+        {
+            m_ProfileIds.push_back(ProfilerBackend::RegisterName(nameOf(i)));
+        }
+        const auto declare = [&](const StringView parent, const UpdateRate rate)
+        {
+            std::vector<StringView> names;
+            for (const uint32 i : m_Schedule.RunOrder(rate))
+            {
+                names.push_back(nameOf(i));
+            }
+            ProfilerBackend::DeclareOrder(parent, names);
+        };
+        declare(ProfilerBackend::TickScope, UpdateRate::Fixed);
+        declare("Frame.Systems", UpdateRate::Variable);
+    }
+#endif
 
     SystemRunner::~SystemRunner()
     {
@@ -329,6 +360,7 @@ namespace Fling
         record.Stamp.FixedDeltaNs = m_Config.FixedStep().count();
         record.Stamp.ElapsedNs = m_RateBaseNs + static_cast<int64>(m_Tick - m_RateBaseTick) * record.Stamp.FixedDeltaNs;
         record.RanAtNs = PlatformTime::NowNanoseconds();
+        FLING_PROFILE_SCOPE_ID(m_ProfileTickId, m_Tick);
 
         // Each tick takes the input of its window that no earlier tick took. The runner writes it
         // into InputState before any system runs, and no system can write InputState, so a system
@@ -357,9 +389,14 @@ namespace Fling
             FlushCommands();
         }
 
-        record.Stamp.StateHash = m_StateHasher ? m_StateHasher(m_Storage) : 0;
+        if (m_StateHasher)
+        {
+            FLING_PROFILE_SCOPE("Tick.StateHash");
+            record.Stamp.StateHash = m_StateHasher(m_Storage);
+        }
         record.DroppedSteps = std::exchange(m_DroppedSteps, 0);
         m_Ledger.Push(record.Stamp.Tick, record);
+        FLING_PROFILE_SCOPE("Tick.Output");
         return m_TickOutput ? m_TickOutput(m_Tick) : true;
     }
 
@@ -417,6 +454,7 @@ namespace Fling
             pending.Cut = InputCut{shown.Cut.LastSequence, shown.Cut.LastSequence};
         }
 
+        FLING_PROFILE_SCOPE("Frame.Systems");
         RunSegments(UpdateRate::Variable, role);
     }
 
@@ -439,6 +477,7 @@ namespace Fling
                                           fixed ? &m_Commands[i] : nullptr,
                                           fixed ? nullptr : m_BlendFrom,
                                           fixed ? nullptr : m_BlendTo);
+                    FLING_PROFILE_SCOPE_ID(m_ProfileIds[i], 0);
                     if (fixed)
                     {
                         m_Systems.At(i).RunFixedUpdate(ctx);
@@ -458,6 +497,7 @@ namespace Fling
 
     void SystemRunner::FlushCommands()
     {
+        FLING_PROFILE_SCOPE("Tick.FlushCommands");
         // 1. Every system's adds and removes, grouped by entity, entities in the order
         //    they first appear, so each entity moves archetype once. The scratch lists
         //    keep their memory between ticks, and std::sort does not allocate.
