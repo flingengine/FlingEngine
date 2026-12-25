@@ -208,6 +208,12 @@ namespace Fling
                        Keys::GpuBlendKey,
                        t_Out.GpuBlend,
                        t_Out.GpuBlendSource,
+                       t_OutError) ||
+            !PickOnOff(t_Options.DrawColliders,
+                       t_Config.DrawColliders,
+                       Keys::DrawCollidersKey,
+                       t_Out.DrawColliders,
+                       t_Out.DrawCollidersSource,
                        t_OutError))
         {
             return false;
@@ -236,6 +242,16 @@ namespace Fling
         {
             t_Out.Ignored.push_back("--gpu-blend does nothing with --null-render: nothing is drawn");
         }
+        if (t_Options.NullRender && t_Options.DrawColliders)
+        {
+            t_Out.Ignored.push_back("--draw-colliders does nothing with --null-render: nothing is drawn");
+        }
+#ifdef FLING_SHIPPING
+        else if (t_Options.DrawColliders)
+        {
+            t_Out.Ignored.push_back("--draw-colliders does nothing in a shipping build");
+        }
+#endif
         return true;
     }
 
@@ -295,7 +311,8 @@ namespace Fling
                OnOffName(Interpolation) + " (" + SettingSourceName(InterpolationSource) + "), frustum culling " +
                OnOffName(FrustumCulling) + " (" + SettingSourceName(FrustumCullingSource) + "), occlusion culling " +
                OnOffName(OcclusionCulling) + " (" + SettingSourceName(OcclusionCullingSource) + "), gpu blend " +
-               OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + ")";
+               OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + "), draw colliders " +
+               OnOffName(DrawColliders) + " (" + SettingSourceName(DrawCollidersSource) + ")";
     }
 
     uint32 LimiterFps(const uint32 t_MaxFps,

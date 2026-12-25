@@ -1,3 +1,4 @@
+#include "DebugDraw.h"
 #include "Interpolate.h"
 #include "Platform.h"
 #include "PreCullView.h"
@@ -10,37 +11,6 @@ namespace Fling
 {
     namespace
     {
-        /**
-         * The world matrix and its version. An entity that moved between the two ticks of the
-         * frame's blend is drawn between them, with version 0: its matrix changes every frame.
-         * An entity that was made after the last tick (by the editor, or by a level load) has
-         * no LocalToWorld yet. It is drawn in its right place at once, child or not, from its
-         * Transform and its parents.
-         */
-        template <typename Ctx>
-        void WorldOf(Ctx& ctx,
-                     const Entity entity,
-                     const Transform& local,
-                     const float alpha,
-                     glm::mat4& outWorld,
-                     uint32& outVersion)
-        {
-            if (Interpolate::BlendedWorld(ctx, entity, alpha, outWorld))
-            {
-                outVersion = 0;
-                return;
-            }
-            if (const LocalToWorld* world = ctx.template TryGet<const LocalToWorld>(entity))
-            {
-                outWorld = world->Value;
-                outVersion = world->Version;
-                return;
-            }
-            const Parent* link = ctx.template TryGet<const Parent>(entity);
-            outWorld = TransformUtil::WorldFromParents(ctx, local, link != nullptr ? link->Value : Entity::Null);
-            outVersion = 0;
-        }
-
         /**
          * The latest world matrix of an entity that is far outside the last frame's view (see
          * PreCullView): the blend is left out, and the published LocalToWorld is drawn. The
@@ -145,14 +115,14 @@ namespace Fling
                 item.WorldVersion = 0;
                 continue;
             }
-            WorldOf(ctx, entity, transform, alpha, item.World, item.WorldVersion);
+            Interpolate::DrawnWorld(ctx, entity, transform, alpha, item.World, item.WorldVersion);
         }
 
         for (auto [entity, transform, light] : ctx.Query<const Transform, const PointLight>())
         {
             glm::mat4 world{1.0f};
             uint32 version = 0;
-            WorldOf(ctx, entity, transform, alpha, world, version);
+            Interpolate::DrawnWorld(ctx, entity, transform, alpha, world, version);
 
             PointLight& out = snapshot.PointLights.emplace_back(light);
             out.SetPos(glm::vec4(glm::vec3(world[3]), 1.0f));
@@ -174,5 +144,10 @@ namespace Fling
             snapshot.DirectionalLights.push_back(light);
         }
         snapshot.Meshes.resize(meshCount);
+
+        // Swapped, so both lists keep their memory and a steady frame does not allocate
+        DebugLines& debug = ctx.Singleton<DebugLines>();
+        snapshot.DebugLines.swap(debug.Lines);
+        debug.Lines.clear();
     }
 } // namespace Fling

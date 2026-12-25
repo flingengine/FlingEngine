@@ -7,6 +7,7 @@
 #include "Physics.h"
 #include "PhysicsSystemsFwd.h"
 #include "Strings/String.h"
+#include "Systems/DrawCollidersSystem.h"
 #include "Systems/PhysicsStepSystem.h"
 
 #include <catch2/catch_all.hpp>
@@ -108,6 +109,19 @@ namespace
         return out;
     }
 
+    /** The engine and physics modules. Shipping builds do not register the debug system, so add it: one expected order.
+     */
+    void RegisterEngineAndPhysics(SystemRegistry& systems, ModuleRegistration& modules)
+    {
+        RegisterEngine(modules);
+        RegisterPhysics(modules);
+#ifdef FLING_SHIPPING
+        systems.Add<DrawCollidersSystem>();
+#else
+        (void)systems;
+#endif
+    }
+
     /** The first line where two texts differ, as "line N: expected ... / actual ...". */
     String FirstDifference(const StringView expected, const StringView actual)
     {
@@ -160,8 +174,7 @@ TEST_CASE("The engine and physics schedule matches the checked-in file", "[ecs][
 {
     SystemRegistry systems;
     ModuleRegistration modules(systems);
-    RegisterEngine(modules);
-    RegisterPhysics(modules);
+    RegisterEngineAndPhysics(systems, modules);
 
     const ScheduleResult result = systems.BuildSchedule();
     REQUIRE(result.ErrorReport() == "");
@@ -185,8 +198,7 @@ TEST_CASE("The engine and physics systems publish what the frame reads", "[ecs][
 {
     SystemRegistry systems;
     ModuleRegistration modules(systems);
-    RegisterEngine(modules);
-    RegisterPhysics(modules);
+    RegisterEngineAndPhysics(systems, modules);
     systems.Add<SnapshotSystem>();
 
     const ScheduleResult result = systems.BuildSchedule();
@@ -199,9 +211,10 @@ TEST_CASE("The engine and physics systems publish what the frame reads", "[ecs][
         published.emplace_back(type.Name);
     }
     // The frame side's input cut comes with the packet's TickStamp, not as a published component
-    REQUIRE(published == std::vector<String>{"LocalToWorld", "Transform"});
-    REQUIRE(Names(schedule, schedule.Published[1].Readers) == std::vector<String>{"Test.Snapshot"});
-    REQUIRE(schedule.Published[1].Hash == TypeHashOf<Transform>);
+    REQUIRE(published == std::vector<String>{"Collider", "LocalToWorld", "Parent", "Transform"});
+    REQUIRE(Names(schedule, schedule.Published[3].Readers) ==
+            std::vector<String>{"Physics.DrawColliders", "Test.Snapshot"});
+    REQUIRE(schedule.Published[3].Hash == TypeHashOf<Transform>);
 
     // The physics step makes again in a resimulation everything that it reads, except the
     // tick's time, which the runner writes before each tick

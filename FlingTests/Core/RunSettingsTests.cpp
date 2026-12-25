@@ -166,7 +166,8 @@ TEST_CASE("Run settings: the command line wins over the config file, which wins 
     REQUIRE(Settings.Describe() ==
             "tick rate 20 Hz (command line), exec inline (command line), frame cap 75 fps "
             "(command line), vsync on (command line), interpolation on (command line), "
-            "frustum culling on (command line), occlusion culling on (command line), gpu blend on (default)");
+            "frustum culling on (command line), occlusion culling on (command line), gpu blend on (default), "
+            "draw colliders off (default)");
 
     // A key with no value is the default
     REQUIRE(Resolve({}, RunSettingsConfig{}, Settings, Error));
@@ -174,7 +175,8 @@ TEST_CASE("Run settings: the command line wins over the config file, which wins 
     REQUIRE(Settings.Describe() ==
             "tick rate 30 Hz (default), exec threaded (default), frame cap 144 fps (the "
             "monitor's refresh rate), vsync on (default), interpolation on (default), "
-            "frustum culling on (default), occlusion culling on (default), gpu blend on (default)");
+            "frustum culling on (default), occlusion culling on (default), gpu blend on (default), "
+            "draw colliders off (default)");
 }
 
 TEST_CASE("Run settings: every config key is read by its name", "[RunSettings]")
@@ -186,6 +188,7 @@ TEST_CASE("Run settings: every config key is read by its name", "[RunSettings]")
                                         {"Interpolation", "off"},
                                         {"FrustumCulling", "off"},
                                         {"OcclusionCulling", "off"},
+                                        {"DrawColliders", "on"},
                                         {"PresentMode", "mailbox"}};
     const RunSettingsConfig Config = RunSettingsConfig::Read(
         [&File](const char* t_Key)
@@ -200,6 +203,7 @@ TEST_CASE("Run settings: every config key is read by its name", "[RunSettings]")
     REQUIRE(Config.Interpolation == "off");
     REQUIRE(Config.FrustumCulling == "off");
     REQUIRE(Config.OcclusionCulling == "off");
+    REQUIRE(Config.DrawColliders == "on");
 }
 
 TEST_CASE("Run settings: a bad value in a config key is an error, also when a flag wins over it", "[RunSettings]")
@@ -317,6 +321,25 @@ TEST_CASE("Run settings: --occlusion-culling with --null-render does nothing, an
     LaunchOptions Options;
     REQUIRE_FALSE(TestArgs::ParseLaunchArgs({"--occlusion-culling", "maybe"}, Options, Error));
     REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("--occlusion-culling"));
+}
+
+TEST_CASE("Run settings: --draw-colliders is off by default, and the flag wins over the config file", "[RunSettings]")
+{
+    RunSettings Settings;
+    String Error;
+    REQUIRE(Resolve({}, {}, Settings, Error));
+    REQUIRE_FALSE(Settings.DrawColliders);
+    REQUIRE(Settings.DrawCollidersSource == SettingSource::Default);
+    REQUIRE(Resolve({}, {.DrawColliders = "on"}, Settings, Error));
+    REQUIRE(Settings.DrawColliders);
+    REQUIRE(Settings.DrawCollidersSource == SettingSource::Config);
+    REQUIRE(Resolve({"--draw-colliders", "off"}, {.DrawColliders = "on"}, Settings, Error));
+    REQUIRE_FALSE(Settings.DrawColliders);
+    REQUIRE(Settings.DrawCollidersSource == SettingSource::CommandLine);
+
+    REQUIRE(Resolve({"--null-render", "--draw-colliders", "on"}, {}, Settings, Error));
+    REQUIRE(Settings.Ignored ==
+            std::vector<String>{"--draw-colliders does nothing with --null-render: nothing is drawn"});
 }
 
 TEST_CASE("Run settings: the frame limiter keeps the lower of the cap and the display's refresh rate", "[RunSettings]")

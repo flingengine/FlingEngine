@@ -738,6 +738,12 @@ namespace Fling
             m_LateInputPoll();
         }
 
+        // No system reads it: the storage does not have one
+        if (DebugDrawSettings* DebugDraw = m_Link->FrameStorage().TryGetSingleton<DebugDrawSettings>())
+        {
+            *DebugDraw = m_DebugDraw;
+        }
+
         m_FrameJitter.Sleep();
         // Play draws between the latest two published ticks; Edit draws the latest state, so an edit shows at once
         const int64 FrameNs = m_TickClock();

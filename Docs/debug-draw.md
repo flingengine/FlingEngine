@@ -1,0 +1,77 @@
+# Debug shapes
+
+Wireframes in world space over the lit frame, for volumes that have no mesh: physics colliders
+now, trigger volumes later. Issue #144. A visible edge is solid, and an edge behind a mesh is faint.
+
+## Turn it on
+
+| How | What |
+| --- | --- |
+| Editor, menu Debug Draw | The checkbox Colliders. Works in edit and in play |
+| `--draw-colliders on\|off` | Run setting. Off by default. Works with `--offscreen --screenshot` |
+| `[Engine] DrawColliders` | The same, in `Config/EngineConf.ini` |
+
+Shipping builds have no debug shapes.
+
+## How it works
+
+1. `World::SetDebugDraw` holds the settings. The world writes them to the singleton
+   `DebugDrawSettings` before the frame systems run.
+2. A frame system in `Order::Presentation` reads the components and adds shapes to the singleton
+   `DebugLines` with `DebugDraw::Line`, `Box` or `Sphere`
+   ([`DebugDraw.h`](../FlingEngine/Engine/inc/DebugDraw.h)). For colliders it is
+   `Physics.DrawColliders`. It uses the drawn position, between two ticks
+   (`Interpolate::DrawnWorld`), so a shape stays on its mesh.
+3. `Graphics.PublishSnapshot` moves the lines to `RenderSnapshot::DebugLines`. A shape lasts one frame.
+4. `DebugLineSubpass` draws each line as a quad (`Assets/Shaders/DebugDraw/`), with a width in pixels.
+   The fragment shader compares its depth with the depth of the G-buffer.
+
+Debug shapes are presentation, not simulation state: no tick can read them, and the state hash is
+the same with them on or off. The CTest `Sandbox: offscreen debug draw`
+(`FLING_TEST_OFFSCREEN=ON`) checks that.
+
+## Color and thickness
+
+Each shape takes a `DebugDraw::Style`. A field that you leave out keeps its default (white, 2 pixels).
+
+```cpp
+constexpr DebugDraw::Style Trigger{.Color = glm::vec4(1.0f, 0.5f, 0.0f, 1.0f), .Width = 4.0f};
+DebugDraw::Box(lines, world, halfExtents, Trigger);
+```
+
+| Field | What |
+| --- | --- |
+| `Color` | Red, green, blue and opacity, 0 to 1 |
+| `Width` | The thickness of the lines in pixels, the same at every distance |
+| `HiddenOpacity` | The opacity of the part behind a mesh: 0 hides it, 1 draws it on top |
+
+## Cost
+
+In a profile ([`Skills/profiling.md`](../Skills/profiling.md)):
+
+| Name | What |
+| --- | --- |
+| `Physics.DrawColliders` | The system. `Physics.DrawColliders.Sort` is the part that puts the entities in order |
+| `DebugLines.Draw` | The copy of the lines to the GPU buffer, and the draw command |
+| `Debug lines` (GPU pass) | The time on the GPU |
+| `Render.DebugLines` (counter) | The number of lines in each frame |
+
+## Draw a new kind of volume
+
+For example a trigger volume:
+
+1. Add a flag to `DebugDrawSettings`, and a checkbox to the menu Debug Draw
+   (`BaseEditor::DrawFileMenu`, through `RunControls`).
+2. Copy `DrawCollidersSystem`, read your component in place of `Collider`, and select another color.
+3. Two systems that write `DebugLines` need an order. Include `PhysicsSystemsFwd.h` and add
+   `.After = SystemOf<DrawCollidersSystem>` to the `SystemInfo`.
+4. Keep the sort by entity. The order of a query is not the same in every exec mode, and lines
+   that overlap are blended in the order that they are added.
+5. Register it inside `#ifndef FLING_SHIPPING`: a component that a frame system reads is copied
+   each tick.
+
+The render pass does not change. A new shape is a function in `DebugDraw.cpp` that adds lines.
+
+## Not built yet
+
+Shapes from a tick (with a duration), filled faces, and text in the world.

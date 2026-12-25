@@ -379,6 +379,20 @@ if( FLING_BUILD_TESTS )
             TIMEOUT 300
         )
         if( NOT DEFINE_SHIPPING )
+            # --draw-colliders: the shapes are drawn, the same in every exec mode, and the
+            # simulation does not see them (Sandbox/Tests/CheckDebugDraw.cmake)
+            add_test( NAME "Sandbox: offscreen debug draw"
+                COMMAND ${CMAKE_COMMAND}
+                    -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}>
+                    -DROOT=${FLING_ROOT_DIR}
+                    -DOUT=${CMAKE_BINARY_DIR}/TestOutput/DebugDraw
+                    -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckDebugDraw.cmake"
+            )
+            set_tests_properties( "Sandbox: offscreen debug draw" PROPERTIES
+                PASS_REGULAR_EXPRESSION "Debug shapes are drawn and do not change the simulation"
+                TIMEOUT 300
+            )
+
             # --screenshot-blend: one blend point gives the same pixels in every exec mode and
             # at every frame rate (Sandbox/Tests/CheckBlendCaptures.cmake)
             add_test( NAME "Sandbox: offscreen blend points"

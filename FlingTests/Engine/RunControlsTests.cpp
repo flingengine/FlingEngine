@@ -90,6 +90,16 @@ TEST_CASE("Run controls: interpolation lives in the world, and the controls show
     REQUIRE(Controls.Interpolation());
 }
 
+TEST_CASE("Run controls: collider drawing lives in the world", "[RunControls]")
+{
+    ThreadedWorldHarness Harness(HarnessOptions{});
+    RunControls Controls(RunSettings{}, Harness.GetWorld());
+    REQUIRE_FALSE(Controls.DrawColliders());
+    Controls.SetDrawColliders(true);
+    REQUIRE(Harness.GetWorld().GetDebugDraw().Colliders);
+    REQUIRE(Controls.DrawColliders());
+}
+
 TEST_CASE("Run controls: a cap from the monitor follows the monitor the window moves to; a set cap stays",
           "[RunControls]")
 {

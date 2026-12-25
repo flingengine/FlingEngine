@@ -47,6 +47,7 @@ namespace Fling
         static constexpr const char* FrustumCullingKey = "FrustumCulling";
         static constexpr const char* OcclusionCullingKey = "OcclusionCulling";
         static constexpr const char* GpuBlendKey = "GpuBlend";
+        static constexpr const char* DrawCollidersKey = "DrawColliders";
 
         String Exec;
         String SimHz;
@@ -56,6 +57,7 @@ namespace Fling
         String FrustumCulling;
         String OcclusionCulling;
         String GpuBlend;
+        String DrawColliders;
 
         /**
          * Each key's text from t_GetKey, which returns the text of one [Engine] key, or empty
@@ -71,7 +73,8 @@ namespace Fling
                                      .Interpolation = t_GetKey(InterpolationKey),
                                      .FrustumCulling = t_GetKey(FrustumCullingKey),
                                      .OcclusionCulling = t_GetKey(OcclusionCullingKey),
-                                     .GpuBlend = t_GetKey(GpuBlendKey)};
+                                     .GpuBlend = t_GetKey(GpuBlendKey),
+                                     .DrawColliders = t_GetKey(DrawCollidersKey)};
         }
     };
 
@@ -91,6 +94,7 @@ namespace Fling
      * | FrustumCulling | [Engine] FrustumCulling | --frustum-culling | on |
      * | OcclusionCulling | [Engine] OcclusionCulling | --occlusion-culling | on |
      * | GpuBlend | [Engine] GpuBlend | --gpu-blend | on |
+     * | DrawColliders | [Engine] DrawColliders | --draw-colliders | off |
      *
      * The values here do not change after startup. The GPU Options window changes VSync, the
      * frame cap, the simulation rate, interpolation, frustum culling and occlusion culling while the game runs;
@@ -150,6 +154,13 @@ namespace Fling
          */
         bool GpuBlend = true;
         SettingSource GpuBlendSource = SettingSource::Default;
+
+        /**
+         * Draw the wireframe of each physics collider (DebugDrawSettings::Colliders). Presentation
+         * only: the simulation never reads it. Does nothing in shipping builds.
+         */
+        bool DrawColliders = false;
+        SettingSource DrawCollidersSource = SettingSource::Default;
 
         /** The refresh rate of the window's monitor at startup (ResolveFrameCap). Empty when not known, and headless.
          */

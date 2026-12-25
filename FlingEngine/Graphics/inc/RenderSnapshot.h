@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/Transform.h"
+#include "DebugDraw.h"
 #include "Ecs/Component.h"
 #include "FlingMath.h"
 #include "FlingTypes.h"
@@ -67,6 +68,9 @@ namespace Fling
         std::vector<PointLight> PointLights;
 
         std::vector<DirectionalLight> DirectionalLights;
+
+        /** The wireframe shapes of the frame (DebugDraw.h), drawn over the lit meshes. */
+        std::vector<DebugLine> DebugLines;
 
         /** Goes up by one each time Graphics.PublishSnapshot runs. */
         uint64 Frame = 0;

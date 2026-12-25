@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/Transform.h"
+#include "DebugDraw.h"
 #include "Ecs/SimTime.h"
 #include "Ecs/SystemBase.h"
 #include "Lighting/DirectionalLight.hpp"
@@ -14,7 +15,8 @@ namespace Fling
      * Copies what the renderer draws out of the world into the RenderSnapshot
      * singleton, which it owns: each MeshRenderer with its world matrix, and the
      * lights. Runs once per frame in every world role, after the simulation.
-     * Debug builds also add a small sphere at each point light.
+     * Debug builds also add a small sphere at each point light. It also takes the debug lines that
+     * the Presentation systems made this frame (DebugLines).
      *
      * Meshes and point lights are drawn between the two blend states (the latest two
      * published ticks), by RealFrameTime::BlendAlpha: each Transform up the parent chain is blended,
@@ -30,6 +32,7 @@ namespace Fling
                                                              Read<MeshRenderer>,
                                                              Read<PointLight>,
                                                              Read<DirectionalLight>,
+                                                             Write<DebugLines>,
                                                              Write<RenderSnapshot>>>
     {
     public:

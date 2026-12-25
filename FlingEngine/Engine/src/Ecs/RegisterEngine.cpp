@@ -5,6 +5,7 @@
 #include "Components/Name.hpp"
 #include "Components/PendingInput.h"
 #include "Components/Transform.h"
+#include "DebugDraw.h"
 #include "Ecs/ModuleRegistration.h"
 #include "Ecs/RegisterEngine.h"
 #include "Systems/TransformSystem.h"
@@ -53,6 +54,8 @@ namespace Fling
         t_Modules.Component<InputState>();
         t_Modules.Component<PendingInput>();
         t_Modules.Component<CameraView>();
+        t_Modules.Component<DebugLines>();
+        t_Modules.Component<DebugDrawSettings>();
 
         t_Modules.System<TransformSystem>();
     }

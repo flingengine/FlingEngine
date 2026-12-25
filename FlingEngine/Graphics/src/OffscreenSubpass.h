@@ -48,6 +48,9 @@ namespace Fling
     class OffscreenSubpass : public Subpass
     {
     public:
+        /** The index of the depth in GetOffscreenFrameBuffer, after the five color attachments. */
+        static constexpr uint32 DepthAttachment = 5;
+
         OffscreenSubpass(const LogicalDevice* t_Dev,
                          const Swapchain* t_Swap,
                          FirstPersonCamera* t_Cam,

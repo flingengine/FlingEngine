@@ -2,7 +2,7 @@
 #include "CommandBuffer.h"
 #include "Components/CameraView.h"
 #include "Cubemap.h"
-#include "DebugSubpass.h"
+#include "DebugLineSubpass.h"
 #include "DepthBuffer.h"
 #include "FirstPersonCamera.h"
 #include "FlingConfig.h"
@@ -682,6 +682,18 @@ namespace Fling
             Subpasses.emplace_back(std::make_unique<GeometrySubpass>(
                 m_LogicalDevice, m_SwapChain, m_State->m_RenderPass, m_Camera, OffscreenBuf, GeomVert, GeomFrag));
 
+            // Debug line pass ------
+            // Draws over the lit frame, and tests against the depth of the offscreen pass
+            if (t_Conf & PipelineFlags::DEBUG)
+            {
+                std::shared_ptr<Fling::Shader> DebugVert =
+                    Shader::Create(AssetPath("DebugDraw/debug_line.vert.spv"), m_LogicalDevice);
+                std::shared_ptr<Fling::Shader> DebugFrag =
+                    Shader::Create(AssetPath("DebugDraw/debug_line.frag.spv"), m_LogicalDevice);
+                Subpasses.emplace_back(std::make_unique<DebugLineSubpass>(
+                    m_LogicalDevice, m_SwapChain, m_State->m_RenderPass, m_Camera, OffscreenBuf, DebugVert, DebugFrag));
+            }
+
             m_RenderPipelines.emplace_back(new Fling::RenderPipeline(m_LogicalDevice, m_SwapChain, Subpasses));
         }
 
@@ -689,21 +701,6 @@ namespace Fling
         {
             F_LOG_WARN("Bulid REFLECTIONS render pipeline! (NOT YET IMPL)");
         }
-
-        /*if (t_Conf & PipelineFlags::DEBUG)
-        {
-            F_LOG_WARN("Build DEBUG render pipeline!");
-            std::vector<std::unique_ptr<Subpass>> Subpasses = {};
-
-            std::shared_ptr<Fling::Shader> DebugVert = Shader::Create(AssetPath("Debug/debug.vert.spv"),
-        m_LogicalDevice); std::shared_ptr<Fling::Shader> DebugFrag = Shader::Create(AssetPath("Debug/debug.frag.spv"),
-        m_LogicalDevice); Subpasses.emplace_back(std::make_unique<DebugSubpass>(m_LogicalDevice, m_SwapChain,
-        m_State->m_RenderPass, m_Camera, DebugVert, DebugFrag));
-
-            m_RenderPipelines.emplace_back(
-                new Fling::RenderPipeline(m_LogicalDevice, m_SwapChain, Subpasses)
-            );
-        }*/
 
         if ((t_Conf & PipelineFlags::IMGUI) && m_CurrentWindow == nullptr)
         {
