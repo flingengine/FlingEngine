@@ -117,6 +117,8 @@ FLING_GAME_MODULE(@CODE_GAME@)
 	add_library(${_code} OBJECT ${CODE_SOURCES} "${_entry}")
 	fling_configure_target(${_code})
 	target_include_directories(${_code} PRIVATE ${CODE_INCLUDES})
+	# FLING_ENGINE_DATA (FlingLibExports.h)
+	target_compile_definitions(${_code} PRIVATE FLING_GAME_CODE)
 	target_link_libraries(${_code} PRIVATE Fling::GameStack Fling::EngineStamp)
 	# Hidden: two loaded builds of the game must not share a function or a static
 	set_target_properties(${_code} PROPERTIES
@@ -139,7 +141,9 @@ FLING_GAME_MODULE(@CODE_GAME@)
 		add_dependencies(${TARGET} ${TARGET}EngineExports)
 		target_link_libraries(${_library} PRIVATE "${_import}")
 		if(MSVC)
-			target_link_options(${TARGET} PRIVATE "/DEF:${_def}")
+			# The game's objects import the engine's variables. In the executable they are its own, which
+			# the linker allows, with a warning
+			target_link_options(${TARGET} PRIVATE "/DEF:${_def}" /IGNORE:4217 /IGNORE:4286)
 		else()
 			target_link_libraries(${TARGET} PRIVATE "${_def}")
 		endif()

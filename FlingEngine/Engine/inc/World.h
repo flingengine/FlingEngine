@@ -537,6 +537,15 @@ namespace Fling
          */
         bool OnTickDone(uint64 t_Tick);
 
+#if WITH_PROFILER
+        /** Give the profiler the number of entities, of each component and of chunks. Tick thread, while a capture
+         * runs. */
+        void SampleStorageCounters();
+
+        /** The profiler's id of each component type's name, by ComponentId. */
+        std::vector<uint32> m_ProfiledComponents;
+#endif
+
         /** Main thread: apply the outbox entries of the ticks that have not been applied. */
         void ApplyTickOutbox();
 

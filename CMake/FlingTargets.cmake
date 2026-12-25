@@ -79,6 +79,35 @@ function(fling_configure_target TARGET)
 	fling_source_groups(${TARGET})
 endfunction()
 
+# Count the allocations of a game in its profile captures: compiles the global operator new
+# and delete of Core/hooks into TARGET. Only for an executable: a program can have one operator
+# new. The file is empty when the profiler is compiled out. Call it after fling_add_game_code: on
+# Windows the game library calls its own operator new, so it gets the file too.
+function(fling_profile_memory TARGET)
+	if(WIN32 AND TARGET ${TARGET}Game)
+		add_library(${TARGET}GameMemory OBJECT "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../FlingEngine/Core/hooks/ProfilerMemoryHook.cpp")
+		fling_configure_target(${TARGET}GameMemory)
+		target_compile_definitions(${TARGET}GameMemory PRIVATE FLING_GAME_CODE)
+		target_link_libraries(${TARGET}GameMemory PRIVATE Fling::Core)
+		target_sources(${TARGET}Game PRIVATE $<TARGET_OBJECTS:${TARGET}GameMemory>)
+	endif()
+	target_sources(${TARGET} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../FlingEngine/Core/hooks/ProfilerMemoryHook.cpp")
+endfunction()
+
+# In a build with the profiler compiled out (shipping), check after the link that TARGET has none of
+# its code. GCC and Clang only (the check reads the symbols with nm), and not in Debug, which keeps the
+# empty functions that stand in for the profiler.
+function(fling_check_no_profiler TARGET)
+	if(FLING_PROFILER_ENABLED OR MSVC OR NOT CMAKE_NM)
+		return()
+	endif()
+	add_custom_command(TARGET ${TARGET} POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -DBINARY=$<TARGET_FILE:${TARGET}> -DNM=${CMAKE_NM} -DCONFIG=$<CONFIG>
+			-P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/CheckNoProfiler.cmake"
+		VERBATIM
+	)
+endfunction()
+
 # Executables land in <build>/<Target>/bin (plus /<Config> on multi-config
 # generators); CI and FlingEngine.code-workspace depend on this layout.
 function(fling_set_bin_output TARGET)
@@ -97,7 +126,7 @@ function(fling_validate_schedule TARGET)
 		return()
 	endif()
 	add_custom_command(TARGET ${TARGET} POST_BUILD
-		COMMAND $<TARGET_FILE:${TARGET}> --null-render --unattended --validate-schedule
+		COMMAND ${TARGET} --null-render --unattended --validate-schedule
 		WORKING_DIRECTORY "${FLING_ROOT_DIR}"
 		COMMENT "Checking the ECS system schedule of ${TARGET}"
 		VERBATIM

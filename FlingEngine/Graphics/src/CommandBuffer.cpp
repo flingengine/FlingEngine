@@ -46,6 +46,16 @@ namespace Fling
 		beginInfo.pInheritanceInfo = nullptr;
 
 		VK_CHECK_RESULT(vkBeginCommandBuffer(GetHandle(), &beginInfo));
+#if WITH_PROFILER
+		if (GpuProfiler::IsOn() && !m_PassTimer)
+		{
+			m_PassTimer = std::make_unique<GpuPassTimer>();
+		}
+		if (m_PassTimer)
+		{
+			m_PassTimer->OnBegin(GetHandle());
+		}
+#endif
 	}
 
 	void CommandBuffer::BeginRenderPass(const FrameBuffer& t_frameBuf, const std::vector<VkClearValue>& t_ClearVales)
@@ -81,6 +91,12 @@ namespace Fling
 
 	void CommandBuffer::BeginLabel(const char* t_Name)
 	{
+#if WITH_PROFILER
+		if (m_PassTimer)
+		{
+			m_PassTimer->BeginPass(GetHandle(), t_Name);
+		}
+#endif
 		if (vkCmdBeginDebugUtilsLabelEXT == nullptr)
 		{
 			return;
@@ -93,6 +109,12 @@ namespace Fling
 
 	void CommandBuffer::EndLabel()
 	{
+#if WITH_PROFILER
+		if (m_PassTimer)
+		{
+			m_PassTimer->EndPass(GetHandle());
+		}
+#endif
 		if (vkCmdEndDebugUtilsLabelEXT != nullptr)
 		{
 			vkCmdEndDebugUtilsLabelEXT(GetHandle());

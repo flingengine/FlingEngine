@@ -7,6 +7,7 @@
 #include "GameModule.h"
 #include "Logger.h"
 #include "Platform.h"
+#include "Profiler.h"
 #include "Strings/String.h"
 #include "World.h"
 
@@ -79,6 +80,7 @@ namespace Fling
 
     std::shared_ptr<Game> GameReloader::Load(String& t_OutError)
     {
+        FLING_PROFILE_SCOPE("HotReload.Load");
         std::error_code Error;
         // A folder for each load: a library that is loaded again from the same path is not a new one
         const std::filesystem::path Folder = m_CopyDir / fmt::format("{}.{}", ProcessId(), ++m_LoadCount);
@@ -142,6 +144,7 @@ namespace Fling
         {
             return;
         }
+        FLING_PROFILE_SCOPE("HotReload.Poll");
         m_NextPollNs = t_NowNs + PollIntervalNs;
         if (LastBuildTime() > m_SeenBuild)
         {
@@ -151,6 +154,7 @@ namespace Fling
 
     bool GameReloader::Reload(World& t_World)
     {
+        FLING_PROFILE_SCOPE("HotReload");
         const std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now();
         m_SeenBuild = LastBuildTime();
         String Report;

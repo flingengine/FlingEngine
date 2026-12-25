@@ -15,6 +15,7 @@
 #include "Logger.h"
 #include "MeshRenderer.h"
 #include "PresentMode.h"
+#include "Profiler.h"
 #include "RunControls.h"
 #include "Screenshot.h"
 #include "SimRate.h"
@@ -525,6 +526,27 @@ namespace Fling
         {
             ImGui::TextWrapped("%s", m_ScreenshotStatus->c_str());
         }
+
+#if WITH_PROFILER
+        ImGui::Separator();
+        if (ImGui::Button(Profiler::IsCapturing() ? "Stop profile capture" : "Start profile capture"))
+        {
+            if (Profiler::IsCapturing())
+            {
+                Profiler::StopCapture();
+            }
+            else
+            {
+                m_ProfilePath = Profiler::StartCapture();
+            }
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("CPU, GPU, memory and entity counts, for FlingProf");
+        if (!m_ProfilePath.empty())
+        {
+            ImGui::TextWrapped("%s %s", Profiler::IsCapturing() ? "Recording" : "Recorded", m_ProfilePath.c_str());
+        }
+#endif
 
         ImGui::Separator();
         const float Fps = static_cast<float>(Timing::Get().GetFrameCount());

@@ -35,6 +35,9 @@ target_compile_definitions(Core PUBLIC
 	$<$<BOOL:${DEFINE_SHIPPING}>:FLING_SHIPPING>
 )
 
+# The build type, for the profile captures (Profiler.cpp)
+target_compile_definitions(Core PRIVATE FLING_BUILD_TYPE="$<CONFIG>")
+
 #### Generated files (into the module's PUBLIC Generated/ dir) ####
 set(_core_gen "${CMAKE_CURRENT_BINARY_DIR}/Generated")
 

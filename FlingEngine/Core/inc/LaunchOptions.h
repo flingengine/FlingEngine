@@ -94,6 +94,9 @@ namespace Fling
      *                       (Docs/hot-reload.md). On by default with a window
      *   --hot-reload-at T   Reload the game library right after tick T, or after each tick of a comma list
      *                       (tests). A refused reload ends the run with code 1
+     *   --profile-capture F Record the run to the profile capture F (.flingprof), relative to the project.
+     *                       Read it with FlingProf
+     *   --profile-frames A:B  Record only frames A to B of --profile-capture (the first frame is 1)
      *   --thread-jitter S:U --exec threaded only: sleep a random 0..U microseconds (seed S) before each wake
      *                       and after each publish on the game thread, and before each frame
      */
@@ -130,6 +133,13 @@ namespace Fling
 
         /** Time the profiled scopes and print the table at exit (--profile). See Profiler.h. */
         bool Profile = false;
+
+        /** The profile capture to record (--profile-capture). Empty means none. */
+        String ProfileCapture;
+
+        /** The first and the last frame to record (--profile-frames). 0: from the first, or to the last, frame. */
+        uint32 ProfileFirstFrame = 0;
+        uint32 ProfileLastFrame = 0;
 
         /** Number of frames to run before the engine exits (--frames). 0 means no limit. */
         uint32 Frames = 0;

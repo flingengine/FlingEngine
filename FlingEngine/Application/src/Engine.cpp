@@ -18,6 +18,7 @@
 #include "Physics.h"
 #include "PresentMode.h"
 #include "Profiler.h"
+#include "Profiling/ProfilerBackend.h"
 #include "Random.h"
 #include "RegisterGraphics.h"
 #include "Screenshot.h"
@@ -605,22 +606,46 @@ namespace Fling
         const float NullRenderDeltaTime = 1.0f / static_cast<float>(m_Settings.SimHz * m_Options.FramesPerTick);
 
 #if WITH_PROFILER
-        Profiler::SetEnabled(m_Options.Profile);
+        ProfilerBackend::SetTotalsEnabled(m_Options.Profile);
+        ProfilerBackend::SetMetadata("seed", std::to_string(m_Seed));
+        ProfilerBackend::SetMetadata("settings", m_Settings.Describe());
+        ProfilerBackend::SetMetadata("render", RenderName());
+        const uint32 FrameProfileId = ProfilerBackend::RegisterName(ProfilerBackend::FrameScope);
+        const StringView FrameOrder[] = {"Frame.Input", "Frame.WorldUpdate", "Frame.Present"};
+        ProfilerBackend::DeclareOrder(ProfilerBackend::FrameScope, FrameOrder);
+
+        const String KeyName = FlingConfig::GetString("Engine", "ProfileKey", "F9");
+        m_ProfileKey = InputKey::FromName(KeyName);
+        if (m_ProfileKey.IsValid())
+        {
+            m_ProfileInput.emplace(Input::Get().CreateProcessor());
+        }
+        else if (!KeyName.empty())
+        {
+            F_LOG_WARN("[Engine] ProfileKey: no key has the name '{}'", KeyName);
+        }
 #endif
         const std::chrono::steady_clock::time_point LoopStart = std::chrono::steady_clock::now();
         while (ShouldTick())
         {
+#if WITH_PROFILER
+            UpdateProfileCapture();
+            ProfilerBackend::SetCurrentFrame(m_FramesRun + 1);
+#endif
+            FLING_PROFILE_SCOPE_ID(FrameProfileId, m_FramesRun + 1);
             Timing.Update();
 
             // Under --null-render each frame has the same delta and never waits on real time
             // for its ticks, so a run is as fast as the CPU allows
             const float DeltaTime = m_Options.IsHeadless() ? NullRenderDeltaTime : Timing.GetDeltaTime();
             Stats::Frames::FrameStats(DeltaTime);
-            FLING_PROFILE_SCOPE("Frame");
 
             {
                 FLING_PROFILE_SCOPE("Frame.Input");
                 PumpInput(DeltaTime);
+#if WITH_PROFILER
+                ReadProfileKey();
+#endif
                 m_Controls->OnFrame(PlatformTime::NowNanoseconds());
             }
 
@@ -655,6 +680,7 @@ namespace Fling
                 // No renderer to serve a Screenshot::Request: it fails now, so its caller hears back
                 Screenshot::FailPending("there is no renderer (--null-render); use --offscreen");
                 // No cap unless a setting asks for one (RunSettings::ResolveFrameCap), so tests stay fast
+                FLING_PROFILE_SCOPE("Frame.LimiterWait");
                 m_FrameLimiter.WaitForNextFrame();
             }
             else
@@ -666,6 +692,10 @@ namespace Fling
             }
             Timing.UpdateFps();
         }
+
+#if WITH_PROFILER
+        StopProfileCapture();
+#endif
 
         // The measured frame time, to check the frame cap (RunSettings::MaxFps)
         const double LoopSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - LoopStart).count();
@@ -707,6 +737,16 @@ namespace Fling
             bCapturesOk = false;
         }
         bCapturesOk = bCapturesOk && m_HotReloadsFailed == 0;
+#if WITH_PROFILER
+        if (!m_Options.ProfileCapture.empty() && !m_ProfileCaptureStarted)
+        {
+            F_LOG_ERROR("--profile-frames: frame {} did not run (the run had {} frames)",
+                        m_Options.ProfileFirstFrame,
+                        m_FramesRun);
+            bCapturesOk = false;
+        }
+        bCapturesOk = bCapturesOk && !m_ProfileCaptureFailed;
+#endif
         if (!bCapturesOk)
         {
             return ExitCode::Failure;
@@ -730,6 +770,73 @@ namespace Fling
         }
         return ExitCode::Success;
     }
+
+#if WITH_PROFILER
+    void Engine::UpdateProfileCapture()
+    {
+        const uint64 Frame = m_FramesRun + 1;
+        if (!m_Options.ProfileCapture.empty())
+        {
+            if (!m_ProfileCaptureStarted && Frame >= m_Options.ProfileFirstFrame)
+            {
+                m_ProfileCaptureStarted = true;
+                m_ProfileCaptureFailed = Profiler::StartCapture(m_Options.ProfileCapture).empty();
+            }
+            if (m_Options.ProfileLastFrame > 0 && Frame == uint64{m_Options.ProfileLastFrame} + 1)
+            {
+                StopProfileCapture();
+            }
+        }
+        if (std::exchange(m_ProfileKeyPressed, false))
+        {
+            if (Profiler::IsCapturing())
+            {
+                StopProfileCapture();
+            }
+            else
+            {
+                Profiler::StartCapture();
+            }
+        }
+    }
+
+    void Engine::StopProfileCapture()
+    {
+        if (!Profiler::IsCapturing())
+        {
+            return;
+        }
+        if (!m_Options.NullRender)
+        {
+            // The GPU still draws the last frames: with them done, their times are in the capture too
+            VulkanApp::Get().WaitForGpuIdle();
+        }
+        Profiler::StopCapture();
+    }
+
+    void Engine::ReadProfileKey()
+    {
+        if (m_ProfileInput && m_ProfileInput->Overran())
+        {
+            // More input than the queue holds came in one frame: read on from now
+            m_ProfileInput.emplace(Input::Get().CreateProcessor());
+        }
+        InputMessage Messages[32];
+        while (m_ProfileInput)
+        {
+            const uint32 Count = m_ProfileInput->Read(Messages, static_cast<uint32>(std::size(Messages)));
+            for (uint32 i = 0; i < Count; ++i)
+            {
+                m_ProfileInput->Apply(Messages[i]);
+                m_ProfileKeyPressed |= Messages[i].Type == InputMessageType::KeyDown && Messages[i].Key == m_ProfileKey;
+            }
+            if (Count < std::size(Messages))
+            {
+                break;
+            }
+        }
+    }
+#endif
 
     void Engine::PumpInput(const float t_DeltaTime)
     {
@@ -796,7 +903,8 @@ namespace Fling
         VulkanApp::Get().SetFrustumCulling(m_Controls->FrustumCulling());
         VulkanApp::Get().SetOcclusionCulling(m_Controls->OcclusionCulling());
         VulkanApp::Get().SetGpuBlend(m_Controls->GpuBlend());
-        VulkanApp::Get().SetGpuCullStats(m_Controls->GpuCullStats());
+        // A profile capture has the counts too
+        VulkanApp::Get().SetGpuCullStats(m_Controls->GpuCullStats() || Profiler::IsCapturing());
         FLING_PROFILE_SCOPE("Frame.Present");
         VulkanApp::Get().Update(t_DeltaTime, m_World->GetPresentedStorage());
 
@@ -827,6 +935,7 @@ namespace Fling
         }
 
         // The game ticks on its own clock, so it runs at the same speed, only shown less often
+        FLING_PROFILE_SCOPE("Frame.LimiterWait");
         m_FrameLimiter.WaitForNextFrame();
     }
 
@@ -1125,13 +1234,23 @@ namespace Fling
             m_World.reset();
         }
 
+#if WITH_PROFILER
+        // A run that failed can come here with a capture that still records
+        Profiler::StopCapture();
+        String ProfileError;
+        if (!ProfilerBackend::WaitForCapture(ProfileError) && t_Code == ExitCode::Success &&
+            !m_Options.ProfileCapture.empty())
+        {
+            t_Code = ExitCode::Failure;
+        }
+#endif
         PrintExitSummary(t_Code);
 #if WITH_PROFILER
         if (m_Options.Profile)
         {
             const double WallSeconds =
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - m_StartTime).count();
-            std::printf("%s", Profiler::Report(WallSeconds).c_str());
+            std::printf("%s", ProfilerBackend::TotalsReport(WallSeconds).c_str());
             std::fflush(stdout);
         }
 #endif
@@ -1142,11 +1261,16 @@ namespace Fling
         return t_Code;
     }
 
+    StringView Engine::RenderName() const
+    {
+        return m_Options.NullRender ? "null" : (m_Options.Offscreen ? "offscreen" : "vulkan");
+    }
+
     void Engine::PrintExitSummary(ExitCode t_Code) const
     {
         const double WallSeconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - m_StartTime).count();
-        const char* Render = m_Options.NullRender ? "null" : (m_Options.Offscreen ? "offscreen" : "vulkan");
+        const String Render(RenderName());
 
         if (m_Options.Format == LogFormat::Json)
         {
@@ -1155,7 +1279,7 @@ namespace Fling
                 ToInt(t_Code),
                 static_cast<unsigned long long>(m_TicksAtExit),
                 m_Seed,
-                Render,
+                Render.c_str(),
                 WallSeconds);
         }
         else
@@ -1164,7 +1288,7 @@ namespace Fling
                         ToInt(t_Code),
                         static_cast<unsigned long long>(m_TicksAtExit),
                         m_Seed,
-                        Render,
+                        Render.c_str(),
                         WallSeconds);
         }
 

@@ -5,6 +5,7 @@
 #include "Ecs/detail/NativeStorage.h"
 #include "Logger.h"
 #include "PresentationLink.h"
+#include "Profiler.h"
 #include "Strings/String.h"
 #include "WorldSetup.h"
 
@@ -478,6 +479,7 @@ namespace Fling
             return Refuse("The world is not ready.");
         }
 
+        FLING_PROFILE_SCOPE("HotReload.Swap");
         // 1. Everything on the side. Until the commit, nothing of the running game changes
         SystemRegistry NextSystems;
         ModuleRegistration NextModules(NextSystems);
@@ -534,6 +536,7 @@ namespace Fling
                                      const TypeRegistry OldTypes = std::exchange(m_Types, std::move(NextTypes));
                                      m_Systems = NextSystems;
                                      m_Modules.TakeFrom(std::move(NextModules));
+                                     FLING_PROFILE_SCOPE("HotReload.Migrate");
                                      MigrateStorage(m_Storage, m_Types, Plan);
                                  });
 

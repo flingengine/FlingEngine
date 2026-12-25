@@ -62,7 +62,8 @@ not go back to old code.
 - **In Inline and Threaded play the frame side starts again.** Presentation components are made again from the
   next published tick, as at the start of play.
 - **Use engine functions, not engine variables.** On Windows the library can call each engine function, but cannot
-  read an engine variable or a static data member directly. That is a link error.
+  read an engine variable or a static data member directly. That is a link error. The profiler macros work: a variable
+  that a public header reads inline has `FLING_ENGINE_DATA` (`FlingLibExports.h`).
 - **A new engine singleton** defines its `Get` in its `.cpp` file (see `Singleton.hpp`). With the default `Get`, the
   library would have an instance of its own.
 
@@ -96,8 +97,14 @@ A reload is deterministic. With the same code, the tick dump is byte for byte th
 in each exec mode. The `Sandbox: hot reload` CTests compare it, and `FlingTests/Engine/HotReloadTests.cpp` tests the
 conversions and the refusals.
 
+A profile capture shows what a reload costs: `HotReload` is the whole of it, with `HotReload.Load` (copy and load the
+library), `HotReload.Swap` and, in that, `HotReload.Migrate` (convert the storage). `HotReload.Poll` is the look for a new
+build. See [`Skills/profiling.md`](../Skills/profiling.md).
+
 ## Limits
 
+- A profile capture stores one order of the systems. If a reload changes the order while it records, `FlingProf
+  check-order` can report errors that are not there. Start a new capture after the reload.
 - Each reload keeps one more copy of the library in memory until the process ends.
 - The Visual Studio debugger keeps the `.pdb` file of the library open, so a link can fail while it is attached. Detach it,
   or start without debugging.
