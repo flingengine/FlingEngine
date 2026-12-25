@@ -12,6 +12,7 @@
 #include "FrameSync.h"
 #include "GeometrySubpass.h"
 #include "GitVersion.h"
+#include "GpuProfiler.h"
 #include "GraphicsHelpers.h"
 #include "ImGuiSubpass.h"
 #include "Instance.h"
@@ -183,6 +184,7 @@ namespace Fling
 
         m_LogicalDevice = new LogicalDevice(m_Instance, m_PhysicalDevice, m_State->m_Surface);
         assert(m_LogicalDevice);
+        GpuProfiler::Init(*m_LogicalDevice);
         if (!bOffscreen)
         {
             if (const char* Missing = VulkanLoader::MissingSwapchainCommand())
@@ -794,6 +796,7 @@ namespace Fling
                             std::numeric_limits<uint64>::max());
         }
         FrameSync::Begin(Frame);
+        GpuProfiler::BeginFrame();
 
         // A screenshot's copy was in the frame of this slot: it is done, so the writer thread takes it
         if (m_State->m_CaptureFrame >= 0 && FrameSync::IsDone(static_cast<uint64>(m_State->m_CaptureFrame)))
@@ -892,6 +895,9 @@ namespace Fling
             {
                 Pipeline->Draw(*CmdBuf, FrameBuf, ImageIndex, Snapshot, DeltaTime);
             }
+            FLING_PROFILE_COUNTER("Render.MeshesDrawn", GetCullStats().Drawn);
+            FLING_PROFILE_COUNTER("Render.MeshesOutsideView", GetCullStats().Culled);
+            FLING_PROFILE_COUNTER("Render.MeshesOccluded", GetCullStats().Occluded);
 
             CmdBuf->EndRenderPass();
 
@@ -917,6 +923,14 @@ namespace Fling
             // Gather the dependencies
             Pipeline->GatherPresentDependencies(DependentCmdBufs, SemaphoresToWaitOn, ImageIndex, CurrentFrameIndex);
             Pipeline->GatherPresentBuffers(FinalSubmissionBufs, ImageIndex);
+        }
+
+        for (const std::vector<CommandBuffer*>* const Submitted : {&DependentCmdBufs, &FinalSubmissionBufs})
+        {
+            for (CommandBuffer* const Buf : *Submitted)
+            {
+                GpuProfiler::OnSubmit(*Buf);
+            }
         }
 
         // Wait for the color attachment to be done
@@ -972,8 +986,11 @@ namespace Fling
             OffscreenSubmission.pCommandBuffers = submitCommandBuffers.data();
             OffscreenSubmission.commandBufferCount = (uint32)submitCommandBuffers.size();
             // Signal off screen semaphore when this is completed
-            VK_CHECK_RESULT(
-                vkQueueSubmit(m_LogicalDevice->GetGraphicsQueue(), 1, &OffscreenSubmission, VK_NULL_HANDLE));
+            {
+                FLING_PROFILE_SCOPE("Vk.SubmitOffscreen");
+                VK_CHECK_RESULT(
+                    vkQueueSubmit(m_LogicalDevice->GetGraphicsQueue(), 1, &OffscreenSubmission, VK_NULL_HANDLE));
+            }
 
             // Wait for dependent semaphores. The pass samples the G-buffer in its fragment shaders, and its depth
             // tests start before the color output: the wait covers every stage
@@ -1079,6 +1096,7 @@ namespace Fling
         if (m_LogicalDevice != nullptr)
         {
             m_LogicalDevice->WaitForIdle();
+            GpuProfiler::ReadFinished(/* t_All */ true);
         }
     }
 
@@ -1169,6 +1187,8 @@ namespace Fling
         m_DrawCmdBuffers.clear();
 
         vkDestroyCommandPool(m_LogicalDevice->GetVkDevice(), m_State->m_CommandPool, nullptr);
+
+        GpuProfiler::Shutdown();
 
         // Clean up devices and surface (created in Prepare) --------------
         delete m_LogicalDevice;

@@ -44,6 +44,12 @@ namespace Fling
         virtual const char* DebugName() const { return "Subpass"; }
 
         /**
+         * False for a pass that puts nothing in the command buffer Draw gets, because it has its own.
+         * Its label is then in that one.
+         */
+        virtual bool DrawsInFrameCommands() const { return true; }
+
+        /**
          * Record this pass for one frame. A pass reads only the snapshot, never the
          * world, so the world can change while the frame is drawn.
          *

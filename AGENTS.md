@@ -66,13 +66,14 @@ platform setup (Vulkan SDK, GLFW, etc.).
   module, any thread): `Fling::Screenshot::Request(path, callback)` in
   `Screenshot.h`; the editor's GPU Options window has a Take screenshot button. Detail:
   [`Skills/testing.md`](Skills/testing.md#seeing-the-game-without-a-window).
-- See where the time goes: add `--profile` to any run (it works with `--null-render`,
-  `--offscreen` and a window) and a table of timed scopes prints after the exit line.
-  A scope is `FLING_PROFILE_SCOPE("Name")` from `Profiler.h` (Core): off it costs one
-  atomic load. Shipping builds compile it out; `-DFLING_PROFILER=ON|OFF` overrides
-  that in any build ([`Skills/building.md`](Skills/building.md)). Measure in the build mode you care about:
-  Debug is much slower than RelWithDebInfo for per-entity work. In a window, use `--play`
-  (a window without it starts the editor, which runs no ticks).
+- See where the time goes: add `--profile-capture <file>` to any run (it works with
+  `--null-render`, `--offscreen` and a window), then run `FlingProf summary <file> --json`: frame, tick
+  and GPU times, the slowest scopes and frames, allocations, and entity counts. `FlingProf`
+  shows one frame, compares two builds (`diff`) and checks that the systems ran in the declared
+  order (`check-order`). `--profile` only prints a table of scopes at exit. Every ECS system
+  is timed; add `FLING_PROFILE_SCOPE("Name")` and `FLING_PROFILE_COUNTER("Name", Value)` from
+  `Profiler.h` (Core) to engine or game code. Shipping builds compile it all out. Measure
+  a Release build. Detail: [`Skills/profiling.md`](Skills/profiling.md).
 - Drive a headless run with `--replay-input <file>`. Agents can write their own
   `.input.jsonl` files. Format and flags: [`Skills/input-playback.md`](Skills/input-playback.md).
 - Load a level other than `[Game] StartLevel` with `--level <file>` (relative
@@ -178,8 +179,8 @@ into `Skills/`.
   library, picked with `FLING_PHYSICS_PROVIDER`), components, the fixed step,
   determinism and rollback, the test level, and what is next:
   [`Plans/physics.md`](Plans/physics.md).
-- Profiler: capture sessions (CPU, GPU, memory, entity counts), the output files, the
-  `FlingProf` tool, and the later GUI: [`Plans/profiler.md`](Plans/profiler.md).
+- Profiler: what is built is in [`Skills/profiling.md`](Skills/profiling.md). The GUI, which
+  is next, and the reasons for the design: [`Plans/profiler.md`](Plans/profiler.md).
 
 ## Contribution conventions
 

@@ -12,6 +12,7 @@
 #include "MathUtils.h"
 #include "PlatformTime.h"
 #include "PresentationLink.h"
+#include "Profiling/ProfilerBackend.h"
 #include "Strings/String.h"
 #include "Threading/Lane.h"
 #include "World.h"
@@ -490,7 +491,10 @@ namespace Fling
 
         // Start and stop requests come from anywhere (the editor UI draws during rendering,
         // a Quit from a tick), so they run here, before the frame's wakes
-        ProcessPlayRequest();
+        {
+            FLING_PROFILE_SCOPE("World.PlayRequest");
+            ProcessPlayRequest();
+        }
         if (!m_Runner)
         {
             return;
@@ -613,8 +617,45 @@ namespace Fling
         return m_Runner->IsPaused();
     }
 
+#if WITH_PROFILER
+    void World::SampleStorageCounters()
+    {
+        FLING_PROFILE_SCOPE("Profiler.StorageCounters");
+        const EcsStats Stats = m_Storage.Stats();
+        FLING_PROFILE_COUNTER("Ecs.Entities", Stats.Entities);
+        FLING_PROFILE_COUNTER("Ecs.Archetypes", Stats.Archetypes);
+        FLING_PROFILE_COUNTER("Ecs.Chunks", Stats.Chunks);
+        FLING_PROFILE_COUNTER("Ecs.UsedBytes", Stats.UsedBytes);
+        for (Detail::ComponentId Id = 0; Id < Detail::MaxComponentTypes; ++Id)
+        {
+            const Detail::ComponentOps* Ops = Detail::g_ComponentOps[Id].load(std::memory_order_acquire);
+            if (Ops == nullptr)
+            {
+                break;
+            }
+            if (Id >= m_ProfiledComponents.size())
+            {
+                m_ProfiledComponents.push_back(ProfilerBackend::RegisterName(String("Component.") + Ops->Name));
+            }
+            if (Ops->Kind != ComponentKind::Singleton && Ops->Kind != ComponentKind::Queue)
+            {
+                if (const size_t Count = m_Storage.Native().Count(Id); Count > 0)
+                {
+                    ProfilerBackend::RecordCounter(m_ProfiledComponents[Id], static_cast<double>(Count));
+                }
+            }
+        }
+    }
+#endif
+
     bool World::OnTickDone(const uint64 t_Tick)
     {
+#if WITH_PROFILER
+        if (ProfilerBackend::IsCapturing())
+        {
+            SampleStorageCounters();
+        }
+#endif
         // Published before its outbox entry: the frame that applies the entry can show the tick
         m_Link->Publish(m_Storage, *m_Runner);
 
@@ -1137,6 +1178,9 @@ namespace Fling
 
         const String FullPath = FlingPaths::EngineAssetsDir() + "/" + String(t_LevelToLoad);
         F_LOG_TRACE("Loading Level file from {}", FullPath);
+#if WITH_PROFILER
+        ProfilerBackend::SetMetadata("level", t_LevelToLoad);
+#endif
 
         Json doc;
         if (!doc.LoadFromFile(FullPath))

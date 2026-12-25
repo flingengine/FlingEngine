@@ -20,6 +20,8 @@ namespace Fling
         constexpr StringView DumpStateTicksFlag = "dump-state-ticks";
         constexpr StringView UnattendedFlag = "unattended";
         constexpr StringView ProfileFlag = "profile";
+        constexpr StringView ProfileCaptureFlag = "profile-capture";
+        constexpr StringView ProfileFramesFlag = "profile-frames";
         constexpr StringView FramesFlag = "frames";
         constexpr StringView FramesPerTickFlag = "frames-per-tick";
         constexpr StringView SeedFlag = "seed";
@@ -287,14 +289,33 @@ namespace Fling
         }
 
         if (!ReadBool(t_CmdLine, UnattendedFlag, t_Out.Unattended, t_OutError) ||
-            !ReadBool(t_CmdLine, ProfileFlag, t_Out.Profile, t_OutError))
+            !ReadBool(t_CmdLine, ProfileFlag, t_Out.Profile, t_OutError) ||
+            !ReadPath(t_CmdLine, ProfileCaptureFlag, t_Out.ProfileCapture, t_OutError))
         {
             return false;
         }
-#if !WITH_PROFILER
-        if (t_Out.Profile)
+        if (const std::optional<StringView> Range = t_CmdLine.GetValueAsString(ProfileFramesFlag))
         {
-            t_OutError = "--profile is not available in this build: configure with -DFLING_PROFILER=ON";
+            const size_t Colon = Range->find(':');
+            if (Colon == StringView::npos || !TryParseUint32(Range->substr(0, Colon), t_Out.ProfileFirstFrame) ||
+                !TryParseUint32(Range->substr(Colon + 1), t_Out.ProfileLastFrame) || t_Out.ProfileFirstFrame == 0 ||
+                t_Out.ProfileLastFrame < t_Out.ProfileFirstFrame)
+            {
+                t_OutError = "--profile-frames needs <first>:<last> (1 or more), for example 100:200, not '" +
+                             String(*Range) + "'";
+                return false;
+            }
+            if (t_Out.ProfileCapture.empty())
+            {
+                t_OutError = "--profile-frames needs --profile-capture <file.flingprof>";
+                return false;
+            }
+        }
+#if !WITH_PROFILER
+        if (t_Out.Profile || !t_Out.ProfileCapture.empty())
+        {
+            t_OutError = "--profile and --profile-capture are not available in this build: configure with "
+                         "-DFLING_PROFILER=ON";
             return false;
         }
 #endif
