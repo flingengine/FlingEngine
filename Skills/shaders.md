@@ -71,7 +71,7 @@ o.Emissive = params.hotColor * params.heat * crack;
 ```
 
 - It also glows: the light spreads over the pixels around it (`GlowSubpass`). More light gives more glow.
-- `[Graphics] GlowStrength` in `Config/EngineConf.ini` (default 1) makes all glow stronger or weaker, and 0 turns it off.
+- `[Graphics] GlowStrength` in `Config/EngineConf.ini` (default 0.3) makes all glow stronger or weaker, and 0 turns it off.
   The editor's GPU Options window has a slider for it. From C++: `VulkanApp::SetGlowStrength`.
 - It does **not** light other meshes by itself: add a `light` to the `.mat` file, see below.
 - The glow comes from the pixels on the screen. A mesh that is out of view, or behind another one, gives none.

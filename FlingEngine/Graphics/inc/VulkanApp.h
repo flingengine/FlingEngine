@@ -278,7 +278,7 @@ namespace Fling
         OffscreenSubpass* m_MeshPass = nullptr;
 
         /** @see SetGlowStrength */
-        float m_GlowStrength = 1.0f;
+        float m_GlowStrength = 0.3f;
 
         /** Keep a vector of command buffers that we want to use so that we can have one for each active frame */
         std::vector<CommandBuffer*> m_DrawCmdBuffers;
