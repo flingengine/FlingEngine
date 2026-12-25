@@ -1,5 +1,6 @@
 #include "FlingConfig.h"
 #include "FlingIntegers.h"
+#include "GpuProfiler.h"
 #include "Instance.h"
 #include "Logger.h"
 #include "Utils/VkStringHelpers.h"
@@ -169,6 +170,7 @@ namespace Fling
         {
             extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
         }
+        GpuProfiler::AddInstanceExtensions(extensions);
 
         return extensions;
     }

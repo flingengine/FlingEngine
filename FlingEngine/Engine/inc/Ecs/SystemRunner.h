@@ -263,6 +263,10 @@ namespace Fling
         /** Runs one tick. Returns false when the tick output ends the wake. */
         bool RunOneTick(TickTrigger trigger, WorldRole role);
         void RunSegments(UpdateRate rate, WorldRole role);
+#if WITH_PROFILER
+        /** Give each system a profiler name, and tell the profiler the order that the systems must run in. */
+        void DescribeToProfiler();
+#endif
         void FlushCommands();
         bool RunsIn(uint32 system, WorldRole role) const;
         bool IsFixed(uint32 system) const;
@@ -296,9 +300,6 @@ namespace Fling
         int64 m_RateBaseNs = 0;
 
         JobSystem* m_Jobs = nullptr;
-
-        /** The profiler scope of each system, by system index. */
-        std::vector<uint32> m_ProfileIds;
         TickInputSource m_TickInputSource;
 
         StateHasher m_StateHasher;
@@ -326,6 +327,12 @@ namespace Fling
 
         /** The number of RunFixed calls, for FramesPerTick. */
         uint64 m_FixedCalls = 0;
+
+#if WITH_PROFILER
+        /** The profiler's id of each system's name, by index in the schedule. */
+        std::vector<uint32> m_ProfileIds;
+        uint32 m_ProfileTickId = 0;
+#endif
 
         /** One buffer per system, by index in the schedule. */
         std::vector<DeferredCommands> m_Commands;

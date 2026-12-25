@@ -50,9 +50,16 @@ namespace Fling
         {
             // Build the subpasses for the active frame in flight
             // The label groups this pass's commands in a capture
-            t_CmdBuf.BeginLabel(m_Subpasses[i]->DebugName());
+            const bool bLabel = m_Subpasses[i]->DrawsInFrameCommands();
+            if (bLabel)
+            {
+                t_CmdBuf.BeginLabel(m_Subpasses[i]->DebugName());
+            }
             m_Subpasses[i]->Draw(t_CmdBuf, t_ActiveFrameInFlight, t_Snapshot, DeltaTime);
-            t_CmdBuf.EndLabel();
+            if (bLabel)
+            {
+                t_CmdBuf.EndLabel();
+            }
         }
     }
 

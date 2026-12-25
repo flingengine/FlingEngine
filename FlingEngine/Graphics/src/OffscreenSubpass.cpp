@@ -4,6 +4,7 @@
 #include "FlingIntegers.h"
 #include "FlingVulkan.h"
 #include "FrameBuffer.h"
+#include "GpuProfiler.h"
 #include "GraphicsHelpers.h"
 #include "GraphicsPipeline.h"
 #include "Logger.h"
@@ -156,6 +157,12 @@ namespace Fling
             // The recordings hold either one pass or the two phase passes
             InvalidateCommandBuffers();
             m_RecordedOcclusion = bOcclusion;
+        }
+        if (GpuProfiler::IsOn() != m_RecordedGpuTimes)
+        {
+            // The recordings hold the timestamps of a profile capture, or none
+            InvalidateCommandBuffers();
+            m_RecordedGpuTimes = GpuProfiler::IsOn();
         }
 
         // The meshes in this frame's snapshot: new ones get a proxy, gone ones release theirs
@@ -586,7 +593,9 @@ namespace Fling
         if (bOcclusion)
         {
             // Phase 0: what was visible last frame draws first
+            t_CmdBuf.BeginLabel("Occlusion.Phase0");
             m_Occlusion->RecordFirstPhase(t_CmdBuf.GetHandle());
+            t_CmdBuf.EndLabel();
         }
 
         t_CmdBuf.BeginRenderPass(*m_OffscreenFrameBuf, m_ClearValues);
@@ -598,7 +607,9 @@ namespace Fling
         {
             // Phase 1: test everything in view against the depth of the first draw, then draw
             // what it did not hide and was not drawn yet, over the same images
+            t_CmdBuf.BeginLabel("Occlusion.Phase1");
             m_Occlusion->RecordSecondPhase(t_CmdBuf.GetHandle());
+            t_CmdBuf.EndLabel();
             t_CmdBuf.BeginLoadRenderPass(*m_OffscreenFrameBuf);
             BeginDraws();
             RecordDraws(t_CmdBuf, *m_Occlusion->Draw2());

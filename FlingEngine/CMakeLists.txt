@@ -18,6 +18,11 @@ if( WITH_EDITOR_FLAG )
     add_subdirectory( Editor )
 endif()
 
+# The command line tool that reads profile captures (Skills/profiling.md)
+if( FLING_PROFILER_ENABLED )
+    add_subdirectory( FlingProf )
+endif()
+
 # What a game links: everything except the editor
 add_library( FlingGameStack INTERFACE )
 add_library( Fling::GameStack ALIAS FlingGameStack )

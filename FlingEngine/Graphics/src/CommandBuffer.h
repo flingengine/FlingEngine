@@ -2,7 +2,9 @@
 
 #include "FlingTypes.h"
 #include "FlingVulkan.h"
+#include "GpuProfiler.h"
 
+#include <memory>
 #include <vector>
 
 namespace Fling
@@ -64,7 +66,7 @@ namespace Fling
 
 		/**
 		 * Open a named group of commands, shown by a graphics debugger (RenderDoc, Nsight).
-		 * Does nothing when VK_EXT_debug_utils is off. Close it with EndLabel.
+		 * It is a GPU pass in a profile capture too (GpuProfiler). Close it with EndLabel.
 		 */
 		void BeginLabel(const char* t_Name);
 
@@ -73,7 +75,16 @@ namespace Fling
 
 		inline bool IsRecording() const { return m_State == State::Recording; }
 
+#if WITH_PROFILER
+		/** The timestamps of the labels. Null until a recording is timed. */
+		GpuPassTimer* GetPassTimer() const { return m_PassTimer.get(); }
+#endif
+
 	private:
+#if WITH_PROFILER
+		std::unique_ptr<GpuPassTimer> m_PassTimer;
+#endif
+
 		const LogicalDevice* m_Device;
 
 		const VkCommandPool m_Pool;

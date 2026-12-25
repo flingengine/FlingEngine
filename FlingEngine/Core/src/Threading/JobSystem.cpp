@@ -1,5 +1,6 @@
 #include "Logger.h"
 #include "NativeThread.h"
+#include "Profiler.h"
 #include "Threading/CpuRelax.h"
 #include "Threading/JobSystem.h"
 #include "Threading/Thread.h"
@@ -211,6 +212,8 @@ namespace Fling
             {
                 Simulation.emplace();
             }
+            // A capture shows what each thread took of other threads' loops
+            FLING_PROFILE_SCOPE("Jobs.Run");
             RunJobs(t_Batch);
         }
         m_Mutex.Lock();

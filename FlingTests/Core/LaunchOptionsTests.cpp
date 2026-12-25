@@ -56,6 +56,30 @@ TEST_CASE("Launch Options", "[Launch Options]")
         REQUIRE(Options.ValidateSchedule);
     }
 
+    SECTION("Profile flags")
+    {
+#if WITH_PROFILER
+        REQUIRE(ParseLaunchArgs({"--profile-capture", "a.flingprof"}, Options, Error));
+        REQUIRE(Options.ProfileCapture == "a.flingprof");
+        REQUIRE(Options.ProfileFirstFrame == 0);
+        REQUIRE(Options.ProfileLastFrame == 0);
+
+        REQUIRE(ParseLaunchArgs({"--profile-capture", "a.flingprof", "--profile-frames", "100:200"}, Options, Error));
+        REQUIRE(Options.ProfileFirstFrame == 100);
+        REQUIRE(Options.ProfileLastFrame == 200);
+
+        REQUIRE_FALSE(ParseLaunchArgs({"--profile-frames", "100:200"}, Options, Error));
+        for (const char* const Bad : {"100", "0:5", "5:4", "a:b", ":", "5:"})
+        {
+            REQUIRE_FALSE(
+                ParseLaunchArgs({"--profile-capture", "a.flingprof", "--profile-frames", Bad}, Options, Error));
+        }
+        REQUIRE_FALSE(ParseLaunchArgs({"--profile-capture"}, Options, Error));
+#else
+        REQUIRE_FALSE(ParseLaunchArgs({"--profile-capture", "a.flingprof"}, Options, Error));
+#endif
+    }
+
     SECTION("Level override")
     {
         REQUIRE(ParseLaunchArgs({}, Options, Error));

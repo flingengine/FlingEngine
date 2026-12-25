@@ -5,6 +5,7 @@
 #include "Game.h"
 #include "IDebugUI.h"
 #include "Input/InputDeviceTypes.h"
+#include "Input/InputMessageProcessor.h"
 #include "Input/TickInputProvider.h"
 #include "LaunchOptions.h"
 #include "Logger.h"
@@ -138,6 +139,24 @@ namespace Fling
         /** The frame's input poll (this thread writes the input in every exec mode), then the headless clock step. */
         void PumpInput(float t_DeltaTime);
 
+#if WITH_PROFILER
+        /** Before a frame: start or stop the capture, for --profile-capture and the profile key. */
+        void UpdateProfileCapture();
+
+        /** Stop the capture, with the GPU times of the last frames. */
+        void StopProfileCapture();
+
+        /** Look for the profile key ([Engine] ProfileKey) in the input since the last call. */
+        void ReadProfileKey();
+
+        std::optional<InputMessageProcessor> m_ProfileInput;
+        InputKey m_ProfileKey;
+        bool m_ProfileKeyPressed = false;
+        /** --profile-capture was started, or could not be. */
+        bool m_ProfileCaptureStarted = false;
+        bool m_ProfileCaptureFailed = false;
+#endif
+
         /** Carry out the AppRequests that the ticks sent (the cursor). */
         void HandleAppRequests();
 
@@ -166,6 +185,9 @@ namespace Fling
          * @return t_Code
          */
         ExitCode Shutdown(ExitCode t_Code);
+
+        /** How this run renders, for logs: null, offscreen or vulkan. */
+        StringView RenderName() const;
 
         /** Write a one-line summary of this run to stdout, in the --log-format. */
         void PrintExitSummary(ExitCode t_Code) const;
