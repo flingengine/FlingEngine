@@ -29,6 +29,9 @@ namespace Fling
     {
         /** The meshes that one job of a loop over the snapshot does. */
         constexpr size_t MeshesPerJob = 1024;
+
+        /** A frame with fewer meshes does the loop on one thread: to wake workers costs more than it gains. */
+        constexpr size_t MinMeshesToShare = 8192;
     } // namespace
 
     namespace
@@ -307,9 +310,10 @@ namespace Fling
         // (With the GPU blend, the cull shader makes it: this keeps no matrix for that mesh.)
         const bool bGpuBlend = GpuBlendActive();
         m_Worlds.resize(t_Snapshot.Meshes.size());
-        JobSystem::ParallelFor(VulkanApp::Get().GetJobSystem(),
+        JobSystem* Jobs = VulkanApp::Get().GetJobSystem();
+        JobSystem::ParallelFor(Jobs,
                                t_Snapshot.Meshes.size(),
-                               MeshesPerJob,
+                               JobSystem::GrainToShare(Jobs, t_Snapshot.Meshes.size(), MeshesPerJob, MinMeshesToShare),
                                [&](const size_t t_Begin, const size_t t_End)
                                {
                                    for (size_t i = t_Begin; i < t_End; ++i)

@@ -29,6 +29,6 @@ TEST_CASE("Run settings: the [Engine] keys of an ini file reach the run settings
     REQUIRE(Settings.Describe() ==
             "tick rate 60 Hz (config), exec inline (config), frame cap 90 fps (config), vsync "
             "off (config), interpolation off (config), frustum culling off (config), occlusion "
-            "culling off (config), gpu blend on (default), workers 2 (config), parallel min 30 us (default)");
+            "culling off (config), gpu blend on (default), workers 2 (config), parallel min 50 us (default)");
     std::filesystem::remove(Path);
 }

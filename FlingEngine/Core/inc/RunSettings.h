@@ -98,7 +98,7 @@ namespace Fling
      * | OcclusionCulling | [Engine] OcclusionCulling | --occlusion-culling | on |
      * | GpuBlend | [Engine] GpuBlend | --gpu-blend | on |
      * | Workers | [Engine] Workers | --workers | JobSystem::DefaultWorkerCount, 0 to 63 |
-     * | ParallelMinUs | [Engine] ParallelMinUs | --parallel-min-us | 30, 0 to 1000000 |
+     * | ParallelMinUs | [Engine] ParallelMinUs | --parallel-min-us | 50, 0 to 1000000 |
      *
      * The values here do not change after startup. The GPU Options window changes VSync, the
      * frame cap, the simulation rate, interpolation, frustum culling and occlusion culling while the game runs;

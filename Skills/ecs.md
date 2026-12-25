@@ -486,7 +486,7 @@ The result is the same, bit for bit, with any number of workers
 (`--workers N`).
 
 The loop chooses how to run. It measures its cost, and a loop that would take
-less than `ParallelMinUs` microseconds (30 by default) stays on the system's
+less than `ParallelMinUs` microseconds (50 by default) stays on the system's
 thread. A longer one is shared, in jobs sized from that cost, and only while
 that is measured to be faster. Timing decides only which thread runs a row,
 never what `fn` gets. Three settings and

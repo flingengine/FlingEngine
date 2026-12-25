@@ -217,6 +217,11 @@ JobSystem::ParallelFor(jobsOrNull, count, grain, fn); // with no pool: in order,
 - Nested calls work. A thread that waits runs other calls' jobs, so do not hold
   a lock across `ParallelFor` that a job can take.
 - A job has the simulation check and the lane of its caller.
+- To wake workers has a cost. A loop of the engine that is faster on one thread
+  when it is short takes its grain from `JobSystem::GrainToShare(jobsOrNull,
+  count, grain, minToShare)`: below `minToShare` items it is one job. The
+  renderer and the hierarchy transforms set such a minimum from measurements.
+  `ctx.ParallelEach` and the related calls measure the cost for themselves.
 - `--workers N` or `[Engine] Workers` (0 to 63) sets the count. The default is
   the CPUs that the process may use less two, at most 7. 0 runs every job on the caller.
 - An idle worker spins for 40 microseconds, then sleeps.

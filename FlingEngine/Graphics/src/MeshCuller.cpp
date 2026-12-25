@@ -43,14 +43,16 @@ namespace Fling
                           const Frustum* t_Frustum,
                           JobSystem* t_Jobs)
     {
-        constexpr size_t ItemsPerJob = 1024;
+        // A shorter list is culled on one thread: to wake workers costs more than it gains
+        constexpr size_t MinItemsToShare = 8192;
         const size_t Count = std::min({t_Items.size(), t_ItemSlots.size(), t_Worlds.size()});
+        const size_t ItemsPerJob = JobSystem::GrainToShare(t_Jobs, Count, 1024, MinItemsToShare);
         m_Parts.assign(JobSystem::JobCount(Count, ItemsPerJob), PartStats{});
         // Each item has its own slot, and each job its own counts
         JobSystem::ParallelFor(t_Jobs,
                                Count,
                                ItemsPerJob,
-                               [&](const size_t t_Begin, const size_t t_End)
+                               [&, ItemsPerJob](const size_t t_Begin, const size_t t_End)
                                {
                                    PartStats Part;
                                    for (size_t i = t_Begin; i < t_End; ++i)

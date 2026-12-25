@@ -475,6 +475,7 @@ namespace Fling
 
             // One for each loop in the code, as each has its own Fn
             static JobSystem::LoopCost s_Cost;
+            ForgetIfTheSizeChanged(s_Cost);
             const uint64 Serial = s_Cost.SerialPicosPerRow.load(std::memory_order_relaxed);
             const uint64 Shared = s_Cost.SharedPicosPerRow.load(std::memory_order_relaxed);
             const uint64 MinPicos = static_cast<uint64>(MinMicroseconds) * 1'000'000;
@@ -500,6 +501,23 @@ namespace Fling
             // A slow sample can be a cold cache or a preempted thread, so a fast one counts in full
             Cost.store(Before == 0 || Measured < Before ? Measured : (Before + Measured) / 2,
                        std::memory_order_relaxed);
+        }
+
+        /**
+         * A level load or a spawn wave changes what the loop costs, and what sharing it
+         * gains: measure again when it has less than half, or more than double, the rows.
+         */
+        void ForgetIfTheSizeChanged(JobSystem::LoopCost& t_Cost) const
+        {
+            const uint64 Rows = t_Cost.Rows.load(std::memory_order_relaxed);
+            if (m_Rows <= Rows * 2 && m_Rows * 2 >= Rows)
+            {
+                return;
+            }
+            t_Cost.Rows.store(m_Rows, std::memory_order_relaxed);
+            t_Cost.SerialPicosPerRow.store(0, std::memory_order_relaxed);
+            t_Cost.SharedPicosPerRow.store(0, std::memory_order_relaxed);
+            t_Cost.Calls.store(0, std::memory_order_relaxed);
         }
 
         /** Often while the loop is new, as its first samples are the least good. */

@@ -20,8 +20,12 @@ namespace Fling
             }
         }
 
-        /** The roots that one job of the walk takes at least. */
-        constexpr size_t MinRootsPerJob = 32;
+        /**
+         * A world with fewer children than this, or a job system with fewer workers, walks on
+         * one thread: sharing the walk then gains nothing, or loses.
+         */
+        constexpr size_t MinChildrenToShare = 2000;
+        constexpr uint32 MinWorkersToShare = 2;
 
         /** A big world is walked in about this many jobs. */
         constexpr size_t TargetJobs = 64;
@@ -92,10 +96,10 @@ namespace Fling
 
         /**
          * The entities below each root, parents first. Each entity is below one root (its
-         * Parent says which), so the roots are shared by the workers. Returns how many
-         * entities got a matrix.
+         * Parent says which), so the roots are shared by the workers when t_Children, the
+         * entities with a Parent, are enough. Returns how many entities got a matrix.
          */
-        size_t WalkRoots(Context& ctx, TransformWork& t_Work)
+        size_t WalkRoots(Context& ctx, TransformWork& t_Work, const size_t t_Children)
         {
             t_Work.Roots.clear();
             for (auto [entity, local, children] : ctx.Query<const Transform, const Children>(Without<Parent>{}))
@@ -104,12 +108,17 @@ namespace Fling
             }
 
             const size_t Count = t_Work.Roots.size();
-            const size_t Grain = Math::Max(MinRootsPerJob, Count / TargetJobs);
-            const size_t Jobs = JobSystem::JobCount(Count, Grain);
+            // With a threshold of 0 (tests of the split), every walk is shared
+            const JobSystem* Jobs = ctx.Jobs();
+            const bool bShare =
+                Jobs != nullptr && (Jobs->MinParallelMicroseconds() == 0 ||
+                                    (t_Children >= MinChildrenToShare && Jobs->WorkerCount() >= MinWorkersToShare));
+            const size_t Grain = Math::Max<size_t>(bShare ? Count / TargetJobs : Count, 1);
+            const size_t JobCount = JobSystem::JobCount(Count, Grain);
             // One more than the jobs: the last one is for the serial walks after them
-            if (t_Work.Walks.size() < Jobs + 1)
+            if (t_Work.Walks.size() < JobCount + 1)
             {
-                t_Work.Walks.resize(Jobs + 1);
+                t_Work.Walks.resize(JobCount + 1);
             }
             for (TransformWork::Walk& Walk : t_Work.Walks)
             {
@@ -158,10 +167,10 @@ namespace Fling
         }
 
         // 3. The entities below each root
-        size_t Reached = WalkRoots(ctx, Work);
+        auto Links = ctx.ParallelQuery<const Transform, const Parent>();
+        size_t Reached = WalkRoots(ctx, Work, Links.Size());
 
         // 4. A child whose parent is dead, or has no Transform, has nothing to be relative to: it is a root
-        auto Links = ctx.ParallelQuery<const Transform, const Parent>();
         std::atomic<size_t> Orphans{0};
         Links.ForEach(
             [&Orphans](auto& t_Chunk)

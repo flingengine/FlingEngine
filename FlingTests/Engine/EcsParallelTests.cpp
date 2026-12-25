@@ -305,3 +305,59 @@ TEST_CASE("A loop that chooses by cost gives the results of a serial loop", "[ec
         REQUIRE(found.Parallel == collected);
     }
 }
+
+TEST_CASE("Engine.Transform gives the same matrices with any number of workers", "[ecs][parallel][hierarchy]")
+{
+    std::vector<glm::mat4> reference;
+    // -1: no job system. 0 us splits every loop, so the workers walk the trees
+    for (const int workers : {-1, 1, 7})
+    {
+        World world(workers);
+        world.Systems.Add<TransformSystem>();
+        std::vector<Entity> entities;
+        const auto make = [&](const float x)
+        {
+            const Entity e = world.Storage.Create();
+            world.Storage.Add<Transform>(e).Position = glm::vec3(x, 1.0f, 0.0f);
+            entities.push_back(e);
+            return e;
+        };
+        for (int tree = 0; tree < 500; ++tree)
+        {
+            const Entity root = make(static_cast<float>(tree));
+            const Entity child = make(1.0f);
+            REQUIRE(HierarchyUtil::SetParent(world.Storage, child, root));
+            for (int leaf = 0; leaf < tree % 7; ++leaf)
+            {
+                REQUIRE(HierarchyUtil::SetParent(world.Storage, make(static_cast<float>(leaf)), child));
+            }
+        }
+        // A child of a dead parent is a root, with its own tree
+        const Entity gone = make(3.0f);
+        const Entity orphan = make(4.0f);
+        REQUIRE(HierarchyUtil::SetParent(world.Storage, orphan, gone));
+        REQUIRE(HierarchyUtil::SetParent(world.Storage, make(5.0f), orphan));
+        world.Storage.Destroy(gone);
+        std::erase(entities, gone);
+        world.Start();
+        for (int tick = 0; tick < 3; ++tick)
+        {
+            world.Runner->RunTick(WorldRole::Play);
+        }
+
+        std::vector<glm::mat4> matrices;
+        for (const Entity e : entities)
+        {
+            const LocalToWorld* out = world.Storage.TryGet<LocalToWorld>(e);
+            REQUIRE(out != nullptr);
+            matrices.push_back(out->Value);
+        }
+        if (workers < 0)
+        {
+            reference = matrices;
+            continue;
+        }
+        REQUIRE(matrices.size() == reference.size());
+        REQUIRE(std::memcmp(matrices.data(), reference.data(), matrices.size() * sizeof(glm::mat4)) == 0);
+    }
+}

@@ -62,7 +62,7 @@ namespace Fling
          * worker: to hand out jobs costs some microseconds. The parallel loops of queries
          * (ParallelRange) use it. ParallelFor does not: its caller gives the grain.
          */
-        static constexpr uint32 DefaultMinParallelMicroseconds = 30;
+        static constexpr uint32 DefaultMinParallelMicroseconds = 50;
 
         /** The measured cost of one loop in the code, which such a loop keeps between calls. */
         struct LoopCost
@@ -72,6 +72,8 @@ namespace Fling
             /** The same, start to end, when the loop was shared with the workers. */
             std::atomic<uint64> SharedPicosPerRow{0};
             std::atomic<uint32> Calls{0};
+            /** The rows that the loop had when the measurement started. */
+            std::atomic<uint64> Rows{0};
         };
 
         /** 0: every loop is split, whatever it costs (tests of the split use it). */
@@ -135,6 +137,17 @@ namespace Fling
             }
             const Ranges<Fn> Split{&t_Fn, t_Count, t_Grain == 0 ? 1 : t_Grain};
             RunInline(&Ranges<Fn>::Invoke, &Split, JobCount(t_Count, t_Grain));
+        }
+
+        /**
+         * For a ParallelFor that is worth sharing only from t_MinToShare items: t_Grain, or
+         * one job for all of a shorter range. A MinParallelMicroseconds of 0 always gives t_Grain.
+         */
+        static size_t
+        GrainToShare(const JobSystem* t_Jobs, const size_t t_Count, const size_t t_Grain, const size_t t_MinToShare)
+        {
+            const bool bShort = t_Count < t_MinToShare && t_Jobs != nullptr && t_Jobs->MinParallelMicroseconds() != 0;
+            return bShort && t_Count > 0 ? t_Count : t_Grain;
         }
 
         /**
