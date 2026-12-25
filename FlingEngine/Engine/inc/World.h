@@ -37,6 +37,7 @@ namespace Fling
 {
     class PresentationLink;
     class PublishChannel;
+    class JobSystem;
 
     /**
      * The world holds all active levels in the game. There will only ever be exactly one World
@@ -79,6 +80,12 @@ namespace Fling
         void SetSystemRunnerConfig(const SystemRunnerConfig& t_Config) { m_RunnerConfig = t_Config; }
 
         const SystemRunnerConfig& GetSystemRunnerConfig() const { return m_RunnerConfig; }
+
+        /**
+         * The workers of the systems' parallel loops (SystemRunner::SetJobSystem). None by
+         * default. Set it before Init. It must outlive the world.
+         */
+        void SetJobSystem(JobSystem* t_Jobs) { m_Jobs = t_Jobs; }
 
         /**
          * How play runs (ExecMode): Direct, Inline (frame systems on a published copy) or
@@ -563,6 +570,9 @@ namespace Fling
 
         /** @see SetSystemRunnerConfig */
         SystemRunnerConfig m_RunnerConfig;
+
+        /** @see SetJobSystem */
+        JobSystem* m_Jobs = nullptr;
 
         /** @see SetExecMode */
         ExecMode m_ExecMode = ExecMode::Direct;

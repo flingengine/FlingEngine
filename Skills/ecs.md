@@ -436,9 +436,76 @@ public:
 - Physics treats a body's `Transform` as its world pose, so a physics body
   must be a root entity.
 
+## Parallel loops inside a system
+
+A system with many entities can share its loop between the workers of the
+`JobSystem` ([`threading.md`](threading.md), "The job system"). It declares
+nothing new.
+
+```cpp
+ctx.ParallelForEach<Transform, const Velocity>(
+    [dt](auto& chunk)
+    {
+        chunk.Each([dt](Transform& xf, const Velocity& velocity) { xf.Position += velocity.Value * dt; });
+    },
+    Without<Frozen>{});
+```
+
+For a loop that only needs its own row, use the short form:
+
+```cpp
+ctx.ParallelEach<Transform, const Velocity>(
+    [dt](Transform& xf, const Velocity& velocity) { xf.Position += velocity.Value * dt; });
+```
+
+With `ParallelForEach`, the function gets one `ChunkContext` for each run of rows
+(at most 256, of one storage chunk). Use `chunk.Each` or
+`for (auto [entity, a, b] : chunk)`.
+
+| To | Use |
+| --- | --- |
+| Change the components of each row | `ctx.ParallelForEach` |
+| Make a list (hits, spawn requests) and use it after the loop | `ctx.ParallelCollect<R, Ts...>(fn(chunk, ChunkOutput<R>&))`. The list is in the order of a serial loop |
+| Write one output for each row | `ctx.ParallelQuery<Ts...>()`: `Size()`, then `ForEach`, with `chunk.FirstIndex()` |
+| Read another entity | `chunk.TryGet<const T>(entity)`, `chunk.BlendFrom<T>` and `BlendTo<T>` |
+
+The rules:
+
+- **A job writes only its own rows.** `chunk.TryGet` of a type that the loop
+  writes does not compile, because another job can write that value now. The
+  function cannot be `mutable`, so it cannot count into its own capture.
+- **Read singletons before the loop** and capture the values.
+- **No structural changes and no queues in a job.** Do not capture `ctx` and
+  call it. `Add`, `Remove`, `Destroy`, `Spawn`, `Queue` and `Drain` assert in a
+  job. Collect, then do them after the loop.
+- **Do not combine in the order of the jobs' ends.** Use `ParallelCollect`, and
+  combine its list in order. Do not add floats into one total from the jobs.
+- A query that needs a Sparse component (in `Ts` or `With`) does not compile.
+
+The result is the same, bit for bit, with any number of workers
+(`--workers N`).
+
+The loop chooses how to run. It measures its cost, and a loop that would take
+less than `ParallelMinUs` microseconds (50 by default) stays on the system's
+thread. A longer one is shared, in jobs sized from that cost, and only while
+that is measured to be faster. Timing decides only which thread runs a row,
+never what `fn` gets. Three settings and
+one call change the choice:
+
+| | |
+| --- | --- |
+| `--workers 0` or `[Engine] Workers=0` | No worker threads: every loop is serial |
+| `--parallel-min-us N` or `[Engine] ParallelMinUs` | The threshold. 0 splits every loop, for tests |
+| `ctx.ParallelQuery<Ts...>().RowsPerJob(n)` | Fixed jobs of `n` rows, for a loop whose cost changes a lot from call to call |
+
+A loop that only adds or copies a few numbers is limited by memory and gains
+little. The automatic choice keeps it on one thread when that is faster. To walk a tree, where a job writes other
+entities, see `Engine.Transform`: it uses `JobSystem::ParallelFor` over the
+roots (`ctx.Jobs()`), which the compiler does not check.
+
 ## Threads, determinism, and rollback
 
-One system runs at a time. In threaded play (the default; `--exec`) the fixed groups run on a
+One system runs at a time (its loops can use workers). In threaded play (the default; `--exec`) the fixed groups run on a
 game thread and the frame groups on the main thread, on a mirror of the
 published simulation data ([`Docs/threading-model.md`](../Docs/threading-model.md)).
 The per-tick ledger is the same in every exec mode and at any frame rate
@@ -469,6 +536,8 @@ and prediction with rollback ([`Plans/ecs-plan.md`](../Plans/ecs-plan.md),
   changes that made them. The schedule runs systems by stage, and by name inside
   one stage. The flush sorts by
   entity and then by the order of the calls.
+- **A job is part of its system.** It runs with the simulation check and the
+  lane of the system's thread.
 - **The simulation reads no globals.** Time is `SimTime`, input is
   `InputState`, and a random number comes from a `SimRandom` stream or from
   state in a component.

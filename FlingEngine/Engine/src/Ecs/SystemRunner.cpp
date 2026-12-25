@@ -244,9 +244,9 @@ namespace Fling
         // A variable rate system gets its own storage and no commands, as in a frame
         if (IsFixed(system))
         {
-            return SystemContextBase(m_Storage, &m_Commands[system]);
+            return SystemContextBase(m_Storage, &m_Commands[system], nullptr, nullptr, m_Jobs);
         }
-        return SystemContextBase(*m_FrameStorage, nullptr, m_BlendFrom, m_BlendTo);
+        return SystemContextBase(*m_FrameStorage, nullptr, m_BlendFrom, m_BlendTo, m_Jobs);
     }
 
     uint32 SystemRunner::RunFixed(const std::chrono::nanoseconds realDelta, const WorldRole role)
@@ -476,7 +476,8 @@ namespace Fling
                     SystemContextBase ctx(fixed ? m_Storage : *m_FrameStorage,
                                           fixed ? &m_Commands[i] : nullptr,
                                           fixed ? nullptr : m_BlendFrom,
-                                          fixed ? nullptr : m_BlendTo);
+                                          fixed ? nullptr : m_BlendTo,
+                                          m_Jobs);
                     FLING_PROFILE_SCOPE_ID(m_ProfileIds[i], 0);
                     if (fixed)
                     {

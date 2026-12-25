@@ -714,6 +714,7 @@ Thread ownership:
 | --- | --- |
 | Main ("Main Thread", `Lane::Frame`) | Window and GLFW, input polling (sole input writer), ImGui and editor, play requests, outbox apply, frame systems on the mirror, `RenderSnapshot`, Vulkan |
 | Game ("Game Thread", `Lane::Game`) | Only `World::RunWake`: clock commands, fixed systems, ledger, outbox entries, publish |
+| Job workers (`JobSystem`, `--workers N`) | The jobs of a parallel loop (`ctx.ParallelForEach`, the render passes), fork and join |
 | Physics workers (`JoltJobSystem`) | Jolt jobs inside `Physics::Tick`, fork and join; never systems |
 
 One wake on the tick thread: read the clock, `ApplyClockCommands`, run due ticks

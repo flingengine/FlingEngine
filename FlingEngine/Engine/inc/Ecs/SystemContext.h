@@ -6,10 +6,12 @@
 #include "Ecs/Entity.h"
 #include "Ecs/EntityStorage.h"
 #include "Ecs/Order.h"
+#include "Ecs/ParallelQuery.h"
 #include "Ecs/Query.h"
 #include "Ecs/QueryFilters.h"
 #include "Ecs/TypeList.h"
 #include "MathUtils.h"
+#include "Threading/JobSystem.h"
 
 #include <algorithm>
 #include <array>
@@ -192,13 +194,6 @@ namespace Fling
 
     class HeldValues;
 
-    namespace Detail
-    {
-        /** HeldValues::Find, or null for no held values: the context's templates call it, so they need no HeldValues.
-         */
-        const void* FindHeld(const HeldValues* held, ComponentId id, Entity entity);
-    } // namespace Detail
-
     /**
      * The storage and command buffer one system sees in one call. Systems use their typed
      * Context instead. It holds no input: the runner writes the tick's input into the
@@ -211,13 +206,17 @@ namespace Fling
         SystemContextBase(EntityStorage& storage,
                           DeferredCommands* commands,
                           const HeldValues* blendFrom = nullptr,
-                          const HeldValues* blendTo = nullptr)
-            : m_Storage(storage), m_Commands(commands), m_BlendFrom(blendFrom), m_BlendTo(blendTo)
+                          const HeldValues* blendTo = nullptr,
+                          JobSystem* jobs = nullptr)
+            : m_Storage(storage), m_Commands(commands), m_BlendFrom(blendFrom), m_BlendTo(blendTo), m_Jobs(jobs)
         {
         }
 
         /** The storage. Only Ecs/ code uses it. */
         EntityStorage& Storage() const { return m_Storage; }
+
+        /** The workers of parallel loops. Null: they run on the thread of the system. */
+        JobSystem* Jobs() const { return m_Jobs; }
 
         /** Null in a variable rate group. */
         DeferredCommands* Commands() const { return m_Commands; }
@@ -233,6 +232,7 @@ namespace Fling
         DeferredCommands* m_Commands = nullptr;
         const HeldValues* m_BlendFrom = nullptr;
         const HeldValues* m_BlendTo = nullptr;
+        JobSystem* m_Jobs = nullptr;
     };
 
     namespace Detail
@@ -359,6 +359,76 @@ namespace Fling
             return MakeRange<TypeList<Ts...>>(Withs{}, Withouts{});
         }
 
+        /**
+         * The workers, for a system that splits its own work with JobSystem::ParallelFor, when
+         * a loop over one query cannot (a walk down a tree). Null: run it on this thread.
+         * The compiler does not check what such a job writes: give each job its own entities.
+         */
+        JobSystem* Jobs() const { return m_Core.Jobs(); }
+
+        /**
+         * As Query, for a loop that workers share: see ParallelRange. The result has Size,
+         * ForEach(fn) and Collect<R>(fn). fn gets one ChunkContext for each run of rows.
+         */
+        template <typename... Ts, typename... Filters>
+        auto ParallelQuery(Filters... filters)
+        {
+            using Range = decltype(Query<Ts...>(filters...));
+            return ParallelRange<A, Range>(
+                Detail::ParallelReads{&m_Core.Storage(), m_Core.BlendFrom(), m_Core.BlendTo()},
+                m_Core.Jobs(),
+                Query<Ts...>(filters...));
+        }
+
+        /**
+         * Call t_Fn(chunk) for runs of the query's rows, on the workers and this thread, and
+         * wait for all of them:
+         *
+         *     ctx.ParallelForEach<Transform, const Velocity>([dt](auto& chunk) {
+         *         for (auto [entity, xf, velocity] : chunk) { xf.Position += velocity.Value * dt; }
+         *     });
+         *
+         * The loop may write only the components of the row it is on. It cannot spawn,
+         * destroy, add, remove, or push to a queue: use ParallelCollect, then do those after.
+         */
+        template <typename... Ts, typename Fn, typename... Filters>
+        void ParallelForEach(const Fn& t_Fn, Filters... filters)
+        {
+            ParallelQuery<Ts...>(filters...).ForEach(t_Fn);
+        }
+
+        /**
+         * Query(...).Each on the workers: t_Fn takes (T&...) or (Entity, T&...), for one row.
+         *
+         *     ctx.ParallelEach<Transform, const Velocity>(
+         *         [dt](Transform& xf, const Velocity& velocity) { xf.Position += velocity.Value * dt; });
+         *
+         * The rules of ParallelForEach apply. Use that to read other entities.
+         */
+        template <typename... Ts, typename Fn, typename... Filters>
+        void ParallelEach(const Fn& t_Fn, Filters... filters)
+        {
+            // With no workers, call Query's loop from here: behind ParallelRange the compiler optimizes
+            // it less, and a heavy row like Engine.Transform's gets about 10% slower
+            if (Jobs() == nullptr || Jobs()->WorkerCount() == 0)
+            {
+                const JobSystem::AsJob InAJob;
+                Query<Ts...>(filters...).Each(t_Fn);
+                return;
+            }
+            ParallelQuery<Ts...>(filters...).Each(t_Fn);
+        }
+
+        /**
+         * As ParallelForEach, with t_Fn(chunk, out): what each run pushes to out is returned
+         * as one list, in the order a serial loop would push it, whatever the workers did.
+         */
+        template <typename R, typename... Ts, typename Fn, typename... Filters>
+        std::vector<R> ParallelCollect(const Fn& t_Fn, Filters... filters)
+        {
+            return ParallelQuery<Ts...>(filters...).template Collect<R>(t_Fn);
+        }
+
         /** The component T on one entity. The entity must be alive and have T. T needs Write<T>; const T needs Read<T>.
          */
         template <typename T>
@@ -472,6 +542,7 @@ namespace Fling
                           "Only a fixed rate system appends to a queue. A variable rate system cannot change the "
                           "simulation.");
             static_assert(Allows<A, AccessMode::Append, Q>, "Add Append<Q> to the access list to push into Q.");
+            assert(!JobSystem::InJob() && "A job cannot push into a queue: use ParallelCollect");
             return QueueWriter<Q>(QueueComponent<Q>());
         }
 
@@ -481,6 +552,7 @@ namespace Fling
         {
             static_assert(Detail::RunsAtRate<Derived, UpdateRate::Fixed>, "Only a fixed rate system consumes a queue.");
             static_assert(Allows<A, AccessMode::Consume, Q>, "Add Consume<Q> to the access list to drain Q.");
+            assert(!JobSystem::InJob() && "A job cannot drain a queue");
             return std::exchange(QueueComponent<Q>().Requests, {});
         }
 
@@ -496,6 +568,7 @@ namespace Fling
             static_assert(A::HasSpawns, "Add Fling::Spawns to the access list to spawn entities.");
             static_assert((Allows<A, AccessMode::Write, std::decay_t<Cs>> && ...),
                           "Spawn adds a component that the access list does not write. Add Write<T>.");
+            assert(!JobSystem::InJob() && "A job cannot spawn: use ParallelCollect, then spawn");
 
             if constexpr (sizeof...(Cs) == 0)
             {
@@ -574,6 +647,7 @@ namespace Fling
                           "Only a fixed rate system adds, removes, or destroys at the end of the tick (Add, Remove, "
                           "Defer, Destroy). A variable rate system cannot change the simulation.");
             assert(m_Core.Commands() != nullptr);
+            assert(!JobSystem::InJob() && "A job cannot add, remove, or destroy: use ParallelCollect");
             return *m_Core.Commands();
         }
 

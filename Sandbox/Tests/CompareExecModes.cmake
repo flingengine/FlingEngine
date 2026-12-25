@@ -11,6 +11,7 @@
 # Optional: -DINPUT=<input file to replay> and -DLEVEL=<level to load>, relative to ROOT and
 # Assets; with neither, the runs load the default start level. A variant with
 # --frames-per-tick N runs TICKS * N frames (--frames counts frames in every exec mode).
+# Optional: -DINPUT_HAS_NO_MOUSE=ON: the input file is keys only.
 # Optional: -DEXPECT_SHA256=<hash>: the SHA-256 of the direct dump must be this value, so a
 # build configuration or compiler that simulates differently fails.
 
@@ -30,7 +31,7 @@ endif()
 # A dead input path (every cut empty, the hash constant) would also give equal dumps, so
 # the reference must show input (when it replays a file) and a state that changes
 function( require_live_dump _text _file )
-	if( INPUT AND NOT _text MATCHES "samples=[1-9]" )
+	if( INPUT AND NOT INPUT_HAS_NO_MOUSE AND NOT _text MATCHES "samples=[1-9]" )
 		message( FATAL_ERROR "${_file}: no tick took a mouse sample; the replay did not reach the simulation" )
 	endif()
 	string( REGEX MATCHALL "hash=[0-9a-f]+" _hashes "${_text}" )

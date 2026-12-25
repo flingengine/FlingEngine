@@ -10,6 +10,8 @@
 
 namespace Fling
 {
+    class JobSystem;
+
     /** What the last MeshCuller::Cull did, for the GPU Options window. */
     struct CullStats
     {
@@ -60,12 +62,14 @@ namespace Fling
          * @param t_ItemSlots   The slot of each item (MeshProxyTable::SyncResult::ItemSlots)
          * @param t_Worlds      The world matrix of each item this frame (MeshDrawItem::ResolveWorld)
          * @param t_Frustum     The camera's view volume. Null: no culling, every drawn slot is visible
+         * @param t_Jobs        Workers to share the tests with. With workers, no slot is in two items
          * @return True if a slot became visible or hidden since the last Cull
          */
         GRAPHICS_API bool Cull(std::span<const MeshDrawItem> t_Items,
                                std::span<const uint32> t_ItemSlots,
                                std::span<const glm::mat4> t_Worlds,
-                               const Frustum* t_Frustum);
+                               const Frustum* t_Frustum,
+                               JobSystem* t_Jobs = nullptr);
 
         /** Cull with the matrices of the items resolved at blend factor t_Alpha (their World when they do not blend).
          */
@@ -105,6 +109,14 @@ namespace Fling
         };
 
         SlotState& At(uint32 t_Slot);
+
+        /** What one job of a Cull found. Kept, so a steady frame does not allocate. */
+        struct PartStats
+        {
+            CullStats Stats;
+            bool Changed = false;
+        };
+        std::vector<PartStats> m_Parts;
 
         std::vector<SlotState> m_Slots;
         CullStats m_Stats;

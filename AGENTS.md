@@ -51,7 +51,10 @@ platform setup (Vulkan SDK, GLFW, etc.).
   the GPU makes the matrix of a mesh between two ticks, and needs occlusion culling)
   override, as do `[Engine] Exec`, `SimHz`, `MaxFps`, `VSync`, `Interpolation`,
   `FrustumCulling`, `OcclusionCulling` and `GpuBlend` in
-  `Config/EngineConf.ini`. A test that depends on a mode or a rate sets it. The
+  `Config/EngineConf.ini`. A test that depends on a mode or a rate sets it.
+  `--workers N` (`[Engine] Workers`) sets the worker threads of the parallel loops;
+  the result is the same with any number ([`Skills/ecs.md`](Skills/ecs.md),
+  "Parallel loops inside a system"). The
   startup log line `Run settings: ...` says each value and where it came from.
   The editor's GPU Options window (menu Windows; drawn in `--play` too) changes
   the rate, the cap, VSync, interpolation and frustum culling at run time.

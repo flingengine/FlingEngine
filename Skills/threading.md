@@ -193,12 +193,42 @@ These rules follow `Plans/ecs-plan.md` and the `gameplay-architecture` skill.
 5. **No-thread mode.** Without a thread (tests, `--null-render`), the owner calls
    `CommandRunnable::ExecuteCommands` and `Tick` from its own loop. The same
    code then runs on one thread.
-6. **ECS stages do not run on named threads.** A later job system (a pool of
-   worker `Thread`s) runs parallel stages. It is a separate type.
-   Until then, the Jolt physics provider has its own pool, `JoltJobSystem`
+6. **ECS work does not run on named threads.** The job system (below) is a
+   separate type. A system uses it only through `ctx.ParallelForEach` and the
+   related calls ([`ecs.md`](ecs.md)). Running the systems of one stage in
+   parallel is not built. Apart from that, the Jolt physics provider has its own pool, `JoltJobSystem`
    ("Physics Worker N", `[Physics] WorkerThreads`). It is fork and join inside
    `Physics::Tick`, and the workers run only Jolt jobs, never systems. See
    [`Plans/physics.md`](../Plans/physics.md) §Threading.
+
+## The job system
+
+`Threading/JobSystem.h`: a pool of worker threads (`Job Worker N`) for fork and
+join. The engine makes one pool.
+
+```cpp
+jobs.ParallelFor(count, grain, [&](size_t begin, size_t end) { /* [begin, end) */ });
+JobSystem::ParallelFor(jobsOrNull, count, grain, fn); // with no pool: in order, on this thread
+```
+
+- The call returns when every job ran. The calling thread runs jobs too.
+- The ranges depend on `count` and `grain` only, never on the workers. Write one
+  output for each index or range and the result is the same with any number.
+- Nested calls work. A thread that waits runs other calls' jobs, so do not hold
+  a lock across `ParallelFor` that a job can take.
+- A job has the simulation check and the lane of its caller.
+- To wake workers has a cost. A loop of the engine that is faster on one thread
+  when it is short takes its grain from `JobSystem::GrainToShare(jobsOrNull,
+  count, grain, minToShare)`: below `minToShare` items it is one job. The
+  renderer and the hierarchy transforms set such a minimum from measurements.
+  `ctx.ParallelEach` and the related calls measure the cost for themselves.
+- `--workers N` or `[Engine] Workers` (0 to 63) sets the count. The default is
+  the CPUs that the process may use less two, at most 7. 0 runs every job on the caller.
+- An idle worker spins for 40 microseconds, then sleeps.
+
+It is used by the parallel loops of systems, and by the renderer's loops over
+the meshes (`OffscreenSubpass`, `MeshCuller`). The Jolt workers are still a
+separate pool.
 
 ## Tests
 

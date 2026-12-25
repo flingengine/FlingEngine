@@ -149,6 +149,24 @@ if( FLING_BUILD_TESTS )
         endforeach()
     endif()
 
+    # The job system: the parallel loops (the Rotator spin, the transforms, the snapshot)
+    # give the same tick dump with no worker, with 1 and with 7, in every exec mode. The
+    # first run has the default count.
+    if( NOT DEFINE_SHIPPING )
+        add_test( NAME "Sandbox: tick dump workers"
+            COMMAND ${CMAKE_COMMAND}
+                -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}> -DROOT=${FLING_ROOT_DIR}
+                -DINPUT=Sandbox/Tests/Input/toggle_rotate_and_lights.input.jsonl -DINPUT_HAS_NO_MOUSE=ON
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/TickDumps/workers -DTICKS=90 -DSIM_HZ=30
+                "-DVARIANTS=--exec direct --workers 0|--exec direct --workers 1 --parallel-min-us 0|--exec direct --workers 7 --parallel-min-us 0|--exec direct --workers 7|--exec inline --workers 7 --parallel-min-us 0|--exec threaded --workers 0|--exec threaded --workers 7 --parallel-min-us 0|--exec threaded --workers 7"
+                -P "${FLING_ROOT_DIR}/Sandbox/Tests/CompareExecModes.cmake"
+        )
+        set_tests_properties( "Sandbox: tick dump workers" PROPERTIES
+            PASS_REGULAR_EXPRESSION "Tick dumps are the same in every exec mode"
+            TIMEOUT 600
+        )
+    endif()
+
     # Render interpolation (Docs/threading-model.md, "The two blend states"): the Rotator
     # spheres turn at a constant rate, drawn at 4 frames per tick. Sandbox.MotionProbe measures
     # the drawn turn of each frame: every frame turns by the same angle, and none repeats the

@@ -425,6 +425,14 @@ namespace Fling
         // the virtual clock, which moves 1/N of a tick per frame (--frames-per-tick N), and
         // starts the timeline so tick 1 runs on the first frame, then one tick every N frames.
         // The rate changes only through a SetRate clock command (RunControls::RequestSimHz).
+        m_Jobs = std::make_unique<JobSystem>(m_Settings.Workers);
+        m_Jobs->SetMinParallelMicroseconds(m_Settings.ParallelMinUs);
+        m_World->SetJobSystem(m_Jobs.get());
+        if (!m_Options.NullRender)
+        {
+            VulkanApp::Get().SetJobSystem(m_Jobs.get());
+        }
+
         SystemRunnerConfig RunnerConfig;
         RunnerConfig.SimHz = m_Settings.SimHz;
         m_World->SetSystemRunnerConfig(RunnerConfig);
@@ -1174,6 +1182,12 @@ namespace Fling
             m_World->GetStorage().Clear();
             m_World.reset();
         }
+        // The world's systems were the last users
+        if (m_Jobs && !m_Options.NullRender)
+        {
+            VulkanApp::Get().SetJobSystem(nullptr);
+        }
+        m_Jobs.reset();
 
 #if WITH_PROFILER
         // A run that failed can come here with a capture that still records
