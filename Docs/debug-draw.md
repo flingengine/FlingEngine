@@ -45,6 +45,17 @@ DebugDraw::Box(lines, world, halfExtents, Trigger);
 | `Width` | The thickness of the lines in pixels, the same at every distance |
 | `HiddenOpacity` | The opacity of the part behind a mesh: 0 hides it, 1 draws it on top |
 
+## Cost
+
+In a profile ([`Skills/profiling.md`](../Skills/profiling.md)):
+
+| Name | What |
+| --- | --- |
+| `Physics.DrawColliders` | The system. `Physics.DrawColliders.Sort` is the part that puts the entities in order |
+| `DebugLines.Draw` | The copy of the lines to the GPU buffer, and the draw command |
+| `Debug lines` (GPU pass) | The time on the GPU |
+| `Render.DebugLines` (counter) | The number of lines in each frame |
+
 ## Draw a new kind of volume
 
 For example a trigger volume:

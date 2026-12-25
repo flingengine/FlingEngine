@@ -1,4 +1,5 @@
 #include "Interpolate.h"
+#include "Profiler.h"
 #include "Systems/DrawCollidersSystem.h"
 
 #include <algorithm>
@@ -19,11 +20,14 @@ namespace Fling
         // In entity order. The order of a query depends on the storage, so on the exec mode, and the
         // pixels where two lines overlap depend on which line is drawn first
         std::vector<Entity> entities;
-        for (auto [entity, transform, collider] : ctx.Query<const Transform, const Collider>())
         {
-            entities.push_back(entity);
+            FLING_PROFILE_SCOPE("Physics.DrawColliders.Sort");
+            for (auto [entity, transform, collider] : ctx.Query<const Transform, const Collider>())
+            {
+                entities.push_back(entity);
+            }
+            std::sort(entities.begin(), entities.end());
         }
-        std::sort(entities.begin(), entities.end());
 
         for (const Entity entity : entities)
         {

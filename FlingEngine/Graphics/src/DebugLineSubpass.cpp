@@ -8,6 +8,7 @@
 #include "GraphicsPipeline.h"
 #include "LogicalDevice.h"
 #include "OffscreenSubpass.h"
+#include "Profiler.h"
 #include "SwapChain.h"
 #include "VulkanApp.h"
 #include "VulkanAppState.h"
@@ -56,10 +57,12 @@ namespace Fling
                                 float DeltaTime)
     {
         const std::vector<DebugLine>& Lines = t_Snapshot.DebugLines;
+        FLING_PROFILE_COUNTER("Render.DebugLines", Lines.size());
         if (Lines.empty())
         {
             return;
         }
+        FLING_PROFILE_SCOPE("DebugLines.Draw");
 
         SlotResources& Slot = m_Slots[FrameSync::Slot()];
         EnsureCapacity(Slot, Lines.size());
