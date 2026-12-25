@@ -8,9 +8,11 @@
 #include "MeshCuller.h"
 #include "MeshProxyTable.h"
 #include "OcclusionCuller.h"
+#include "Shaders/Materials/Default.h"
 #include "Subpass.h"
+#include "SurfaceLibrary.h"
 
-#include <cstddef>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -22,39 +24,25 @@ namespace Fling
     class Swapchain;
     class FirstPersonCamera;
 
-    class Buffer;
+    class ShaderReloader;
 
     /**
-     * UBO for mesh data: the slot of the mesh, written once when the mesh is made. The std140 layout of
-     * mrt.vert's UBO. The world matrix is in the world matrix buffer, by slot (m_WorldBuffer).
+     * Draws the meshes into the G-buffer. Each mesh is drawn with the surface of its material (Skills/shaders.md).
+     * Every surface has the same descriptor set 0, which this pass makes for each mesh, and a set 1 with the values
+     * and textures of the material (GpuMaterial).
      */
-    struct alignas(16) OffscreenUBO
-    {
-        uint32 Slot = 0;
-        /** std140 rounds the block to 16 bytes */
-        uint32 Padding[3] = {};
-    };
-    static_assert(offsetof(OffscreenUBO, Slot) == 0 && sizeof(OffscreenUBO) == 16);
-
-    /** UBO for camera data. All meshes share one, written once per frame. */
-    struct alignas(16) OffscreenCameraUBO
-    {
-        glm::mat4 Projection;
-        glm::mat4 View;
-    };
-    static_assert(offsetof(OffscreenCameraUBO, View) == 64 && sizeof(OffscreenCameraUBO) == 128);
-
-    // Uses the MRT shaders (mulitple render targets)
     class OffscreenSubpass : public Subpass
     {
     public:
+        /**
+         * @param t_Program   The program of the default surface
+         * @param t_Reloader  Compiles the shaders, surfaces and materials that change. Null: nothing is watched
+         */
         OffscreenSubpass(const LogicalDevice* t_Dev,
                          const Swapchain* t_Swap,
                          FirstPersonCamera* t_Cam,
-                         std::shared_ptr<Fling::Shader> t_Vert,
-                         std::shared_ptr<Fling::Shader> t_Frag,
-                         std::shared_ptr<Fling::Shader> t_HizDownsample = nullptr,
-                         std::shared_ptr<Fling::Shader> t_HizCull = nullptr);
+                         std::shared_ptr<ShaderProgram> t_Program,
+                         ShaderReloader* t_Reloader = nullptr);
 
         virtual ~OffscreenSubpass();
 
@@ -72,6 +60,10 @@ namespace Fling
         bool DrawsInFrameCommands() const override { return false; }
 
         void CreateGraphicsPipeline() override final;
+
+        void GatherPrograms(std::vector<const ProgramDesc*>& t_Out) const override final;
+
+        bool OnProgramCompiled(const CompiledProgram& t_Program, String& t_OutError) override final;
 
         void GatherPresentDependencies(std::vector<CommandBuffer*>& t_CmdBuffs,
                                        std::vector<VkSemaphore>& t_Deps,
@@ -136,6 +128,18 @@ namespace Fling
          */
         void ReleaseRetiredMeshResources(bool t_All = false);
 
+        /** The GPU side of a material, made the first time */
+        GpuMaterial* GetGpuMaterial(const Material& t_Material);
+
+        /** Send the changes of the materials and their surfaces to the GPU, and update the bounds that they grow */
+        void UpdateMaterials();
+
+        /** Give the culler the bounds of a mesh, and how far its surface can move a vertex */
+        void SetCullBounds(uint32 t_Slot);
+
+        /** Make m_DrawOrder: every drawable slot, by surface (the default surface first, then by path), then by slot */
+        void SortDraws();
+
         void CreateMeshDescriptorSet(GpuMesh& t_Mesh);
 
         /** Write the UBO of each mesh whose world matrix changed since its last upload */
@@ -166,7 +170,7 @@ namespace Fling
         /** Write each slot's data for the cull shader (m_Occlusion), from the snapshot and the frustum test */
         void WriteOcclusionSlots(const RenderSnapshot& t_Snapshot);
 
-        /** Record the indirect draws of every drawable slot, from t_Commands, with the pipeline already bound */
+        /** Record the indirect draws of m_DrawOrder, from t_Commands. Binds each surface once. */
         void RecordDraws(CommandBuffer& t_CmdBuf, const Buffer& t_Commands);
 
         /** Make m_DrawCommands hold one command per slot. A new buffer makes the recordings out of date. */
@@ -178,7 +182,8 @@ namespace Fling
         /** True if the pass records a draw for the mesh: the pass draws it and it has its GPU resources */
         static bool IsDrawable(const GpuMesh& t_Mesh)
         {
-            return t_Mesh.Drawn && t_Mesh.MeshModel != nullptr && t_Mesh.Set != VK_NULL_HANDLE;
+            return t_Mesh.Drawn && t_Mesh.MeshModel != nullptr && t_Mesh.Shading != nullptr &&
+                   t_Mesh.Set != VK_NULL_HANDLE;
         }
 
         /**
@@ -211,10 +216,11 @@ namespace Fling
 
         VkDescriptorPool m_DescriptorPool = VK_NULL_HANDLE;
 
-        /** Camera UBO that every mesh descriptor set points to. In GPU memory: m_Uploader writes it each frame. */
-        Buffer* m_CameraUboBuffer = nullptr;
+        /** The camera and the time, which every mesh descriptor set points to. In GPU memory: m_Uploader writes it each
+         * frame. */
+        TypedBuffer<Shaders::Materials::Default::FlingFrame>* m_FrameUboBuffer = nullptr;
 
-        /** Projection * view of this frame's camera UBO, for culling */
+        /** Projection * view of this frame, for culling */
         glm::mat4 m_CameraViewProjection{1.0f};
 
         /**
@@ -222,7 +228,7 @@ namespace Fling
          * CPU writes the instance counts each frame (WriteDrawCommands), so culling a mesh or
          * bringing it back needs no new recording.
          */
-        Buffer* m_DrawCommands = nullptr;
+        OcclusionCuller::DrawBuffer* m_DrawCommands = nullptr;
 
         /** The number of commands m_DrawCommands holds */
         size_t m_DrawCommandCapacity = 0;
@@ -241,6 +247,20 @@ namespace Fling
 
         /** The GPU side of each proxy, indexed by slot */
         std::vector<GpuMesh> m_GpuMeshes;
+
+        std::unique_ptr<SurfaceLibrary> m_Surfaces;
+
+        /** One for each material of a mesh, by the id of the .mat file */
+        std::map<AssetId, std::unique_ptr<GpuMaterial>> m_Materials;
+
+        /** Null when no files are watched */
+        ShaderReloader* m_Reloader;
+
+        /** @see SortDraws */
+        std::vector<uint32> m_DrawOrder;
+
+        /** The farthest that a surface in use moves a vertex */
+        float m_MaxOffset = 0.0f;
 
         /** The proxy slot of each snapshot mesh, from the last SyncProxies */
         std::vector<uint32> m_ItemSlots;
@@ -264,13 +284,13 @@ namespace Fling
          * The world matrix of every slot (a mat4 each), read by the vertex shader and the cull shader. In GPU
          * memory: the cull shader writes the matrices of the meshes that move, and m_Uploader the others.
          */
-        Buffer* m_WorldBuffer = nullptr;
+        OcclusionCuller::WorldBuffer* m_WorldBuffer = nullptr;
         size_t m_WorldCapacity = 0;
 
         /** @see SetOcclusionCulling */
         bool m_OcclusionCulling = true;
 
-        /** The GPU occlusion passes. Null when the shaders were not given. */
+        /** The GPU occlusion passes */
         std::unique_ptr<OcclusionCuller> m_Occlusion;
 
         /** Whether the recordings hold the two phase draw (OcclusionActive when they were made) */

@@ -1,0 +1,146 @@
+# Shaders, surfaces and materials
+
+The GLSL file is the only place that states what a shader reads. There are two kinds:
+
+| | Engine program | Surface |
+|---|---|---|
+| For | A render pass: lighting, culling, skybox, ImGui | The look of a material |
+| Files | `Assets/Shaders/<path>.vert` + `.frag`, or `.comp` | `Assets/<path>.surface` + one or more `.mat` |
+| C++ | A generated header with structs and typed bindings | None |
+| A mistake is | A compile error | A logged error, and the last good version or the fallback surface |
+| Change it while the game runs | Yes, when its interface stays the same | Yes, also its parameters |
+
+The design, and why it is this way: [`Plans/shader-programs.md`](../Plans/shader-programs.md). The build side
+(where the files go, the tools it needs): [`building.md`](building.md#shaders).
+
+## Surfaces: a new look for a mesh
+
+Write a `.surface` file with one function. It has no `#version` and no outputs: the engine puts it into its own
+template (`Assets/Shaders/Surface/`), so a change of the G-buffer does not break it.
+
+```glsl
+layout(set = 1, binding = 0) uniform Params
+{
+    vec4 rustColor;
+    float amount;
+} params;
+
+layout(set = 1, binding = 1) uniform sampler2D baseMap;
+
+void Surface(in SurfaceInput i, inout SurfaceOutput o)
+{
+    o.Albedo = mix(texture(baseMap, i.UV).rgb, params.rustColor.rgb, params.amount);
+    o.Roughness = mix(0.4, 0.9, params.amount);
+}
+```
+
+A `.mat` file names the surface and gives the values. Many can share one surface:
+
+```json
+{
+    "surface": "Materials/Rust.surface",
+    "params": { "rustColor": [0.45, 0.17, 0.06, 1.0], "amount": 0.55 },
+    "textures": { "baseMap": "Textures/SheetMetal/SheetMetal_A.png" }
+}
+```
+
+- `SurfaceInput`: `UV`, `WorldPos`, `Normal` (length 1), `Color` (of the vertex), `Time` (seconds).
+- `SurfaceOutput`: `Albedo` (white), `Normal` (of the shape), `Metal` (0), `Roughness` (0.5). Set only what you need.
+- `PerturbNormal(i, texel * 2.0 - 1.0)` turns a normal map into a world normal.
+- Your resources go in **set 1**: at most one uniform block, and `sampler2D` textures. Set 0, and names that start with
+  `fling`, are the engine's.
+- A parameter is a number or a list of numbers: 3 for a `vec3`, 16 for a `mat4` (by column), one element after the
+  other for an array. Values go by name, so parameters can move, come and go. A name that does not fit, or a parameter
+  with no value, is a logged error that names the file.
+- A `.mat` file with no `surface` uses `Materials/Default.surface`: the textures `albedo`, `normal`, `metal`, `rough`,
+  which can be keys of the file itself.
+- From C++: `Material::Create(AssetPath("Materials/Rust.mat"))->SetParam("amount", 0.7)` and `SetTexture` (`Material.h`).
+  Main thread only. `SetParam` costs one small write. It changes every mesh with that material.
+- Limits: opaque only, with no glow. The G-buffer has no place for more.
+
+Examples: `Rust.surface` and `Wave.surface` in `Assets/Materials/`, shown in `Assets/Levels/SurfaceTest.json`.
+
+### Moving vertices
+
+A second function, `Vertex`, moves vertices, for wind, waves and wobble:
+
+```glsl
+#pragma fling max_offset 0.3
+
+void Vertex(in VertexInput i, inout VertexOutput o)
+{
+    o.WorldOffset = i.Normal * sin(i.Time) * params.height;
+}
+```
+
+- `max_offset` is necessary: the farthest a vertex moves, in world units. Culling grows the box of the mesh by it, and
+  the template cuts a longer offset. Keep it small: a large one culls less.
+- Set `o.Normal` when the light must follow the new shape. The engine cannot find it for you.
+- `Time` comes from the ticks and the blend point, never from the clock, so one blend point always gives the same
+  picture. It does not move in the editor before Play.
+- Physics uses the shape that did not move.
+- `Surface` and `Vertex` go to different shaders. Helper functions go to both, so they cannot use `dFdx` or `texture`
+  with an automatic level.
+
+## Live changes (development builds)
+
+Save a shader, a `.surface` or a `.mat` file while the game or the editor runs, and it is used in about half a second.
+
+- An error is logged with the file and the line, and the last good version stays. A surface that never compiled shows
+  `Materials/Fallback.surface`, a pink and black pattern.
+- A change of the **interface** of an engine program (a binding, a struct, an input) needs a C++ build, and the log
+  says so. So does a change of the engine data in `Assets/Shaders/Surface/`.
+- It needs `glslangValidator`, at the path that configure found.
+- `[Graphics] ShaderReload=false` in `Config/EngineConf.ini` turns it off. It is always off with `--unattended`, because
+  a file changes at a time that nobody can repeat. Such a run compiles a new or changed surface before the first frame.
+- **Shipping builds** have no compiler. They use what the build compiled, so configure again (`cmake -B build`) after you
+  add a `.surface` file: the CMake list finds the files at configure time.
+
+## Engine programs: a shader for a render pass
+
+1. Write `Assets/Shaders/Folder/thing.vert` and `thing.frag` (or `thing.comp`). The shaders with one path and stem are
+   one program, `Folder/thing`.
+2. Add them to `fling_add_shaders` in `FlingEngine/Graphics/CMakeLists.txt`.
+3. Include `"Shaders/Folder/thing.h"`. The build generates it in `build/GeneratedShaders/`. Do not edit or commit it.
+
+```cpp
+namespace Thing = Shaders::Folder::thing;
+
+m_Program = ShaderProgram::Create(Thing::Desc(), m_Device);     // null, with a logged reason, on failure
+TypedBuffer<Thing::Camera> Buffer(1, Usage, Memory);            // the struct of the block "uniform Camera"
+m_Program->Write(Set, Thing::Bindings{.camera = Buffer, .colorMap = SampledRef(ImageInfo)});
+m_Program->WriteOne(Set, Thing::Ids::camera, OtherBuffer);      // one binding
+m_Program->Push(Cmd, Thing::Push{...});                         // push constants
+```
+
+- A binding that is left out, or that has the wrong kind or struct, does not compile. Never write a binding number, a
+  descriptor count or a copy of a shader struct in C++.
+- A field is the name of the GLSL variable, or of the block when it has no variable name.
+- `GraphicsPipeline` takes a `PipelineState` (cull, depth, blend, vertex layout). The vertex layout
+  (`Vertex::Layout()`) lists every field, and the program picks the ones that it reads, by location.
+- A pass overrides `GatherPrograms` and `OnProgramCompiled` (`Subpass.h`) when it has programs of its own beside the
+  one that it gives to `Subpass`. That is what makes them reload.
+
+### Struct rules
+
+The generator adds padding and checks every offset with `static_assert`. It refuses a member that no C++ type matches,
+and the error names the shader, the block and the member:
+
+- a `mat3`, or an array of `float`, `vec2` or `vec3` in a uniform block (std140): use `mat4` or `vec4`
+- a `bool` in a block: use `uint`
+- a row-major matrix
+
+These rules are for engine programs. The parameters of a surface have no C++ struct, so a `mat3`, a
+`bool` and any array work there. A struct and a row-major matrix do not.
+
+## Checks
+
+| When | What is found |
+|---|---|
+| Shader build | Two stages that do not agree on a binding; a vertex output that does not fit the fragment input; a struct rule |
+| C++ build | A binding not set or of the wrong kind; a struct whose layout changed |
+| Load | A `.spv` or `.program` file that is missing, or of another build (`build/Shaders`) |
+
+Tests: `ShaderReflectTests` (the generator), `GraphicsTests "[shaders]"`, the `Shader binding check` tests (code that
+must not compile), and `Sandbox: offscreen surfaces` with `-DFLING_TEST_OFFSCREEN=ON`. After a change of the
+generated text, update `FlingTests/ShaderReflect/Golden/Golden.h`.

@@ -75,7 +75,7 @@ namespace Fling
         return true;
     }
 
-    bool Frustum::Intersects(const Aabb& t_Local, const glm::mat4& t_World) const
+    bool Frustum::Intersects(const Aabb& t_Local, const glm::mat4& t_World, const float t_Margin) const
     {
         if (!t_Local.IsValid())
         {
@@ -86,7 +86,7 @@ namespace Fling
         const glm::vec3 LocalCentre = (t_Local.Min + t_Local.Max) * 0.5f;
         const glm::vec3 LocalExtents = (t_Local.Max - t_Local.Min) * 0.5f;
         const glm::vec3 Centre = glm::vec3(t_World * glm::vec4(LocalCentre, 1.0f));
-        glm::vec3 Extents(0.0f);
+        glm::vec3 Extents(t_Margin);
         for (int Axis = 0; Axis < 3; ++Axis)
         {
             Extents += glm::abs(glm::vec3(t_World[Axis])) * LocalExtents[Axis];

@@ -22,18 +22,16 @@ namespace Fling
         }
         F_LOG_TRACE("Render pipeline Graphics Pipelines created...");
 
-        // Build Descriptor sets -------
-        CreateDescriptors();
+        for (const std::unique_ptr<Subpass>& Pass : m_Subpasses)
+        {
+            Pass->CreateDescriptorSets();
+        }
 
         F_LOG_TRACE("Render pipeline Creation done!");
     }
 
     RenderPipeline::~RenderPipeline()
     {
-        assert(m_Device);
-
-        vkDestroyDescriptorPool(m_Device->GetVkDevice(), m_DescriptorPool, nullptr);
-
         // Cleanup subpasses
         m_Subpasses.clear();
     }
@@ -95,37 +93,6 @@ namespace Fling
         for (const auto& Sub : m_Subpasses)
         {
             Sub->OnSwapchainResized();
-        }
-    }
-
-    void RenderPipeline::CreateDescriptors()
-    {
-        // Create the descriptor pool for us to use -------
-        const uint32 SwapImageCount = static_cast<uint32>(m_SwapChain->GetImageCount());
-        uint32 DescriptorCount = 1024;
-
-        std::vector<VkDescriptorPoolSize> poolSizes = {
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, DescriptorCount),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, DescriptorCount),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_SAMPLER, DescriptorCount),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, DescriptorCount),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, DescriptorCount)};
-
-        VkDescriptorPoolCreateInfo poolInfo = {};
-        poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        poolInfo.poolSizeCount = static_cast<uint32>(poolSizes.size());
-        poolInfo.pPoolSizes = poolSizes.data();
-        // Each subpass may allocate one set for each swap chain image
-        poolInfo.maxSets = SwapImageCount * static_cast<uint32>(m_Subpasses.size());
-
-        VK_CHECK_RESULT(vkCreateDescriptorPool(m_Device->GetVkDevice(), &poolInfo, nullptr, &m_DescriptorPool));
-
-        // Build all the descriptor SETS in each subpass
-        assert(!m_Subpasses.empty() && "Render pipeline should contain at least one sub-pass");
-
-        for (std::unique_ptr<Subpass>& Pass : m_Subpasses)
-        {
-            Pass->CreateDescriptorSets(m_DescriptorPool);
         }
     }
 } // namespace Fling

@@ -177,6 +177,12 @@ namespace Fling
         /** What to draw to: a window or offscreen images, and the size. Call it before Init. */
         void SetRenderSurface(const RenderSurfaceDesc& t_Desc) { m_SurfaceDesc = t_Desc; }
 
+        /**
+         * Development builds: watch the shaders, surfaces and materials, and use a changed file while the game runs.
+         * Off by default. Call it before Init. Leave it off in a run that must give the same result each time.
+         */
+        void SetShaderReload(bool t_On) { m_ShaderReload = t_On; }
+
         /** True when the renderer draws offscreen (RenderSurfaceDesc::Offscreen): there is no window. */
         bool IsOffscreen() const { return m_SurfaceDesc.Offscreen; }
 
@@ -251,6 +257,12 @@ namespace Fling
          * present mode change): RecreateSwapchain.
          */
         bool bSwapchainOutOfDate = false;
+
+        /** Take what the shader reloader compiled, between two frames */
+        void ApplyShaderChanges();
+
+        /** @see SetShaderReload */
+        bool m_ShaderReload = false;
 
         /** @see SetVSync */
         bool m_VSync = true;

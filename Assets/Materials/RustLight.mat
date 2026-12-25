@@ -1,0 +1,5 @@
+{
+    "surface": "Materials/Rust.surface",
+    "params": { "rustColor": [0.6, 0.3, 0.12, 1.0], "amount": 0.4, "scale": 5.0 },
+    "textures": { "baseMap": "Textures/SheetMetal/SheetMetal_A.png" }
+}

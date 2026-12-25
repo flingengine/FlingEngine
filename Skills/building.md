@@ -147,14 +147,25 @@ fling_add_shaders(Sandbox
 ```
 
 - Each source compiles to `build/Shaders/<path relative to BASE_DIR>.spv`.
-  Load it by that relative path: `Shader::Create(HS("Water.vert.spv"), ...)`.
   `FlingPaths::CompiledShaderDir()` gives the folder.
+- `Water.vert` and `Water.frag` are one program, `Water`. `FlingShaderGen`
+  (`Tools/ShaderGen`) reads its SPIR-V and writes the C++ header `Shaders/Water.h`
+  (in `build/GeneratedShaders/<target>`, private to the target) and
+  `build/Shaders/Water.program`, which the engine checks when it loads the program.
+  A change inside `main()` keeps the header, so it compiles no C++.
+- `fling_add_surfaces` does the same for the `.surface` files of materials. The Sandbox
+  compiles every `Assets/**/*.surface`. The list is made at configure time, so configure
+  again after you add one (a development build also compiles it when it runs).
+- How to write and use shaders and surfaces: [`shaders.md`](shaders.md).
 - A shader recompiles when its source, or a file it includes, changes.
 - `Assets/Shaders` is always on the include path, so any shader can
   `#include "utils/Lights.h"`.
 - Two targets that write the same `.spv` path are a configure error.
-- In shipping builds, `CompiledShaderDir()` is `Shaders`, relative to the working
-  directory. Copy `build/Shaders` there when you package a game.
+- `FlingShaderGen` runs on the build machine. A cross build runs it with
+  `CMAKE_CROSSCOMPILING_EMULATOR`, or give a tool for the build machine with
+  `-DFLING_SHADER_GEN=<path>`.
+- In shipping builds, `CompiledShaderDir()` is `Shaders` beside the executable (the working
+  directory of a shipped game). Copy `build/Shaders` there when you package a game.
 
 ## `DEFINE_SHIPPING`
 

@@ -64,7 +64,10 @@ namespace Fling
 
     namespace Occlusion
     {
-        ScreenBounds ProjectBounds(const Aabb& t_Local, const glm::mat4& t_World, const glm::mat4& t_ViewProjection)
+        ScreenBounds ProjectBounds(const Aabb& t_Local,
+                                   const glm::mat4& t_World,
+                                   const glm::mat4& t_ViewProjection,
+                                   const float t_Margin)
         {
             ScreenBounds Result;
             if (!t_Local.IsValid())
@@ -72,15 +75,31 @@ namespace Fling
                 return Result;
             }
 
-            const glm::mat4 Mvp = t_ViewProjection * t_World;
+            Aabb Box = t_Local;
+            glm::mat4 Mvp = t_ViewProjection * t_World;
+            if (t_Margin > 0.0f)
+            {
+                // The world box around the placed box (Frustum::Intersects), grown by the margin
+                const glm::vec3 LocalCentre = (t_Local.Min + t_Local.Max) * 0.5f;
+                const glm::vec3 LocalExtents = (t_Local.Max - t_Local.Min) * 0.5f;
+                const glm::vec3 Centre = glm::vec3(t_World * glm::vec4(LocalCentre, 1.0f));
+                glm::vec3 Extents(t_Margin);
+                for (int Axis = 0; Axis < 3; ++Axis)
+                {
+                    Extents += glm::abs(glm::vec3(t_World[Axis])) * LocalExtents[Axis];
+                }
+                Box.Min = Centre - Extents;
+                Box.Max = Centre + Extents;
+                Mvp = t_ViewProjection;
+            }
             glm::vec2 Min{1.0e30f};
             glm::vec2 Max{-1.0e30f};
             float Nearest = 1.0e30f;
             for (uint32 i = 0; i < 8; ++i)
             {
-                const glm::vec3 Corner{(i & 1u) ? t_Local.Max.x : t_Local.Min.x,
-                                       (i & 2u) ? t_Local.Max.y : t_Local.Min.y,
-                                       (i & 4u) ? t_Local.Max.z : t_Local.Min.z};
+                const glm::vec3 Corner{(i & 1u) ? Box.Max.x : Box.Min.x,
+                                       (i & 2u) ? Box.Max.y : Box.Min.y,
+                                       (i & 4u) ? Box.Max.z : Box.Min.z};
                 const glm::vec4 Clip = Mvp * glm::vec4(Corner, 1.0f);
                 if (Clip.w <= 1.0e-4f)
                 {

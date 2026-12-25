@@ -2,20 +2,23 @@
 
 #include "AssetPath.h"
 #include "FlingVulkan.h"
+#include "GpuMaterial.h"
 #include "Material.h"
 #include "MeshProxyTable.h"
 #include "Model.h"
+#include "Shaders/Materials/Default.h"
 
 namespace Fling
 {
-    class Buffer;
-
     /** The GPU side of one mesh proxy in one render pass. Indexed by MeshProxyTable slot. */
     struct GpuMesh
     {
         Model* MeshModel = nullptr;
         Material* MeshMaterial = nullptr;
-        Buffer* Ubo = nullptr;
+        /** Shared by every mesh with this material. Null when the pass does not draw the mesh. */
+        GpuMaterial* Shading = nullptr;
+        TypedBuffer<Shaders::Materials::Default::FlingObject>* Ubo = nullptr;
+        /** Set 0 of every surface. Set 1 is in Shading. */
         VkDescriptorSet Set = VK_NULL_HANDLE;
 
         /** The world matrix version in the UBO. 0 means write it on the next frame. */

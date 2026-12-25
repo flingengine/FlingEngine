@@ -11,10 +11,11 @@ namespace Fling
         return m_Slots[t_Slot];
     }
 
-    void MeshCuller::SetSlot(const uint32 t_Slot, const bool t_Drawn, const Aabb& t_LocalBounds)
+    void MeshCuller::SetSlot(const uint32 t_Slot, const bool t_Drawn, const Aabb& t_LocalBounds, const float t_Margin)
     {
         SlotState& Slot = At(t_Slot);
         Slot.LocalBounds = t_LocalBounds;
+        Slot.Margin = t_Margin;
         Slot.Drawn = t_Drawn;
         // Not visible until the next Cull decides, so a new mesh counts as a change there
         Slot.Visible = false;
@@ -59,7 +60,8 @@ namespace Fling
                 Slot.Visible = true;
                 continue;
             }
-            const bool bVisible = t_Frustum == nullptr || t_Frustum->Intersects(Slot.LocalBounds, t_Worlds[i]);
+            const bool bVisible =
+                t_Frustum == nullptr || t_Frustum->Intersects(Slot.LocalBounds, t_Worlds[i], Slot.Margin);
             bChanged |= bVisible != Slot.Visible;
             Slot.Visible = bVisible;
             ++(bVisible ? m_Stats.Drawn : m_Stats.Culled);

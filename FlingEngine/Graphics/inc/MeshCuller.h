@@ -43,9 +43,10 @@ namespace Fling
     public:
         /**
          * A slot was made or changed. t_Drawn: the pass draws this slot's mesh at all (its
-         * material belongs to the pass). t_LocalBounds: the mesh's bounds in its own space.
+         * material belongs to the pass). t_LocalBounds: the mesh's bounds in its own space. t_Margin: how far its
+         * surface can move a vertex, in world units (Surface::MaxOffset).
          */
-        GRAPHICS_API void SetSlot(uint32 t_Slot, bool t_Drawn, const Aabb& t_LocalBounds);
+        GRAPHICS_API void SetSlot(uint32 t_Slot, bool t_Drawn, const Aabb& t_LocalBounds, float t_Margin = 0.0f);
 
         /** A slot was freed. */
         GRAPHICS_API void ClearSlot(uint32 t_Slot);
@@ -100,6 +101,7 @@ namespace Fling
         struct SlotState
         {
             Aabb LocalBounds;
+            float Margin = 0.0f;
             bool Drawn = false;
             bool Visible = false;
         };

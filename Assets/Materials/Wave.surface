@@ -1,0 +1,28 @@
+// Waves that move over a mesh. An example of a Vertex function (Skills/shaders.md).
+#pragma fling max_offset 0.3
+
+layout(set = 1, binding = 0) uniform Params
+{
+    vec3 color;
+    // At most the max_offset above: a longer move is cut
+    float height;
+    // Waves in one world unit
+    float waves;
+    // Waves in one second
+    float speed;
+} params;
+
+void Vertex(in VertexInput i, inout VertexOutput o)
+{
+    const float phase = 6.2831853 * (i.WorldPos.y * params.waves - i.Time * params.speed);
+    o.WorldOffset = normalize(i.Normal) * sin(phase) * params.height;
+}
+
+void Surface(in SurfaceInput i, inout SurfaceOutput o)
+{
+    // The normal of the moved shape, from its position in the pixels next to this one
+    const vec3 n = normalize(cross(dFdx(i.WorldPos), dFdy(i.WorldPos)));
+    o.Normal = dot(n, i.Normal) < 0.0 ? -n : n;
+    o.Albedo = params.color;
+    o.Roughness = 0.4;
+}

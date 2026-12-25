@@ -1,0 +1,239 @@
+{
+    "version": 1,
+    "title": "Surface Test",
+    "entities": [
+        {
+            "name": "Floor",
+            "Transform": {
+                "position": [
+                    0,
+                    -1.5,
+                    -8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    20,
+                    0.1,
+                    20
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Cobblestone.mat"
+            }
+        },
+        {
+            "name": "Sun",
+            "Transform": {
+                "position": [
+                    0,
+                    10,
+                    0
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "DirectionalLight": {
+                "color": [
+                    1,
+                    1,
+                    1,
+                    1
+                ],
+                "direction": [
+                    1,
+                    -1,
+                    -0.5,
+                    1
+                ],
+                "intensity": 1.0
+            }
+        },
+        {
+            "name": "Fill light",
+            "Transform": {
+                "position": [
+                    0,
+                    3,
+                    -3
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.9,
+                    0.8,
+                    1
+                ],
+                "intensity": 6.0,
+                "range": 12.0
+            }
+        },
+        {
+            "name": "Default sphere",
+            "Transform": {
+                "position": [
+                    -4.5,
+                    0,
+                    -8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/Bronze.mat"
+            }
+        },
+        {
+            "name": "Rust sphere",
+            "Transform": {
+                "position": [
+                    -1.5,
+                    0,
+                    -8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/Rust.mat"
+            }
+        },
+        {
+            "name": "Light rust cube",
+            "Transform": {
+                "position": [
+                    1.5,
+                    0,
+                    -8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/RustLight.mat"
+            }
+        },
+        {
+            "name": "Wave sphere",
+            "Transform": {
+                "position": [
+                    4.5,
+                    0,
+                    -8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/Wave.mat"
+            }
+        },
+        {
+            "name": "Hidden wave",
+            "Transform": {
+                "position": [
+                    0,
+                    0,
+                    -16
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/Wave.mat"
+            }
+        },
+        {
+            "name": "Wave at the edge",
+            "Transform": {
+                "position": [
+                    -11,
+                    0,
+                    -9
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/Wave.mat"
+            }
+        }
+    ]
+}

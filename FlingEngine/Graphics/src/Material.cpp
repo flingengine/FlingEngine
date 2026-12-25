@@ -1,18 +1,22 @@
 #include "Logger.h"
 #include "Material.h"
 #include "ResourceManager.h"
-#include "Strings/String.h"
 
-#include <unordered_map>
+#include <algorithm>
+#include <array>
+#include <utility>
 
 namespace Fling
 {
-    std::unordered_map<Name, Material::Type> Material::TypeMap = {
-        {"DEFAULT"_name, Type::Default},
-        {"CUBEMAP"_name, Type::Cubemap},
-        {"REFLECTION"_name, Type::Reflection},
-        {"DEBUG"_name, Type::Debug},
-    };
+    namespace
+    {
+        constexpr auto TypeNames = std::to_array<std::pair<StringView, Material::Type>>({
+            {"DEFAULT", Material::Type::Default},
+            {"CUBEMAP", Material::Type::Cubemap},
+            {"REFLECTION", Material::Type::Reflection},
+            {"DEBUG", Material::Type::Debug},
+        });
+    } // namespace
 
     std::shared_ptr<Fling::Material> Material::Create(const AssetPath& t_Path)
     {
@@ -26,61 +30,107 @@ namespace Fling
 
     Material::Material(const AssetPath& t_Path) : JsonFile(t_Path)
     {
-        LoadMaterial();
+        ReadValues();
     }
 
-    void Material::LoadMaterial()
+    bool Material::Reload()
     {
-        try
+        Json Data;
+        if (!Data.LoadFromFile(GetFilepathReleativeToAssets()) || !Data.IsObject())
         {
-            // Load Shaders -------------
-            String PipelineName = m_JsonData.GetString("pipeline", "DEFAULT");
-            m_Type = GetTypeFromStr(PipelineName);
+            F_LOG_ERROR("{} is not valid JSON: the material keeps its last values", GetAssetPath());
+            return false;
+        }
+        m_JsonData = std::move(Data);
+        ReadValues();
+        return true;
+    }
 
-            if (m_Type != Material::Type::Default)
+    void Material::ReadValues()
+    {
+        ++m_ParamVersion;
+        ++m_BindingVersion;
+        m_Params.clear();
+        m_Textures.clear();
+        m_Type = GetTypeFromStr(m_JsonData.GetString("pipeline", "DEFAULT"));
+        m_Surface = AssetPath(m_JsonData.GetString("surface", DefaultSurface)).GetText();
+
+        // The textures of the default surface can be keys of the file itself, as in files older than surfaces
+        for (const char* Key : {"albedo", "normal", "metal", "rough"})
+        {
+            if (m_JsonData.IsString(Key))
             {
-                return;
+                m_Textures[Key] = m_JsonData.GetString(Key);
             }
-
-            // Load Textures -------------
-            // Albedo
-            const String AlbedoPath = m_JsonData.GetString("albedo");
-            m_Textures.m_AlbedoTexture = Texture::Create(AssetPath(AlbedoPath)).get();
-
-            // Normal
-            const String NormalPath = m_JsonData.GetString("normal");
-            m_Textures.m_NormalTexture = Texture::Create(AssetPath(NormalPath)).get();
-
-            // Metal
-            const String MetalPath = m_JsonData.GetString("metal");
-            m_Textures.m_MetalTexture = Texture::Create(AssetPath(MetalPath)).get();
-
-            // Rough
-            const String RoughPath = m_JsonData.GetString("rough");
-            m_Textures.m_RoughnessTexture = Texture::Create(AssetPath(RoughPath)).get();
         }
-        catch (std::exception& e)
+        const Json Files = m_JsonData.Get("textures");
+        for (const String& Key : Files.Keys())
         {
-            F_LOG_ERROR("Failed to load material file {} : {}", GetFilepathReleativeToAssets(), e.what());
-            FLING_BREAK();
+            if (Files.IsString(Key))
+            {
+                m_Textures[Key] = Files.GetString(Key);
+            }
+            else
+            {
+                F_LOG_ERROR("{}: texture {} is not the path of a file", GetAssetPath(), Key);
+            }
         }
+        const Json Values = m_JsonData.Get("params");
+        for (const String& Key : Values.Keys())
+        {
+            if (std::vector<double> Numbers; Values.GetNumbers(Key, Numbers))
+            {
+                m_Params[Key] = std::move(Numbers);
+            }
+            else
+            {
+                F_LOG_ERROR("{}: parameter {} is not a number or a list of numbers", GetAssetPath(), Key);
+            }
+        }
+    }
+
+    void Material::SetParam(const StringView t_Name, const std::span<const double> t_Values)
+    {
+        auto Found = m_Params.find(t_Name);
+        if (Found == m_Params.end())
+        {
+            Found = m_Params.emplace(t_Name, std::vector<double>()).first;
+        }
+        else if (std::ranges::equal(Found->second, t_Values))
+        {
+            return;
+        }
+        Found->second.assign(t_Values.begin(), t_Values.end());
+        ++m_ParamVersion;
+    }
+
+    void Material::SetTexture(const StringView t_Name, const StringView t_Path)
+    {
+        const auto Found = m_Textures.find(t_Name);
+        if (Found == m_Textures.end())
+        {
+            m_Textures.emplace(t_Name, t_Path);
+        }
+        else if (Found->second != t_Path)
+        {
+            Found->second = t_Path;
+        }
+        else
+        {
+            return;
+        }
+        ++m_BindingVersion;
     }
 
     Material::Type Material::GetTypeFromStr(const StringView t_Str)
     {
-        const auto Found = TypeMap.find(Name::WithoutText(t_Str));
-        return Found != TypeMap.end() ? Found->second : Type::Default;
+        const auto Found = std::ranges::find(TypeNames, t_Str, &std::pair<StringView, Type>::first);
+        return Found != TypeNames.end() ? Found->second : Type::Default;
     }
 
     StringView Material::GetStringFromType(const Material::Type t_Type)
     {
-        auto it =
-            std::find_if(std::begin(TypeMap), std::end(TypeMap), [&t_Type](auto&& p) { return p.second == t_Type; });
-
-        if (it == std::end(TypeMap))
-        {
-            return "DEFAULT";
-        }
-        return it->first.ToView();
+        const auto Found = std::ranges::find(TypeNames, t_Type, &std::pair<StringView, Type>::second);
+        return Found != TypeNames.end() ? Found->first : "DEFAULT";
     }
 } // namespace Fling

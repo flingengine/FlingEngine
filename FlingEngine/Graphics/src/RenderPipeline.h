@@ -43,18 +43,13 @@ namespace Fling
         /** Clean up any allocated VK resources that may have been set in a sub pass and need the registry */
         void CleanUp();
 
+        const std::vector<std::unique_ptr<Subpass>>& GetSubpasses() const { return m_Subpasses; }
+
         /** Allows all subpasses to update once the swap chain resizes */
         void OnSwapchainResized();
 
     private:
-        /**
-         * Creates the descriptor pool and the descriptor sets for each sub pass to use
-         */
-        void CreateDescriptors();
-
         std::vector<std::unique_ptr<Subpass>> m_Subpasses;
-
-        VkDescriptorPool m_DescriptorPool = VK_NULL_HANDLE;
 
         const LogicalDevice* m_Device;
 
