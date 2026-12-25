@@ -382,6 +382,41 @@ TEST_CASE("Exec modes: the frame systems begin play on the state that play start
     }
 }
 
+TEST_CASE("Exec modes: the ticks wait until a frame draws the exact blend point", "[threads]")
+{
+    for (const ExecMode Mode : {ExecMode::Direct, ExecMode::Inline, ExecMode::Threaded})
+    {
+        CAPTURE(ExecModeName(Mode));
+        const LaneCheck::Scope MainLane(Lane::Frame);
+        ThreadedWorldHarness Harness(InMode(Mode));
+        World& W = Harness.GetWorld();
+        W.SetExactBlendPoint(BlendPoint{10, 0.5f});
+        Harness.StartPlay();
+
+        // Many wakes and no frame in threaded play, as when the frames are slow: the ticks stop at the point
+        for (int i = 0; i < 20; ++i)
+        {
+            Harness.StepTicks(1);
+        }
+        CHECK(W.GetTickCount() == 10);
+        Harness.StepFrame();
+        CHECK(W.DrewExactBlendPoint());
+        CHECK(W.GetShownTick() == 10);
+
+        // The point one tick later, then none: the ticks that were due run
+        W.SetExactBlendPoint(BlendPoint{11, 0.25f});
+        Harness.StepTicks(1);
+        Harness.StepTicks(1);
+        CHECK(W.GetTickCount() == 11);
+        Harness.StepFrame();
+        CHECK(W.DrewExactBlendPoint());
+        W.SetExactBlendPoint(std::nullopt);
+        Harness.StepTicks(1);
+        CHECK(W.GetTickCount() > 11);
+        Harness.StopPlay();
+    }
+}
+
 TEST_CASE("Exec modes: clock commands pause the ticks at the same tick in every mode", "[threads]")
 {
     std::vector<Row> Reference;
