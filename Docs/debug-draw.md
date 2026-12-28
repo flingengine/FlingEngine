@@ -1,13 +1,13 @@
 # Debug shapes
 
 Wireframes in world space over the lit frame, for volumes that have no mesh: physics colliders
-now, trigger volumes later. Issue #144. A visible edge is solid, and an edge behind a mesh is faint.
+now, trigger volumes later. Issue #144. A visible edge is solid, and an edge behind a mesh is faint (hidden for the selected entity).
 
 ## Turn it on
 
 | How | What |
 | --- | --- |
-| Editor, select an entity | Its collider, in orange, also when the settings below are off. Works in edit and in play |
+| Editor, select an entity | Its collider, in orange, also when the settings below are off. The parts behind a mesh are hidden. Works in edit and in play |
 | Editor, menu Debug Draw | The checkbox All colliders: every collider, in green. Works in edit and in play |
 | `--draw-colliders on\|off` | Run setting. Off by default. Works with `--offscreen --screenshot` |
 | `[Engine] DrawColliders` | The same, in `Config/EngineConf.ini` |

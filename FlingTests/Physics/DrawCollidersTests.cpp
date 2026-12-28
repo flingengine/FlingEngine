@@ -85,6 +85,7 @@ TEST_CASE("Physics.DrawColliders draws the selected entity when the setting is o
     const std::vector<DebugLine> Alone = World.Frame(WorldRole::Edit);
     REQUIRE(Alone.size() == 12);
     REQUIRE(Alone[0].Color == DebugDraw::SelectedColor);
+    REQUIRE(Alone[0].HiddenOpacity == 0.0f);
 
     // With every collider: once, and last
     Settings.Colliders = true;

@@ -19,7 +19,9 @@ namespace Fling
             return;
         }
         constexpr DebugDraw::Style AllStyle{.Color = glm::vec4(0.25f, 1.0f, 0.35f, 1.0f)};
-        constexpr DebugDraw::Style SelectedStyle{.Color = DebugDraw::SelectedColor, .Width = 3.0f};
+        // Nothing behind a mesh, so the selected model does not look transparent
+        constexpr DebugDraw::Style SelectedStyle{
+            .Color = DebugDraw::SelectedColor, .Width = 3.0f, .HiddenOpacity = 0.0f};
         const float alpha = ctx.Singleton<const RealFrameTime>().BlendAlpha;
         DebugLines& lines = ctx.Singleton<DebugLines>();
 
