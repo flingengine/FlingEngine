@@ -82,10 +82,14 @@ namespace Fling
          * Project the box t_Local, placed by t_World, with t_ViewProjection (the matrix the
          * G-buffer shader uses). Never hides anything: a box that reaches the camera's plane
          * is Testable = false.
+         *
+         * @param t_Margin  World units to grow the box by, when the surface of the mesh moves its vertices. With a
+         *                  margin, the box is the world box around the placed box, grown on each side
          */
         GRAPHICS_API ScreenBounds ProjectBounds(const Aabb& t_Local,
                                                 const glm::mat4& t_World,
-                                                const glm::mat4& t_ViewProjection);
+                                                const glm::mat4& t_ViewProjection,
+                                                float t_Margin = 0.0f);
 
         /**
          * True if the pyramid shows that every pixel of the box is hidden: the box is farther

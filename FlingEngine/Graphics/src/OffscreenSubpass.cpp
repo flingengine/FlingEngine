@@ -6,7 +6,6 @@
 #include "FrameBuffer.h"
 #include "GpuProfiler.h"
 #include "GraphicsHelpers.h"
-#include "GraphicsPipeline.h"
 #include "Logger.h"
 #include "LogicalDevice.h"
 #include "Material.h"
@@ -15,29 +14,26 @@
 #include "PhyscialDevice.h"
 #include "PreCullView.h"
 #include "Profiler.h"
+#include "ShaderReloader.h"
 #include "SwapChain.h"
-#include "UniformBufferObject.h"
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 namespace Fling
 {
-    namespace
-    {
-        /** The binding of the world matrix buffer in mrt.vert */
-        constexpr uint32 WorldBufferBinding = 6;
-    } // namespace
+    namespace Engine = Shaders::Materials::Default;
 
     OffscreenSubpass::OffscreenSubpass(const LogicalDevice* t_Dev,
                                        const Swapchain* t_Swap,
                                        FirstPersonCamera* t_Cam,
-                                       std::shared_ptr<Fling::Shader> t_Vert,
-                                       std::shared_ptr<Fling::Shader> t_Frag,
-                                       std::shared_ptr<Fling::Shader> t_HizDownsample,
-                                       std::shared_ptr<Fling::Shader> t_HizCull)
-        : Subpass(t_Dev, t_Swap, t_Vert, t_Frag), m_Camera(t_Cam)
+                                       std::shared_ptr<ShaderProgram> t_Program,
+                                       ShaderReloader* t_Reloader)
+        : Subpass(t_Dev, t_Swap, std::move(t_Program)), m_Camera(t_Cam), m_Reloader(t_Reloader)
     {
+        m_Surfaces = std::make_unique<SurfaceLibrary>(m_Program, m_Device, m_Reloader);
+
         // Set the clear values for the G Buffer
         m_ClearValues.resize(6);
         m_ClearValues[0].color = m_ClearValues[1].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
@@ -64,21 +60,18 @@ namespace Fling
 
         m_Uploader = std::make_unique<FrameUploader>(m_Device);
 
-        // One camera UBO is enough: it is in GPU memory, and each frame's upload writes it after the
+        // One buffer is enough: it is in GPU memory, and each frame's upload writes it after the
         // frame before has finished on the GPU
-        VkDeviceSize CameraBufferSize = sizeof(OffscreenCameraUBO);
-        m_CameraUboBuffer = new Buffer(CameraBufferSize,
-                                       VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        m_FrameUboBuffer =
+            new TypedBuffer<Engine::FlingFrame>(1,
+                                                VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                                VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 
         // Tell the Vulkan app that the draw command buffers need to WAIT on this offscreen semaphore
         PrepareAttachments();
 
-        if (t_HizDownsample && t_HizCull)
-        {
-            m_Occlusion = std::make_unique<OcclusionCuller>(m_Device, m_Uploader.get(), t_HizDownsample, t_HizCull);
-            SetOcclusionDepth();
-        }
+        m_Occlusion = std::make_unique<OcclusionCuller>(m_Device, m_Uploader.get());
+        SetOcclusionDepth();
     }
 
     OffscreenSubpass::~OffscreenSubpass()
@@ -103,8 +96,8 @@ namespace Fling
         delete m_OffscreenFrameBuf;
         m_OffscreenFrameBuf = nullptr;
 
-        delete m_CameraUboBuffer;
-        m_CameraUboBuffer = nullptr;
+        delete m_FrameUboBuffer;
+        m_FrameUboBuffer = nullptr;
 
         delete m_DrawCommands;
         m_DrawCommands = nullptr;
@@ -118,7 +111,6 @@ namespace Fling
                                 const RenderSnapshot& t_Snapshot,
                                 float DeltaTime)
     {
-        assert(m_GraphicsPipeline);
         // Don't use the given command buffer, instead build the OFFSCREEN command buffer
         CommandBuffer* OffscreenCmdBuf = m_OffscreenCmdBufs[t_ActiveSwapImage];
         assert(OffscreenCmdBuf);
@@ -157,6 +149,12 @@ namespace Fling
             m_RecordedGpuTimes = GpuProfiler::IsOn();
         }
 
+        {
+            // Before the meshes, so that a new mesh finds its surface ready
+            FLING_PROFILE_SCOPE("Offscreen.UpdateMaterials");
+            UpdateMaterials();
+        }
+
         // The meshes in this frame's snapshot: new ones get a proxy, gone ones release theirs
         {
             FLING_PROFILE_SCOPE("Offscreen.SyncProxies");
@@ -164,15 +162,16 @@ namespace Fling
         }
 
         // The camera moves on most frames, but it is only one small write
-        OffscreenCameraUBO CameraUBO = {};
+        Engine::FlingFrame Frame;
         // Invert the project value to match the proper coordinate space compared to OpenGL
-        CameraUBO.Projection = m_Camera->GetProjectionMatrix();
-        CameraUBO.Projection[1][1] *= -1.0f;
-        CameraUBO.View = m_Camera->GetViewMatrix();
-        memcpy(m_Uploader->Stage(*m_CameraUboBuffer, 0, sizeof(CameraUBO)), &CameraUBO, sizeof(CameraUBO));
+        Frame.projection = m_Camera->GetProjectionMatrix();
+        Frame.projection[1][1] *= -1.0f;
+        Frame.view = m_Camera->GetViewMatrix();
+        Frame.time = glm::vec4(t_Snapshot.Time, 0.0f, 0.0f, 0.0f);
+        std::memcpy(m_Uploader->Stage(*m_FrameUboBuffer, 0, sizeof(Frame)), &Frame, sizeof(Frame));
 
         // The view volume of exactly the matrices the shader uses this frame
-        m_CameraViewProjection = CameraUBO.Projection * CameraUBO.View;
+        m_CameraViewProjection = Frame.projection * Frame.view;
         {
             FLING_PROFILE_SCOPE("Offscreen.ResolveWorlds");
             ResolveWorlds(t_Snapshot);
@@ -210,6 +209,7 @@ namespace Fling
         if (m_RecordedDrawListVersions[t_ActiveSwapImage] != m_DrawListVersion)
         {
             FLING_PROFILE_SCOPE("Offscreen.RecordCommands");
+            SortDraws();
             BuildOffscreenCommandBuffer(*OffscreenCmdBuf);
             m_RecordedDrawListVersions[t_ActiveSwapImage] = m_DrawListVersion;
         }
@@ -246,20 +246,18 @@ namespace Fling
 
             if (Mesh.Ubo == nullptr)
             {
-                const VkDeviceSize BufferSize = sizeof(OffscreenUBO);
-                Mesh.Ubo = new Buffer(BufferSize,
-                                      VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-                                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-                Mesh.Ubo->MapMemory(BufferSize);
+                Mesh.Ubo = new TypedBuffer<Engine::FlingObject>(1,
+                                                                VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                                                                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                                                    VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                Mesh.Ubo->MapMemory();
             }
             // The slot never changes while the mesh lives: the vertex shader finds its matrix with it
-            OffscreenUBO MeshUBO = {};
-            MeshUBO.Slot = Slot;
-            std::memcpy(Mesh.Ubo->m_MappedMem, &MeshUBO, sizeof(MeshUBO));
+            *Mesh.Ubo->Mapped() = {.slot = Slot};
             CreateMeshDescriptorSet(Mesh);
+            Mesh.Shading = GetGpuMaterial(*Mesh.MeshMaterial);
             Mesh.UploadedVersion = 0;
-            // The same test the recording uses, so the culler counts only what gets a draw call
-            m_Culler.SetSlot(Slot, IsDrawable(Mesh), Mesh.MeshModel->GetLocalBounds());
+            SetCullBounds(Slot);
         };
 
         for (const uint32 Slot : Result.Added)
@@ -278,6 +276,84 @@ namespace Fling
             InvalidateCommandBuffers();
         }
         EnsureDrawCommandCapacity();
+    }
+
+    GpuMaterial* OffscreenSubpass::GetGpuMaterial(const Material& t_Material)
+    {
+        std::unique_ptr<GpuMaterial>& Out = m_Materials[t_Material.GetAssetId()];
+        if (!Out)
+        {
+            Out = std::make_unique<GpuMaterial>(&t_Material, m_Device->GetVkDevice());
+            Out->Update(*m_Surfaces, *m_Uploader);
+            m_MaxOffset = std::max(m_MaxOffset, Out->GetSurface()->MaxOffset);
+#if WITH_SHADER_RELOAD
+            if (m_Reloader != nullptr)
+            {
+                m_Reloader->WatchFile(t_Material.GetAssetPath().GetText());
+            }
+#endif
+        }
+        return Out.get();
+    }
+
+    void OffscreenSubpass::UpdateMaterials()
+    {
+        m_Surfaces->ReleaseRetired();
+        bool bChanged = false;
+        for (const auto& [Id, Each] : m_Materials)
+        {
+            bChanged |= Each->Update(*m_Surfaces, *m_Uploader);
+        }
+        if (!bChanged)
+        {
+            return;
+        }
+        m_MaxOffset = 0.0f;
+        for (const auto& [Id, Each] : m_Materials)
+        {
+            m_MaxOffset = std::max(m_MaxOffset, Each->GetSurface()->MaxOffset);
+        }
+        for (uint32 Slot = 0; Slot < m_GpuMeshes.size(); ++Slot)
+        {
+            if (IsDrawable(m_GpuMeshes[Slot]))
+            {
+                SetCullBounds(Slot);
+            }
+        }
+        InvalidateCommandBuffers();
+    }
+
+    void OffscreenSubpass::SetCullBounds(const uint32 t_Slot)
+    {
+        // The same test the recording uses, so the culler counts only what gets a draw call
+        const GpuMesh& Mesh = m_GpuMeshes[t_Slot];
+        m_Culler.SetSlot(
+            t_Slot, IsDrawable(Mesh), Mesh.MeshModel->GetLocalBounds(), Mesh.Shading->GetSurface()->MaxOffset);
+    }
+
+    void OffscreenSubpass::GatherPrograms(std::vector<const ProgramDesc*>& t_Out) const
+    {
+        // The surfaces are watched when they load (SurfaceLibrary)
+        for (const ProgramDesc* Each : m_Occlusion->Programs())
+        {
+            t_Out.push_back(Each);
+        }
+    }
+
+    bool OffscreenSubpass::OnProgramCompiled(const CompiledProgram& t_Program, String& t_OutError)
+    {
+        if (t_Program.File.Desc.Name.ends_with(".surface"))
+        {
+            // The materials see the new version in the next Draw
+            m_Surfaces->Replace(t_Program, t_OutError);
+            return true;
+        }
+        if (m_Occlusion->Reload(t_Program, t_OutError))
+        {
+            InvalidateCommandBuffers();
+            return true;
+        }
+        return false;
     }
 
     void OffscreenSubpass::RetireGpuMesh(GpuMesh& t_Mesh)
@@ -317,7 +393,7 @@ namespace Fling
         const Frustum& View = m_View = Frustum::FromViewProjection(m_CameraViewProjection);
         m_Culler.Cull(t_Snapshot.Meshes, m_ItemSlots, m_Worlds, m_FrustumCulling ? &View : nullptr);
         // The next frame's Graphics.PublishSnapshot skips the blend of what is far outside this view
-        PreCullView::Set(m_FrustumCulling ? &View : nullptr);
+        PreCullView::Set(m_FrustumCulling ? &View : nullptr, m_MaxOffset);
     }
 
     void OffscreenSubpass::WriteOcclusionSlots(const RenderSnapshot& t_Snapshot)
@@ -344,7 +420,7 @@ namespace Fling
             const MeshDrawItem& Item = t_Snapshot.Meshes[i];
             OcclusionSlot& Out = Slots[Slot];
             Out.BoundsMin = glm::vec4(Bounds.Min, 0.0f);
-            Out.BoundsMax = glm::vec4(Bounds.Max, 0.0f);
+            Out.BoundsMax = glm::vec4(Bounds.Max, Mesh.Shading->GetSurface()->MaxOffset);
             uint32 Flags = Bounds.IsValid() ? OcclusionSlot::HasBounds : 0u;
             if (bGpuBlend && Item.HasBlend)
             {
@@ -397,12 +473,11 @@ namespace Fling
         {
             m_RetiredUniformBuffers.Add(m_DrawCommands);
         }
-        const VkDeviceSize Size = sizeof(VkDrawIndexedIndirectCommand) * Capacity;
-        m_DrawCommands = new Buffer(Size,
-                                    VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                                        VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        m_Uploader->Fill(*m_DrawCommands, 0, Size, 0);
+        m_DrawCommands = new OcclusionCuller::DrawBuffer(
+            Capacity,
+            VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        m_Uploader->Fill(*m_DrawCommands, 0, m_DrawCommands->GetSize(), 0);
         m_DrawCommandCapacity = Capacity;
         InvalidateCommandBuffers();
     }
@@ -469,17 +544,16 @@ namespace Fling
         {
             Capacity *= 2;
         }
-        const VkDeviceSize Size = sizeof(glm::mat4) * Capacity;
         // The descriptor sets of the meshes are written again below, and the frames in flight use them
         if (m_WorldBuffer != nullptr)
         {
             m_Device->WaitForIdle();
         }
-        Buffer* Bigger = new Buffer(Size,
-                                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        m_Uploader->Fill(*Bigger, 0, Size, 0);
+        auto* Bigger = new OcclusionCuller::WorldBuffer(
+            Capacity,
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        m_Uploader->Fill(*Bigger, 0, Bigger->GetSize(), 0);
         if (m_WorldBuffer != nullptr)
         {
             // The GPU copies the matrices over: it is freed with the other retired buffers
@@ -490,21 +564,12 @@ namespace Fling
         m_WorldCapacity = Capacity;
 
         // Every set that is made points at the buffer, so the ones that exist point at the new one
-        const VkDescriptorBufferInfo Info = {m_WorldBuffer->GetVkBuffer(), 0, VK_WHOLE_SIZE};
         for (const GpuMesh& Mesh : m_GpuMeshes)
         {
-            if (Mesh.Set == VK_NULL_HANDLE)
+            if (Mesh.Set != VK_NULL_HANDLE)
             {
-                continue;
+                m_Program->WriteOne(Mesh.Set, Engine::Ids::flingWorlds, *m_WorldBuffer);
             }
-            VkWriteDescriptorSet Write = {};
-            Write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            Write.dstSet = Mesh.Set;
-            Write.dstBinding = WorldBufferBinding;
-            Write.descriptorCount = 1;
-            Write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-            Write.pBufferInfo = &Info;
-            vkUpdateDescriptorSets(m_Device->GetVkDevice(), 1, &Write, 0, nullptr);
         }
         if (m_Occlusion)
         {
@@ -512,29 +577,48 @@ namespace Fling
         }
     }
 
+    void OffscreenSubpass::SortDraws()
+    {
+        // Every drawable slot is recorded, in view or not: its indirect command's instance
+        // count, written each frame, decides whether it draws
+        m_DrawOrder.clear();
+        for (uint32 Slot = 0; Slot < m_GpuMeshes.size(); ++Slot)
+        {
+            if (IsDrawable(m_GpuMeshes[Slot]))
+            {
+                m_DrawOrder.push_back(Slot);
+            }
+        }
+        const String& Default = m_Program->GetDesc().Name;
+        auto KeyOf = [&](const uint32 t_Slot)
+        {
+            const String& Name = m_GpuMeshes[t_Slot].Shading->GetSurface()->Name;
+            return std::pair(Name != Default, StringView(Name));
+        };
+        std::ranges::stable_sort(m_DrawOrder, {}, KeyOf);
+    }
+
     void OffscreenSubpass::RecordDraws(CommandBuffer& t_CmdBuf, const Buffer& t_Commands)
     {
         VkDeviceSize offsets[1] = {0};
+        const Surface* Bound = nullptr;
 
-        for (uint32 Slot = 0; Slot < m_GpuMeshes.size(); ++Slot)
+        for (const uint32 Slot : m_DrawOrder)
         {
             const GpuMesh& Mesh = m_GpuMeshes[Slot];
-            // Every drawable slot is recorded, in view or not: its indirect command's instance
-            // count, written each frame, decides whether it draws
-            if (!IsDrawable(Mesh))
-            {
-                continue;
-            }
             Fling::Model* Model = Mesh.MeshModel;
 
-            vkCmdBindDescriptorSets(t_CmdBuf.GetHandle(),
-                                    VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                    m_GraphicsPipeline->GetPipelineLayout(),
-                                    0,
-                                    1,
-                                    &Mesh.Set,
-                                    0,
-                                    nullptr);
+            const Surface* Look = Mesh.Shading->GetSurface();
+            if (Look != Bound)
+            {
+                Look->Pipeline->Bind(t_CmdBuf.GetHandle());
+                Bound = Look;
+            }
+            Look->Program->BindSet(t_CmdBuf.GetHandle(), Mesh.Set);
+            if (Mesh.Shading->GetSet() != VK_NULL_HANDLE)
+            {
+                Look->Program->BindSet(t_CmdBuf.GetHandle(), Mesh.Shading->GetSet(), 1);
+            }
 
             VkBuffer vertexBuffers[1] = {Model->GetVertexBuffer()->GetVkBuffer()};
             // Render the mesh
@@ -566,7 +650,6 @@ namespace Fling
         {
             t_CmdBuf.SetViewport(0, {viewport});
             t_CmdBuf.SetScissor(0, {scissor});
-            vkCmdBindPipeline(t_CmdBuf.GetHandle(), VK_PIPELINE_BIND_POINT_GRAPHICS, m_GraphicsPipeline->GetPipeline());
         };
 
         t_CmdBuf.Begin();
@@ -606,48 +689,17 @@ namespace Fling
     {
         if (t_Mesh.Set == VK_NULL_HANDLE)
         {
-            VkDescriptorSetLayout layout = m_GraphicsPipeline->GetDescriptorSetLayout();
-            VkDescriptorSetAllocateInfo allocInfo = {};
-            allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-            allocInfo.descriptorPool = m_DescriptorPool;
-            allocInfo.descriptorSetCount = 1;
-            allocInfo.pSetLayouts = &layout;
-
-            VK_CHECK_RESULT(vkAllocateDescriptorSets(m_Device->GetVkDevice(), &allocInfo, &t_Mesh.Set));
+            t_Mesh.Set = m_Program->AllocateSet(m_DescriptorPool);
+            if (t_Mesh.Set == VK_NULL_HANDLE)
+            {
+                F_LOG_FATAL("Too many meshes: the descriptor pool of the G-buffer pass is full");
+            }
         }
 
-        const PBRTextures& Textures = t_Mesh.MeshMaterial->GetPBRTextures();
-        const VkDescriptorBufferInfo WorldInfo = {m_WorldBuffer->GetVkBuffer(), 0, VK_WHOLE_SIZE};
-        VkWriteDescriptorSet WorldWrite = {};
-        WorldWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        WorldWrite.dstSet = t_Mesh.Set;
-        WorldWrite.dstBinding = WorldBufferBinding;
-        WorldWrite.descriptorCount = 1;
-        WorldWrite.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-        WorldWrite.pBufferInfo = &WorldInfo;
-        std::vector<VkWriteDescriptorSet> writeDescriptorSets = {
-            // 0: UBO
-            Initializers::WriteDescriptorSetUniform(t_Mesh.Ubo, t_Mesh.Set, 0),
-            // 1: Color map
-            Initializers::WriteDescriptorSetImage(Textures.m_AlbedoTexture, t_Mesh.Set, 1),
-            // 2: Normal map
-            Initializers::WriteDescriptorSetImage(Textures.m_NormalTexture, t_Mesh.Set, 2),
-            // 3: Metal map
-            Initializers::WriteDescriptorSetImage(Textures.m_MetalTexture, t_Mesh.Set, 3),
-            // 4: Roughness map
-            Initializers::WriteDescriptorSetImage(Textures.m_RoughnessTexture, t_Mesh.Set, 4),
-            // Any other PBR textures or other samplers go HERE and you add to the MRT shader
-
-            // 5: Camera UBO
-            Initializers::WriteDescriptorSetUniform(m_CameraUboBuffer, t_Mesh.Set, 5),
-            // 6: The world matrix of every mesh, by slot
-            WorldWrite};
-
-        vkUpdateDescriptorSets(m_Device->GetVkDevice(),
-                               static_cast<uint32>(writeDescriptorSets.size()),
-                               writeDescriptorSets.data(),
-                               0,
-                               nullptr);
+        m_Program->Write(t_Mesh.Set,
+                         Engine::Bindings{.flingObject = *t_Mesh.Ubo,
+                                          .flingFrame = *m_FrameUboBuffer,
+                                          .flingWorlds = *m_WorldBuffer});
     }
 
     void OffscreenSubpass::PrepareAttachments()
@@ -712,27 +764,10 @@ namespace Fling
         // Create the descriptor pool for off screen things. Each mesh holds one set, so
         // MaxMeshSetsPerImage is also about how many meshes a scene can have
         static constexpr uint32 MaxMeshSetsPerImage = 5000;
-        uint32 DescriptorCount = 2 * MaxMeshSetsPerImage * m_SwapChain->GetImageViewCount();
-
-        static std::vector<VkDescriptorPoolSize> poolSizes = {
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, DescriptorCount),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, DescriptorCount),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_SAMPLER, DescriptorCount),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, DescriptorCount),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, DescriptorCount)};
-
-        VkDescriptorPoolCreateInfo poolInfo = {};
-        poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         // Each mesh frees its set when it is destroyed (see ReleaseRetiredMeshResources)
-        poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
-        poolInfo.poolSizeCount = static_cast<uint32>(poolSizes.size());
-        poolInfo.pPoolSizes = poolSizes.data();
-        poolInfo.maxSets = to_u32(MaxMeshSetsPerImage * m_SwapChain->GetImageViewCount());
-
-        if (vkCreateDescriptorPool(m_Device->GetVkDevice(), &poolInfo, nullptr, &m_DescriptorPool) != VK_SUCCESS)
-        {
-            F_LOG_FATAL("Failed to create descriptor pool");
-        }
+        m_DescriptorPool = m_Program->CreatePool(MaxMeshSetsPerImage * m_SwapChain->GetImageViewCount(),
+                                                 0,
+                                                 VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT);
     }
 
     void OffscreenSubpass::CreateGraphicsPipeline()
@@ -741,34 +776,7 @@ namespace Fling
         VkRenderPass RenderPass = m_OffscreenFrameBuf->GetRenderPassHandle();
         assert(RenderPass != VK_NULL_HANDLE);
 
-        m_GraphicsPipeline->m_RasterizationState = Initializers::PipelineRasterizationStateCreateInfo(
-            VK_POLYGON_MODE_FILL, VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_COUNTER_CLOCKWISE);
-
-        // Color Attachment --------
-        // Blend attachment states required for all color attachments
-        // This is important, as color write mask will otherwise be 0x0 and you
-        // won't see anything rendered to the attachment
-        m_GraphicsPipeline->m_ColorBlendAttachmentStates = {
-            Initializers::PipelineColorBlendAttachmentState(0xf, VK_FALSE),
-            Initializers::PipelineColorBlendAttachmentState(0xf, VK_FALSE),
-            Initializers::PipelineColorBlendAttachmentState(0xf, VK_FALSE),
-            Initializers::PipelineColorBlendAttachmentState(0xf, VK_FALSE),
-            Initializers::PipelineColorBlendAttachmentState(0xf, VK_FALSE)};
-
-        m_GraphicsPipeline->m_ColorBlendState.attachmentCount =
-            static_cast<uint32>(m_GraphicsPipeline->m_ColorBlendAttachmentStates.size());
-
-        m_GraphicsPipeline->m_ColorBlendState.pAttachments = m_GraphicsPipeline->m_ColorBlendAttachmentStates.data();
-
-        m_GraphicsPipeline->m_MultisampleState =
-            Initializers::PipelineMultiSampleStateCreateInfo(VK_SAMPLE_COUNT_1_BIT, 0);
-
-        std::vector<VkDynamicState> dynamicStateEnables = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-
-        m_GraphicsPipeline->m_DynamicState =
-            Initializers::PipelineDynamicStateCreateInfo(dynamicStateEnables.data(), dynamicStateEnables.size(), 0);
-
-        m_GraphicsPipeline->CreateGraphicsPipeline(RenderPass, nullptr);
+        m_Surfaces->SetRenderPass(RenderPass);
     }
 
     void OffscreenSubpass::GatherPresentDependencies(std::vector<CommandBuffer*>& t_CmdBuffs,
@@ -792,6 +800,8 @@ namespace Fling
             RetireGpuMesh(Mesh);
         }
         m_GpuMeshes.clear();
+        m_DrawOrder.clear();
+        m_Materials.clear();
         m_Culler.Clear();
         m_Occlusion.reset();
         m_Proxies.Clear();

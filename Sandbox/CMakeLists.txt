@@ -20,6 +20,13 @@ fling_check_no_profiler( ${PROJECT_NAME} )
 
 target_include_directories( ${PROJECT_NAME} PRIVATE Gameplay/inc )
 
+# The surfaces of the materials in Assets (Skills/shaders.md). Graphics compiles its own two.
+file( GLOB_RECURSE _surfaces CONFIGURE_DEPENDS "${FLING_ROOT_DIR}/Assets/*.surface" )
+list( FILTER _surfaces EXCLUDE REGEX "/Assets/Materials/(Default|Fallback)\\.surface$" )
+if( _surfaces )
+    fling_add_surfaces( ${PROJECT_NAME} BASE_DIR "${FLING_ROOT_DIR}/Assets" SOURCES ${_surfaces} )
+endif()
+
 # A schedule error fails the build (--validate-schedule after each link)
 fling_validate_schedule( ${PROJECT_NAME} )
 
@@ -379,6 +386,20 @@ if( FLING_BUILD_TESTS )
             TIMEOUT 300
         )
         if( NOT DEFINE_SHIPPING )
+            # The surfaces of Levels/SurfaceTest.json: a mesh that moves its vertices is never culled while
+            # it can be seen, and the picture is the same in every exec mode (Sandbox/Tests/CheckSurfaces.cmake)
+            add_test( NAME "Sandbox: offscreen surfaces"
+                COMMAND ${CMAKE_COMMAND}
+                    -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}>
+                    -DROOT=${FLING_ROOT_DIR}
+                    -DOUT=${CMAKE_BINARY_DIR}/TestOutput/Surfaces
+                    -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckSurfaces.cmake"
+            )
+            set_tests_properties( "Sandbox: offscreen surfaces" PROPERTIES
+                PASS_REGULAR_EXPRESSION "Surfaces are the same with and without culling"
+                TIMEOUT 300
+            )
+
             # --screenshot-blend: one blend point gives the same pixels in every exec mode and
             # at every frame rate (Sandbox/Tests/CheckBlendCaptures.cmake)
             add_test( NAME "Sandbox: offscreen blend points"

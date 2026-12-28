@@ -53,6 +53,11 @@ touching CMake targets or cross-folder includes.
   `VulkanFunctions.inl`. `VulkanLoader` loads those pointers with
   `DynamicLibrary`. Graphics links `Vulkan::Headers` and does not link the
   Vulkan loader.
+- `FlingEngine/ShaderReflect`: the `ShaderReflect` module (depends on Core and
+  Resources): SPIR-V to a `ProgramDesc`, the C++ header generator, and `.surface`
+  files. The only code that includes SPIRV-Cross. `Tools/ShaderGen` (the build tool)
+  uses it, and Graphics links it in development builds only, for live shader changes.
+  See [`shaders.md`](shaders.md).
 - `FlingEngine/Application`: the `Application` module (depends on Engine and
   Graphics): the top-level startup layer. `Engine.h`/`Engine.cpp`
   (`Engine::Run`, the main loop) and `FlingEngine.h`. It boots a game client,
@@ -71,8 +76,8 @@ touching CMake targets or cross-folder includes.
   [`Plans/project-model.md`](../Plans/project-model.md).
 - `FlingTests/`: Catch2 tests, one executable per module that owns tests
   (`CoreTests`, `ResourcesTests`, `EngineTests`, `PhysicsTests`,
-  `ApplicationTests`). Each links only `Fling::<Module>`. Graphics and Editor
-  have none. See [`testing.md`](testing.md).
+  `GraphicsTests`, `ShaderReflectTests`, `ApplicationTests`). Each links only
+  `Fling::<Module>`. Editor has none. See [`testing.md`](testing.md).
 - `external/`: vendored third-party dependencies (submodules). Never modified.
 - `scripts/`: repo tooling (`check_comment_style.py`, the one-time
   `migrate_doxygen_comments.py` migration).

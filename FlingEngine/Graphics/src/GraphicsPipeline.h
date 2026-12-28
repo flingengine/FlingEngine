@@ -1,109 +1,106 @@
-#pragma once 
-#include "FlingVulkan.h"
-#include "MultiSampler.h"
-#include "Shader.h"
-#include "Vertex.h"
+#pragma once
 
-#include <utility>
+#include "FlingVulkan.h"
+#include "FrameSync.h"
+#include "ShaderProgram.h"
+
+#include <memory>
+#include <span>
 #include <vector>
 
 namespace Fling
 {
+    /** Where one vertex input of a shader is in the memory of a vertex, and in which format */
+    struct VertexField
+    {
+        /** layout(location = N) in the vertex shader */
+        uint32 Location;
+        VkFormat Format;
+        uint32 Offset;
+    };
+
+    /**
+     * The layout of a vertex type. A vertex type states it once, with every field it has, and each program takes the
+     * fields that it reads.
+     */
+    struct VertexLayout
+    {
+        uint32 Stride = 0;
+        std::span<const VertexField> Fields;
+    };
+
+    /**
+     * Everything about a graphics pipeline that its shaders do not say. A pass gives it when it makes its
+     * GraphicsPipeline. The viewport and the scissor are always dynamic.
+     */
+    struct PipelineState
+    {
+        VkCullModeFlags Cull = VK_CULL_MODE_BACK_BIT;
+        VkFrontFace FrontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        VkPolygonMode Fill = VK_POLYGON_MODE_FILL;
+        VkPrimitiveTopology Topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        bool DepthTest = true;
+        bool DepthWrite = true;
+        VkCompareOp DepthCompare = VK_COMPARE_OP_LESS_OR_EQUAL;
+
+        /** The blend of every color output. The default writes the color with no blend. */
+        VkPipelineColorBlendAttachmentState Blend = Opaque();
+
+        /** Needed only when the vertex shader has inputs. It must live as long as the pipeline (a static table). */
+        const VertexLayout* Vertices = nullptr;
+
+        static VkPipelineColorBlendAttachmentState Opaque();
+        /** The new color over the old one, by its alpha */
+        static VkPipelineColorBlendAttachmentState AlphaBlend();
+    };
+
+    /** The pipeline of a graphics program with one PipelineState. Main (render) thread only. */
     class GraphicsPipeline
     {
     public:
-        enum class Depth
-        {
-            None = 0,
-            Read = 1,
-            Write = 2,
-            ReadWrite = Read | Write,
-        };
-
-        GraphicsPipeline(
-            std::vector<Shader*> t_Shaders,
-            VkDevice t_LogicalDevice,
-            VkPolygonMode t_Mode = VK_POLYGON_MODE_FILL,
-            Depth t_Depth = Depth::ReadWrite,
-            VkPrimitiveTopology t_Topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
-            VkCullModeFlags t_CullMode = VK_CULL_MODE_BACK_BIT,
-            VkFrontFace t_FrontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE);
-
-        void BindGraphicsPipeline(const VkCommandBuffer& t_CommandBuffer);
-        void CreateGraphicsPipeline(VkRenderPass& t_RenderPass, Multisampler* t_Sampler);
-
-        const std::vector<Shader*> GetShaders() const { return m_Shaders; }
-
         /**
-         * Set a 32-bit specialization constant of the fragment shader (layout(constant_id =
-         * t_Id)), for example a bool as 0 or 1. Used by the next CreateGraphicsPipeline.
+         * @param t_Constants  A value for each of ProgramDesc::Constants (Constants::Bits), or empty for the defaults
          */
-        void SetFragmentConstant(uint32 t_Id, uint32 t_Value)
-        {
-            for (std::pair<uint32, uint32>& Constant : m_FragmentConstants)
-            {
-                if (Constant.first == t_Id)
-                {
-                    Constant.second = t_Value;
-                    return;
-                }
-            }
-            m_FragmentConstants.emplace_back(t_Id, t_Value);
-        }
-
-        Depth GetDepth() const { return m_Depth; }
-        VkPrimitiveTopology GetTopology() const { return m_Topology; }
-        VkPolygonMode GetPolygonMode() const { return m_PolygonMode; }
-        VkCullModeFlags GetCullMode() const { return m_CullMode; }
-        VkFrontFace GetFrontFace() const { return m_FrontFace; }
-        const VkDescriptorSetLayout& GetDescriptorSetLayout() const { return m_DescriptorSetLayout; }
-        const VkPipeline& GetPipeline() const { return m_Pipeline; }
-        const VkPipelineLayout& GetPipelineLayout() const { return m_PipelineLayout; }
-        const VkPipelineBindPoint& GetPipelineBindPoint() const { return m_PipelineBindPoint; }
-
+        GraphicsPipeline(std::shared_ptr<ShaderProgram> t_Program,
+                         const PipelineState& t_State,
+                         VkDevice t_Device,
+                         std::vector<uint32> t_Constants = {});
         ~GraphicsPipeline();
-
-        void CreateAttributes(Multisampler* t_Sampler);
-        
-        std::vector<Shader*> m_Shaders;
-
-        VkDevice m_Device;
-
-        Depth m_Depth;
-        VkPrimitiveTopology m_Topology;
-        VkPolygonMode m_PolygonMode;
-        VkCullModeFlags m_CullMode;
-        VkFrontFace m_FrontFace;
-
-        VkPipeline m_Pipeline = VK_NULL_HANDLE;
-        VkPipelineCache m_PipelineCache = VK_NULL_HANDLE;
-        VkPipelineLayout m_PipelineLayout = VK_NULL_HANDLE;
-        VkPipelineBindPoint m_PipelineBindPoint;
-
-		VkGraphicsPipelineCreateInfo m_PipelineCreateInfo = {};
-
-        VkDescriptorSetLayout m_DescriptorSetLayout;
-        VkPipelineVertexInputStateCreateInfo m_VertexInputStateCreateInfo = {};
+        GraphicsPipeline(const GraphicsPipeline&) = delete;
+        GraphicsPipeline& operator=(const GraphicsPipeline&) = delete;
 
         /**
-         * True (the default): the pipeline reads mesh vertices (Vertex) from binding 0. False: it
-         * has no vertex input, for a draw that makes its positions from gl_VertexIndex and binds
-         * no vertex buffer (a full screen triangle). A pipeline that declares input it is never
-         * given reads unbound memory: software drivers such as llvmpipe crash on it.
+         * Make the pipeline for a render pass, or make it again for a new one or for new shader code. The old pipeline
+         * goes when the frames that use it are done. Command buffers that hold it must be recorded again.
+         *
+         * @return False, with the reason in t_OutError, when it cannot be made. The old pipeline stays.
          */
-        bool m_HasVertexInput = true;
+        bool Build(VkRenderPass t_RenderPass, String& t_OutError);
 
-        /** @see SetFragmentConstant: (constant id, value). */
-        std::vector<std::pair<uint32, uint32>> m_FragmentConstants;
-        VkPipelineInputAssemblyStateCreateInfo m_InputAssemblyState = {};
-        VkPipelineRasterizationStateCreateInfo m_RasterizationState = {};
-        std::vector<VkPipelineColorBlendAttachmentState> m_ColorBlendAttachmentStates;
-        VkPipelineColorBlendStateCreateInfo m_ColorBlendState = {};
-        VkPipelineDepthStencilStateCreateInfo m_DepthStencilState = {};
-        VkPipelineViewportStateCreateInfo m_ViewportState = {};
-        VkPipelineMultisampleStateCreateInfo m_MultisampleState = {};
-        VkPipelineDynamicStateCreateInfo m_DynamicState = {};
-        VkPipelineTessellationStateCreateInfo m_TessellationState = {};
+        /** Build for the same render pass as the last time */
+        bool Rebuild(String& t_OutError) { return Build(m_RenderPass, t_OutError); }
+
+        void Bind(VkCommandBuffer t_Cmd) const;
+
+        const std::shared_ptr<ShaderProgram>& GetProgram() const { return m_Program; }
+
+        /**
+         * The vertex inputs that a program reads, from the layout of the vertex type.
+         *
+         * @return False, with the reason in t_OutError, when the program reads an input that the layout does not have
+         */
+        static bool SelectInputs(const ProgramDesc& t_Desc,
+                                 const VertexLayout* t_Layout,
+                                 std::vector<VkVertexInputAttributeDescription>& t_Out,
+                                 String& t_OutError);
+
+    private:
+        std::shared_ptr<ShaderProgram> m_Program;
+        PipelineState m_State;
+        VkDevice m_Device;
+        std::vector<uint32> m_Constants;
+        VkRenderPass m_RenderPass = VK_NULL_HANDLE;
+        VkPipeline m_Pipeline = VK_NULL_HANDLE;
+        RetireList<VkPipeline> m_Retired;
     };
-
-}
+} // namespace Fling

@@ -1,185 +1,165 @@
-#include "GraphicsHelpers.h"
 #include "GraphicsPipeline.h"
-#include "Logger.h"
 
-namespace Fling {
-    const std::vector<VkDynamicState> DYNAMIC_STATES = {
-        VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_LINE_WIDTH};
+#include <algorithm>
+#include <array>
+#include <cassert>
 
-    GraphicsPipeline::GraphicsPipeline(std::vector<Shader*> t_Shaders,
-                                       VkDevice t_LogicalDevice,
-                                       VkPolygonMode t_Mode,
-                                       Depth t_Depth,
-                                       VkPrimitiveTopology t_Topology,
-                                       VkCullModeFlags t_CullMode,
-                                       VkFrontFace t_FrontFace)
-        : m_Shaders(t_Shaders),
-          m_Device(t_LogicalDevice),
-          m_PolygonMode(t_Mode),
-          m_Depth(t_Depth),
-          m_Topology(t_Topology),
-          m_CullMode(t_CullMode),
-          m_FrontFace(t_FrontFace) {
-        m_DescriptorSetLayout = Shader::CreateSetLayout(m_Device, m_Shaders);
-        m_PipelineLayout = Shader::CreatePipelineLayout(m_Device, m_DescriptorSetLayout, 0, 0);
-
-        CreateAttributes(nullptr);
+namespace Fling
+{
+    VkPipelineColorBlendAttachmentState PipelineState::Opaque()
+    {
+        VkPipelineColorBlendAttachmentState Out = {};
+        Out.colorWriteMask =
+            VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        return Out;
     }
 
-    void GraphicsPipeline::BindGraphicsPipeline(const VkCommandBuffer& t_CommandBuffer) {
-        vkCmdBindPipeline(t_CommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Pipeline);
+    VkPipelineColorBlendAttachmentState PipelineState::AlphaBlend()
+    {
+        VkPipelineColorBlendAttachmentState Out = Opaque();
+        Out.blendEnable = VK_TRUE;
+        Out.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+        Out.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        Out.colorBlendOp = VK_BLEND_OP_ADD;
+        Out.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        Out.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        Out.alphaBlendOp = VK_BLEND_OP_ADD;
+        return Out;
     }
 
-    void GraphicsPipeline::CreateAttributes(Multisampler* t_Sampler) {
-        // Input Assembly
-        m_InputAssemblyState = Initializers::PipelineInputAssemblyStateCreateInfo(m_Topology, 0, VK_FALSE);
-
-        // Dynamic States
-        m_DynamicState = Initializers::PipelineDynamicStateCreateInfo(DYNAMIC_STATES, 0);
-
-        // Rasterization State
-        m_RasterizationState =
-            Initializers::PipelineRasterizationStateCreateInfo(m_PolygonMode, m_CullMode, m_FrontFace);
-
-        // Multisampler State (default to 1 bit)
-        m_MultisampleState = Initializers::PipelineMultiSampleStateCreateInfo(
-            t_Sampler ? t_Sampler->GetSampleCountFlagBits() : VK_SAMPLE_COUNT_1_BIT, 0);
-
-        // Color Attatchment
-        m_ColorBlendAttachmentStates.resize(1);
-        m_ColorBlendAttachmentStates[0] = Initializers::PipelineColorBlendAttachmentState(
-            VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
-            VK_FALSE);
-
-        // Color Blend State
-        m_ColorBlendState = Initializers::PipelineColorBlendStateCreateInfo(1, m_ColorBlendAttachmentStates.data());
-
-        // Depth stencil state
-        m_DepthStencilState.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-        m_DepthStencilState.depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
-        m_DepthStencilState.front = m_DepthStencilState.back;
-        m_DepthStencilState.back.compareOp = VK_COMPARE_OP_ALWAYS;
-
-        switch (m_Depth) {
-        case Depth::None:
-            m_DepthStencilState.depthTestEnable = VK_FALSE;
-            m_DepthStencilState.depthWriteEnable = VK_FALSE;
-            break;
-        case Depth::Read:
-            m_DepthStencilState.depthTestEnable = VK_TRUE;
-            m_DepthStencilState.depthWriteEnable = VK_FALSE;
-            break;
-        case Depth::Write:
-            m_DepthStencilState.depthTestEnable = VK_FALSE;
-            m_DepthStencilState.depthWriteEnable = VK_TRUE;
-            break;
-        case Depth::ReadWrite:
-            m_DepthStencilState.depthTestEnable = VK_TRUE;
-            m_DepthStencilState.depthWriteEnable = VK_TRUE;
-            break;
-        }
-
-        // View port
-        m_ViewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
-        m_ViewportState.viewportCount = 1;
-        m_ViewportState.scissorCount = 1;
+    GraphicsPipeline::GraphicsPipeline(std::shared_ptr<ShaderProgram> t_Program,
+                                       const PipelineState& t_State,
+                                       const VkDevice t_Device,
+                                       std::vector<uint32> t_Constants)
+        : m_Program(std::move(t_Program)), m_State(t_State), m_Device(t_Device), m_Constants(std::move(t_Constants))
+    {
+        assert(m_Program && !m_Program->GetDesc().IsCompute());
     }
 
-    void GraphicsPipeline::CreateGraphicsPipeline(VkRenderPass& t_RenderPass, Multisampler* t_Sampler) {
-        if (m_Pipeline != VK_NULL_HANDLE) {
-            vkDestroyPipeline(m_Device, m_Pipeline, nullptr);
-            m_Pipeline = VK_NULL_HANDLE;
-        }
-
-        if (m_PipelineCache != VK_NULL_HANDLE) {
-            vkDestroyPipelineCache(m_Device, m_PipelineCache, nullptr);
-            m_PipelineCache = VK_NULL_HANDLE;
-        }
-
-        // Pipeline Cache
-        GraphicsHelpers::CreatePipelineCache(m_PipelineCache);
-
-        // Shader stages
-        std::vector<VkPipelineShaderStageCreateInfo> shaderStages;
-
-        // The fragment shader's specialization constants (SetFragmentConstant), 4 bytes each
-        std::vector<VkSpecializationMapEntry> FragmentEntries;
-        for (size_t i = 0; i < m_FragmentConstants.size(); ++i)
-        {
-            VkSpecializationMapEntry Entry = {};
-            Entry.constantID = m_FragmentConstants[i].first;
-            Entry.offset = static_cast<uint32>(i * sizeof(uint32));
-            Entry.size = sizeof(uint32);
-            FragmentEntries.push_back(Entry);
-        }
-        std::vector<uint32> FragmentData;
-        for (const std::pair<uint32, uint32>& Constant : m_FragmentConstants)
-        {
-            FragmentData.push_back(Constant.second);
-        }
-        VkSpecializationInfo FragmentSpecialization = {};
-        FragmentSpecialization.mapEntryCount = static_cast<uint32>(FragmentEntries.size());
-        FragmentSpecialization.pMapEntries = FragmentEntries.data();
-        FragmentSpecialization.dataSize = FragmentData.size() * sizeof(uint32);
-        FragmentSpecialization.pData = FragmentData.data();
-
-        for (Shader* shader : m_Shaders) {
-            VkPipelineShaderStageCreateInfo createInfo = {};
-            createInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-            createInfo.module = shader->GetShaderModule();
-            createInfo.stage = shader->GetStage();
-            createInfo.pName = "main";
-            createInfo.flags = 0;
-            createInfo.pNext = nullptr;
-            createInfo.pSpecializationInfo =
-                (shader->GetStage() == VK_SHADER_STAGE_FRAGMENT_BIT && !FragmentEntries.empty())
-                    ? &FragmentSpecialization
-                    : nullptr;
-            shaderStages.push_back(createInfo);
-        }
-
-        // Vertex Input
-        VkVertexInputBindingDescription BindingDescription = Vertex::GetBindingDescription();
-        std::array<VkVertexInputAttributeDescription, 5> AttributeDescriptions = Vertex::GetAttributeDescriptions();
-
-        m_VertexInputStateCreateInfo = {};
-        m_VertexInputStateCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-        if (m_HasVertexInput)
-        {
-            m_VertexInputStateCreateInfo.vertexBindingDescriptionCount = 1;
-            m_VertexInputStateCreateInfo.pVertexBindingDescriptions = &BindingDescription;
-            m_VertexInputStateCreateInfo.vertexAttributeDescriptionCount =
-                static_cast<uint32>(AttributeDescriptions.size());
-            m_VertexInputStateCreateInfo.pVertexAttributeDescriptions = AttributeDescriptions.data();
-        }
-
-        // Create graphics pipeline ------------------------
-        m_PipelineCreateInfo = {};
-        m_PipelineCreateInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-        m_PipelineCreateInfo.stageCount = static_cast<uint32>(shaderStages.size());
-        m_PipelineCreateInfo.pStages = shaderStages.data();
-        m_PipelineCreateInfo.pVertexInputState = &m_VertexInputStateCreateInfo;
-        m_PipelineCreateInfo.pInputAssemblyState = &m_InputAssemblyState;
-        m_PipelineCreateInfo.pViewportState = &m_ViewportState;
-        m_PipelineCreateInfo.pRasterizationState = &m_RasterizationState;
-        m_PipelineCreateInfo.pMultisampleState = &m_MultisampleState;
-        m_PipelineCreateInfo.pDepthStencilState = &m_DepthStencilState;
-        m_PipelineCreateInfo.pDynamicState = &m_DynamicState;
-        m_PipelineCreateInfo.pColorBlendState = &m_ColorBlendState;
-        m_PipelineCreateInfo.layout = m_PipelineLayout;
-        m_PipelineCreateInfo.renderPass = t_RenderPass;
-        m_PipelineCreateInfo.subpass = 0;
-
-        if (vkCreateGraphicsPipelines(m_Device, m_PipelineCache, 1, &m_PipelineCreateInfo, nullptr, &m_Pipeline) !=
-            VK_SUCCESS) {
-            F_LOG_FATAL("Failed to create graphics pipeline");
-        }
-    }
-
-    GraphicsPipeline::~GraphicsPipeline() {
-        vkDestroyPipelineLayout(m_Device, m_PipelineLayout, nullptr);
+    GraphicsPipeline::~GraphicsPipeline()
+    {
+        m_Retired.ReleaseAll([this](const VkPipeline t_Old) { vkDestroyPipeline(m_Device, t_Old, nullptr); });
         vkDestroyPipeline(m_Device, m_Pipeline, nullptr);
-        vkDestroyDescriptorSetLayout(m_Device, m_DescriptorSetLayout, nullptr);
-        vkDestroyPipelineCache(m_Device, m_PipelineCache, nullptr);
+    }
+
+    void GraphicsPipeline::Bind(const VkCommandBuffer t_Cmd) const
+    {
+        vkCmdBindPipeline(t_Cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_Pipeline);
+    }
+
+    bool GraphicsPipeline::SelectInputs(const ProgramDesc& t_Desc,
+                                        const VertexLayout* t_Layout,
+                                        std::vector<VkVertexInputAttributeDescription>& t_Out,
+                                        String& t_OutError)
+    {
+        t_Out.clear();
+        for (const ShaderVarying& Input : t_Desc.Inputs)
+        {
+            const VertexField* Found = nullptr;
+            for (const VertexField& Field : t_Layout != nullptr ? t_Layout->Fields : std::span<const VertexField>())
+            {
+                Found = Field.Location == Input.Location ? &Field : Found;
+            }
+            if (Found == nullptr)
+            {
+                t_OutError = "the vertex shader reads " + Input.Name + " at location " +
+                             std::to_string(Input.Location) + ", which the vertices of this pass do not have";
+                return false;
+            }
+            t_Out.push_back({Input.Location, 0, Found->Format, Found->Offset});
+        }
+        return true;
+    }
+
+    bool GraphicsPipeline::Build(const VkRenderPass t_RenderPass, String& t_OutError)
+    {
+        m_Retired.Release([this](const VkPipeline t_Old) { vkDestroyPipeline(m_Device, t_Old, nullptr); });
+        const ProgramDesc& Desc = m_Program->GetDesc();
+
+        std::vector<VkVertexInputAttributeDescription> Attributes;
+        if (!SelectInputs(Desc, m_State.Vertices, Attributes, t_OutError))
+        {
+            t_OutError = Desc.Name + ": " + t_OutError;
+            return false;
+        }
+        // A program with no inputs gets no vertex buffer. A pipeline that declares input that it is never given
+        // reads unbound memory, and software drivers such as llvmpipe crash on it
+        const VkVertexInputBindingDescription Vertices = {
+            0, m_State.Vertices != nullptr ? m_State.Vertices->Stride : 0, VK_VERTEX_INPUT_RATE_VERTEX};
+        VkPipelineVertexInputStateCreateInfo VertexInput = {};
+        VertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+        VertexInput.vertexBindingDescriptionCount = Attributes.empty() ? 0 : 1;
+        VertexInput.pVertexBindingDescriptions = &Vertices;
+        VertexInput.vertexAttributeDescriptionCount = static_cast<uint32>(Attributes.size());
+        VertexInput.pVertexAttributeDescriptions = Attributes.data();
+
+        VkPipelineInputAssemblyStateCreateInfo Assembly = {};
+        Assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+        Assembly.topology = m_State.Topology;
+
+        VkPipelineViewportStateCreateInfo Viewport = {};
+        Viewport.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+        Viewport.viewportCount = 1;
+        Viewport.scissorCount = 1;
+
+        VkPipelineRasterizationStateCreateInfo Raster = {};
+        Raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+        Raster.polygonMode = m_State.Fill;
+        Raster.cullMode = m_State.Cull;
+        Raster.frontFace = m_State.FrontFace;
+        Raster.lineWidth = 1.0f;
+
+        VkPipelineMultisampleStateCreateInfo Samples = {};
+        Samples.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+        Samples.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+        VkPipelineDepthStencilStateCreateInfo Depth = {};
+        Depth.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+        Depth.depthTestEnable = m_State.DepthTest ? VK_TRUE : VK_FALSE;
+        Depth.depthWriteEnable = m_State.DepthWrite ? VK_TRUE : VK_FALSE;
+        Depth.depthCompareOp = m_State.DepthCompare;
+
+        // Every color output of the shader needs a blend state: without one nothing is written to it
+        const std::vector<VkPipelineColorBlendAttachmentState> Blends(Desc.Outputs.size(), m_State.Blend);
+        VkPipelineColorBlendStateCreateInfo Blend = {};
+        Blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+        Blend.attachmentCount = static_cast<uint32>(Blends.size());
+        Blend.pAttachments = Blends.data();
+
+        constexpr std::array<VkDynamicState, 2> DynamicStates = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+        VkPipelineDynamicStateCreateInfo Dynamic = {};
+        Dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+        Dynamic.dynamicStateCount = static_cast<uint32>(DynamicStates.size());
+        Dynamic.pDynamicStates = DynamicStates.data();
+
+        const ShaderProgram::Stages Stages(*m_Program, m_Constants);
+        VkGraphicsPipelineCreateInfo Info = {};
+        Info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+        Info.stageCount = static_cast<uint32>(Stages.Infos().size());
+        Info.pStages = Stages.Infos().data();
+        Info.pVertexInputState = &VertexInput;
+        Info.pInputAssemblyState = &Assembly;
+        Info.pViewportState = &Viewport;
+        Info.pRasterizationState = &Raster;
+        Info.pMultisampleState = &Samples;
+        Info.pDepthStencilState = &Depth;
+        Info.pColorBlendState = &Blend;
+        Info.pDynamicState = &Dynamic;
+        Info.layout = m_Program->GetPipelineLayout();
+        Info.renderPass = t_RenderPass;
+
+        VkPipeline Pipeline = VK_NULL_HANDLE;
+        if (vkCreateGraphicsPipelines(m_Device, VK_NULL_HANDLE, 1, &Info, nullptr, &Pipeline) != VK_SUCCESS)
+        {
+            t_OutError = Desc.Name + ": the driver cannot make its pipeline";
+            return false;
+        }
+        if (m_Pipeline != VK_NULL_HANDLE)
+        {
+            m_Retired.Add(m_Pipeline);
+        }
+        m_Pipeline = Pipeline;
+        m_RenderPass = t_RenderPass;
+        return true;
     }
 } // namespace Fling
