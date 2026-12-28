@@ -5,6 +5,7 @@
 #if WITH_DEBUG_DRAW
 
 #include "Ecs/Component.h"
+#include "Ecs/Entity.h"
 #include "FlingMath.h"
 #include "FlingTypes.h"
 
@@ -61,6 +62,12 @@ namespace Fling
 
         /** The shape of each physics Collider (Physics.DrawColliders). */
         bool Colliders = false;
+
+        /**
+         * The entity that is selected in the editor, or Null. Its shapes are drawn also when the
+         * flag of their kind is off, in SelectedColor.
+         */
+        Entity Selected = Entity::Null;
     };
 
     /**
@@ -80,6 +87,9 @@ namespace Fling
             /** @see DebugLine::HiddenOpacity */
             float HiddenOpacity = 0.25f;
         };
+
+        /** The color of the shapes of DebugDrawSettings::Selected. */
+        inline constexpr glm::vec4 SelectedColor{1.0f, 0.6f, 0.1f, 1.0f};
 
         void Line(DebugLines& t_Out, const glm::vec3& t_From, const glm::vec3& t_To, const Style& t_Style);
 

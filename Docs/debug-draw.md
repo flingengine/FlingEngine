@@ -7,7 +7,8 @@ now, trigger volumes later. Issue #144. A visible edge is solid, and an edge beh
 
 | How | What |
 | --- | --- |
-| Editor, menu Debug Draw | The checkbox Colliders. Works in edit and in play |
+| Editor, select an entity | Its collider, in orange, also when the settings below are off. Works in edit and in play |
+| Editor, menu Debug Draw | The checkbox All colliders: every collider, in green. Works in edit and in play |
 | `--draw-colliders on\|off` | Run setting. Off by default. Works with `--offscreen --screenshot` |
 | `[Engine] DrawColliders` | The same, in `Config/EngineConf.ini` |
 
@@ -81,6 +82,7 @@ For example a trigger volume:
 1. Add a flag to `DebugDrawSettings`, and a checkbox to the menu Debug Draw
    (`BaseEditor::DrawFileMenu`, through `RunControls`).
 2. Copy `DrawCollidersSystem`, read your component in place of `Collider`, and select another color.
+   It also draws `DebugDrawSettings::Selected`, the entity that is selected in the editor.
 3. Two systems that write `DebugLines` need an order. Include `PhysicsSystemsFwd.h` and add
    `.After = SystemOf<DrawCollidersSystem>` to the `SystemInfo`.
 4. Keep the sort by entity. The order of a query is not the same in every exec mode, and lines

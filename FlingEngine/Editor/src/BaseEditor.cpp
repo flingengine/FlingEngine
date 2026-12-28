@@ -145,6 +145,13 @@ namespace Fling
         }
         ImGui::EndDisabled();
 
+#if WITH_DEBUG_DRAW
+        // The collider of the selected entity shows from the next frame
+        DebugDrawSettings DebugDraw = ShownWorld->GetDebugDraw();
+        DebugDraw.Selected = m_WorldOutline.GetSelectedEntity();
+        ShownWorld->SetDebugDraw(DebugDraw);
+#endif
+
         if (m_DisplayWindowOptions)
         {
             DrawWindowOptions();
@@ -329,7 +336,7 @@ namespace Fling
             if (ImGui::BeginMenu("Debug Draw"))
             {
                 bool bColliders = m_Controls->DrawColliders();
-                if (ImGui::Checkbox("Colliders", &bColliders))
+                if (ImGui::Checkbox("All colliders", &bColliders))
                 {
                     m_Controls->SetDrawColliders(bColliders);
                 }

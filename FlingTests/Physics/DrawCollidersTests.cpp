@@ -68,6 +68,37 @@ TEST_CASE("Physics.DrawColliders draws only while the setting is on", "[physics]
     REQUIRE(World.Frame(WorldRole::Play).empty());
 }
 
+TEST_CASE("Physics.DrawColliders draws the selected entity when the setting is off", "[physics][debugdraw]")
+{
+    DrawHarness World;
+    const Entity Box = World.Add(ColliderShape::Box, glm::vec3(0.0f), glm::vec3(1.0f));
+    World.Add(ColliderShape::Sphere, glm::vec3(5.0f), glm::vec3(1.0f));
+    const Entity NoCollider = World.Storage.Create();
+    World.Storage.Add<Transform>(NoCollider);
+    DebugDrawSettings& Settings = World.Storage.Singleton<DebugDrawSettings>();
+
+    Settings.Selected = NoCollider;
+    REQUIRE(World.Frame(WorldRole::Edit).empty());
+
+    Settings.Selected = Box;
+    REQUIRE(World.Frame(WorldRole::Play).size() == 12);
+    const std::vector<DebugLine> Alone = World.Frame(WorldRole::Edit);
+    REQUIRE(Alone.size() == 12);
+    REQUIRE(Alone[0].Color == DebugDraw::SelectedColor);
+
+    // With every collider: once, and last
+    Settings.Colliders = true;
+    const std::vector<DebugLine> All = World.Frame(WorldRole::Edit);
+    REQUIRE(All.size() == 3 * DebugDraw::CircleSegments + 12);
+    REQUIRE(All.front().Color != DebugDraw::SelectedColor);
+    REQUIRE(All.back().Color == DebugDraw::SelectedColor);
+
+    // A selection that is gone
+    Settings.Colliders = false;
+    World.Storage.Destroy(Box);
+    REQUIRE(World.Frame(WorldRole::Edit).empty());
+}
+
 TEST_CASE("Physics.DrawColliders draws in edit, with no mesh and before the first tick", "[physics][debugdraw]")
 {
     DrawHarness World;

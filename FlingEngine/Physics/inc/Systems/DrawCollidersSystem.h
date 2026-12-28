@@ -14,10 +14,10 @@
 namespace Fling
 {
     /**
-     * Draws the wireframe of each Collider while DebugDrawSettings::Colliders is on, in edit
-     * and in play. The size comes from the Collider and the Transform, as in the physics scene, and
-     * not from the mesh. It is a frame system, so the shapes move as smoothly as the meshes and
-     * the simulation cannot see them.
+     * Draws the wireframe of each Collider while DebugDrawSettings::Colliders is on, and always
+     * that of DebugDrawSettings::Selected, in edit and in play. The size comes from the Collider and the Transform, as
+     * in the physics scene, and not from the mesh. It is a frame system, so the shapes move as smoothly as the meshes
+     * and the simulation cannot see them.
      *
      * Only with WITH_DEBUG_DRAW: reading Collider here makes it a published type, which costs a
      * copy each tick.
