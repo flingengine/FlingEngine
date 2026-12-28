@@ -15,6 +15,7 @@ layout(local_size_x = 64) in;
 struct Slot
 {
     vec4 BoundsMin;
+    // w: how far the surface can move a vertex, in world units. The world box grows by it on each side
     vec4 BoundsMax;
     // x: index count (0: nothing to draw)
     // y: bit 0 in the view (decided by the CPU), bit 1 has bounds, bit 2 moves between two ticks (this
@@ -139,7 +140,7 @@ bool InFrustum(const Slot slot, const mat4 world)
     const vec3 localExtents = (slot.BoundsMax.xyz - slot.BoundsMin.xyz) * 0.5;
     const vec3 centre = (world * vec4(localCentre, 1.0)).xyz;
     const vec3 extents = abs(world[0].xyz) * localExtents.x + abs(world[1].xyz) * localExtents.y +
-                         abs(world[2].xyz) * localExtents.z;
+                         abs(world[2].xyz) * localExtents.z + slot.BoundsMax.w;
     for (uint i = 0; i < 6; ++i)
     {
         const vec3 n = u.Planes[i].xyz;
@@ -154,15 +155,29 @@ bool InFrustum(const Slot slot, const mat4 world)
 
 bool IsOccluded(const Slot slot, const mat4 world)
 {
-    const mat4 mvp = u.ViewProjection * world;
+    mat4 mvp = u.ViewProjection * world;
+    vec3 boxMin = slot.BoundsMin.xyz;
+    vec3 boxMax = slot.BoundsMax.xyz;
+    if (slot.BoundsMax.w > 0.0)
+    {
+        // The surface moves the vertices: the world box around the placed box, grown by the limit
+        const vec3 localCentre = (boxMin + boxMax) * 0.5;
+        const vec3 localExtents = (boxMax - boxMin) * 0.5;
+        const vec3 centre = (world * vec4(localCentre, 1.0)).xyz;
+        const vec3 extents = abs(world[0].xyz) * localExtents.x + abs(world[1].xyz) * localExtents.y +
+                             abs(world[2].xyz) * localExtents.z + slot.BoundsMax.w;
+        boxMin = centre - extents;
+        boxMax = centre + extents;
+        mvp = u.ViewProjection;
+    }
     vec2 uvMin = vec2(1.0e30);
     vec2 uvMax = vec2(-1.0e30);
     float nearest = 1.0e30;
     for (uint i = 0; i < 8; ++i)
     {
-        const vec3 corner = vec3(((i & 1u) != 0u) ? slot.BoundsMax.x : slot.BoundsMin.x,
-                                 ((i & 2u) != 0u) ? slot.BoundsMax.y : slot.BoundsMin.y,
-                                 ((i & 4u) != 0u) ? slot.BoundsMax.z : slot.BoundsMin.z);
+        const vec3 corner = vec3(((i & 1u) != 0u) ? boxMax.x : boxMin.x,
+                                 ((i & 2u) != 0u) ? boxMax.y : boxMin.y,
+                                 ((i & 4u) != 0u) ? boxMax.z : boxMin.z);
         const vec4 clip = mvp * vec4(corner, 1.0);
         if (clip.w <= 1.0e-4)
         {

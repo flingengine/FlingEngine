@@ -46,6 +46,7 @@ not go back to old code.
 | The kind, domain or storage of a type (for example component to singleton) | Refused: restart |
 | An engine header or a build option | Refused: build everything and restart |
 | An engine `.cpp` file | Not in the game library: build everything and restart |
+| A shader or a `.surface` file | Not part of this: the renderer loads it again by itself ([`Skills/shaders.md`](../Skills/shaders.md)) |
 | A new `.cpp` file in the game | Configure first (`cmake build`), then build the library |
 
 ## Rules for game code

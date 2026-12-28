@@ -24,7 +24,7 @@ namespace Fling
 
         CreateInstance();
 
-#if FLING_DEBUG
+#ifndef FLING_SHIPPING
         SetupDebugMessages();
 #endif
     }
@@ -160,11 +160,8 @@ namespace Fling
         // Pass labels need VK_EXT_debug_utils, and a Release capture needs them most. Turn the
         // extension on when the driver has it, in every build but Shipping.
         bool bWantDebugUtils = false;
-#if FLING_DEBUG
-        bWantDebugUtils = m_EnableValidationLayers;
-#endif
 #ifndef FLING_SHIPPING
-        bWantDebugUtils = bWantDebugUtils || IsInstanceExtensionSupported(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+        bWantDebugUtils = m_EnableValidationLayers || IsInstanceExtensionSupported(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 #endif
         if (bWantDebugUtils)
         {
@@ -175,7 +172,7 @@ namespace Fling
         return extensions;
     }
 
-#if FLING_DEBUG
+#ifndef FLING_SHIPPING
 
     void Instance::SetupDebugMessages()
     {
@@ -188,9 +185,11 @@ namespace Fling
 
         VkDebugUtilsMessengerCreateInfoEXT createInfo = {};
         createInfo.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
-        createInfo.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT |
-                                     VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
-                                     VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+        createInfo.messageSeverity =
+            VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+#if FLING_DEBUG
+        createInfo.messageSeverity |= VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT;
+#endif
         createInfo.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
                                  VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
                                  VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
@@ -216,7 +215,10 @@ namespace Fling
         case VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT:
         case VK_DEBUG_UTILS_MESSAGE_SEVERITY_FLAG_BITS_MAX_ENUM_EXT:
             F_LOG_ERROR("Validation layer error: {}", t_CallbackData->pMessage);
+            // Only the log in a Release build: there is no debugger to stop in
+#if FLING_DEBUG
             FLING_BREAK();
+#endif
             break;
         case VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT:
         case VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT:
@@ -257,14 +259,14 @@ namespace Fling
         }
     }
 
-#endif // FLING_DEBUG
+#endif // FLING_SHIPPING
 
     Instance::~Instance()
     {
         // Debug messenger
         if (m_EnableValidationLayers)
         {
-#if FLING_DEBUG
+#ifndef FLING_SHIPPING
             DestroyDebugUtilsMessengerEXT(m_Instance, m_DebugMessenger, nullptr);
 #endif
         }

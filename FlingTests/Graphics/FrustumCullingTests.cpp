@@ -6,11 +6,13 @@
 #include "MeshCuller.h"
 #include "MeshProxyTable.h"
 #include "MeshRenderer.h"
+#include "PreCullView.h"
 #include "RenderSnapshot.h"
 #include "SimRandom.h"
 #include "Systems/PublishSnapshotSystem.h"
 #include "Systems/TransformSystem.h"
 
+#include <algorithm>
 #include <catch2/catch_all.hpp>
 #include <chrono>
 #include <limits>
@@ -414,4 +416,48 @@ TEST_CASE("Frustum: a box grows point by point, and a NaN point never makes it c
         }
         REQUIRE(View.Intersects(Mixed, glm::mat4(1.0f)));
     }
+}
+
+TEST_CASE("Frustum culling: the margin of a surface keeps a mesh that its vertices can bring into view",
+          "[graphics][culling]")
+{
+    const glm::mat4 Matrix = ForwardCamera();
+    const Frustum View = Frustum::FromViewProjection(Matrix);
+    // The right side of the view is x = 5 at z = -5, and the box starts at x = 6.5
+    const glm::mat4 Place = At({7.0f, 0.0f, -5.0f});
+    CHECK_FALSE(View.Intersects(UnitCube, Place));
+    CHECK_FALSE(View.Intersects(UnitCube, Place, 0.2f));
+    CHECK(View.Intersects(UnitCube, Place, 1.5f));
+    // The margin is in world units: the scale of the mesh does not change it
+    CHECK_FALSE(View.Intersects(UnitCube, glm::scale(At({7.0f, 0.0f, -5.0f}), glm::vec3(0.01f)), 0.2f));
+
+    // Whatever way each corner moves, within the margin
+    SimRandom Random(11, 3);
+    for (int i = 0; i < 2000; ++i)
+    {
+        const glm::vec3 Position(
+            Uniform(Random, -12.0f, 12.0f), Uniform(Random, -12.0f, 12.0f), Uniform(Random, -12.0f, 2.0f));
+        const float Margin = Uniform(Random, 0.0f, 3.0f);
+        if (View.Intersects(UnitCube, At(Position), Margin))
+        {
+            continue;
+        }
+        const glm::vec3 Corner = Position + glm::vec3(Random.NextFloat01() < 0.5f ? -0.5f : 0.5f,
+                                                      Random.NextFloat01() < 0.5f ? -0.5f : 0.5f,
+                                                      Random.NextFloat01() < 0.5f ? -0.5f : 0.5f);
+        const glm::vec3 Way(Uniform(Random, -1.0f, 1.0f), Uniform(Random, -1.0f, 1.0f), Uniform(Random, -1.0f, 1.0f));
+        const glm::vec3 Moved = Corner + Way * (Margin / std::max(1.0f, glm::length(Way)));
+        CAPTURE(i, Margin);
+        REQUIRE_FALSE(InClipVolume(Matrix, Moved));
+    }
+}
+
+TEST_CASE("Frustum culling: the view of the last frame keeps its margin", "[graphics][culling]")
+{
+    const Frustum View = Frustum::FromViewProjection(ForwardCamera());
+    PreCullView::Set(&View, 2.0f);
+    CHECK(PreCullView::Margin() == 2.0f);
+    PreCullView::Set(nullptr);
+    CHECK(PreCullView::Margin() == 0.0f);
+    CHECK(PreCullView::Get() == nullptr);
 }

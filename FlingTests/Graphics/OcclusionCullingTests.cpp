@@ -147,10 +147,10 @@ TEST_CASE("A wall hides a box behind it and not a box in front of it", "[Occlusi
     Pyramid.Build(Depth, Size, Size);
 
     const Aabb Unit = Aabb::Of(std::vector<glm::vec3>{{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
-    const auto Test = [&](const glm::vec3& t_At)
+    const auto Test = [&](const glm::vec3& t_At, const float t_Margin = 0.0f)
     {
-        return Occlusion::IsOccluded(Pyramid,
-                                     Occlusion::ProjectBounds(Unit, glm::translate(glm::mat4(1.0f), t_At), Vp));
+        return Occlusion::IsOccluded(
+            Pyramid, Occlusion::ProjectBounds(Unit, glm::translate(glm::mat4(1.0f), t_At), Vp, t_Margin));
     };
 
     CHECK(Test(glm::vec3(0.0f, 0.0f, -20.0f)));
@@ -161,6 +161,9 @@ TEST_CASE("A wall hides a box behind it and not a box in front of it", "[Occlusi
     // Reaching the plane of the camera: never hidden
     CHECK_FALSE(Test(glm::vec3(0.0f, 0.0f, 0.0f)));
     CHECK_FALSE(Test(glm::vec3(0.0f, 0.0f, 3.0f)));
+    // A surface can move the vertices: hidden only while they cannot leave the shadow of the wall
+    CHECK(Test(glm::vec3(0.0f, 0.0f, -20.0f), 1.0f));
+    CHECK_FALSE(Test(glm::vec3(0.0f, 0.0f, -20.0f), 10.0f));
     // A box that is not known
     CHECK_FALSE(Occlusion::IsOccluded(Pyramid, Occlusion::ProjectBounds(Aabb{}, glm::mat4(1.0f), Vp)));
 }

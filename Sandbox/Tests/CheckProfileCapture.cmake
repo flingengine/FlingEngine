@@ -27,6 +27,8 @@ if( OFFSCREEN )
 	set( _modes threaded )
 	set( _frames 8 )
 	list( APPEND _expected G-buffer Upload Lighting Render.MeshesDrawn )
+	# The summary has the 40 largest scopes. With the renderer there are more, and this one is among the smallest
+	list( REMOVE_ITEM _expected Sandbox.Rotator )
 else()
 	# What the game added itself (Sandbox/Gameplay/src/Systems/MotionProbeSystem.cpp)
 	list( APPEND _expected Sandbox.MotionProbe.Measure Sandbox.ProbedMeshes )

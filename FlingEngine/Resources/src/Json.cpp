@@ -284,6 +284,46 @@ namespace Fling
         return ReadVec4(m_Impl->data.at(String(key)), def);
     }
 
+    bool Json::GetNumbers(StringView key, std::vector<double>& out) const
+    {
+        if (!Contains(key))
+        {
+            return false;
+        }
+        const nlohmann::json& value = m_Impl->data.at(String(key));
+        std::vector<double> numbers;
+        auto add = [&numbers](const nlohmann::json& item)
+        {
+            if (item.is_boolean())
+            {
+                numbers.push_back(item.get<bool>() ? 1.0 : 0.0);
+                return true;
+            }
+            if (item.is_number())
+            {
+                numbers.push_back(item.get<double>());
+                return true;
+            }
+            return false;
+        };
+        if (value.is_array())
+        {
+            for (const nlohmann::json& item : value)
+            {
+                if (!add(item))
+                {
+                    return false;
+                }
+            }
+        }
+        else if (!add(value))
+        {
+            return false;
+        }
+        out = std::move(numbers);
+        return true;
+    }
+
     int64 Json::GetInt64(StringView key, int64 def /* = 0 */) const
     {
         if (!Contains(key) || !m_Impl->data.at(String(key)).is_number_integer())

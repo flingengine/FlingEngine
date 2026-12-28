@@ -106,6 +106,34 @@ namespace
     }
 } // namespace
 
+TEST_CASE("Blend states: a new packet is shown while the writer fills the packet shown before it",
+          "[ecs][publish][interp]")
+{
+    // In threaded play the game thread gets the old packet back as soon as the frame side takes the new one, and can
+    // fill it before FrameBlend::Show runs. So Show must not read the old tables (its asserts did)
+    Rig rig;
+    const Entity entity = rig.Sim.Create(Position{1.0f});
+    rig.Publish();
+    rig.Apply();
+
+    rig.Sim.Get<Position>(entity).X = 2.0f;
+    rig.Publish();
+    REQUIRE(rig.Channel.ApplyLatest());
+
+    // The second of these ticks goes into the packet of tick 1, now with other rows
+    rig.Sim.Create(Position{10.0f});
+    rig.Publish();
+    rig.Publish();
+
+    rig.Blend.Show(ShownOf(rig.Channel));
+    const BlendFrame* frame = rig.Blend.Advance(0);
+    REQUIRE(frame != nullptr);
+    CHECK(frame->FromStamp.Tick == 1);
+    CHECK(frame->ToStamp.Tick == 2);
+    CHECK(Rig::X(*frame->From, entity) == 1.0f);
+    CHECK(Rig::X(*frame->To, entity) == 2.0f);
+}
+
 TEST_CASE("Blend states: each packet carries the latest two ticks, for the blended types only",
           "[ecs][publish][interp]")
 {
