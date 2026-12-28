@@ -33,6 +33,7 @@ namespace Fling
                 continue;
             }
             const std::vector<Entity>& rows = kept.Table->Rows;
+            kept.RowCount = rows.size();
             for (size_t row = 0; row < rows.size(); ++row)
             {
                 const uint32 index = rows[row].Index;
@@ -50,8 +51,9 @@ namespace Fling
         for (size_t i = 0; i < m_Types.size(); ++i)
         {
             const PacketTable* table = TableOf(tables, m_Types[i]);
+            // Not the rows of the old table: the tick thread can fill it again by now
             assert((table == nullptr) == (m_Kept[i].Table == nullptr) &&
-                   (table == nullptr || table->Rows.size() == m_Kept[i].Table->Rows.size()) && "the same rows");
+                   (table == nullptr || table->Rows.size() == m_Kept[i].RowCount) && "the same rows");
             m_Kept[i].Table = table;
         }
     }
