@@ -40,6 +40,8 @@ namespace Fling
         constexpr StringView ExecFlag = "exec";
         constexpr StringView SimHzFlag = "sim-hz";
         constexpr StringView MaxFpsFlag = "max-fps";
+        constexpr StringView WorkersFlag = "workers";
+        constexpr StringView SplitAllLoopsFlag = "split-all-loops";
         constexpr StringView VSyncFlag = "vsync";
         constexpr StringView InterpolationFlag = "interpolation";
         constexpr StringView FrustumCullingFlag = "frustum-culling";
@@ -288,6 +290,7 @@ namespace Fling
         }
 
         if (!ReadBool(t_CmdLine, UnattendedFlag, t_Out.Unattended, t_OutError) ||
+            !ReadBool(t_CmdLine, SplitAllLoopsFlag, t_Out.SplitAllLoops, t_OutError) ||
             !ReadBool(t_CmdLine, ProfileFlag, t_Out.Profile, t_OutError) ||
             !ReadPath(t_CmdLine, ProfileCaptureFlag, t_Out.ProfileCapture, t_OutError))
         {
@@ -499,6 +502,7 @@ namespace Fling
 
         if (!ReadOptionalUint32(t_CmdLine, SimHzFlag, t_Out.SimHz, t_OutError) ||
             !ReadOptionalUint32(t_CmdLine, MaxFpsFlag, t_Out.MaxFps, t_OutError) ||
+            !ReadOptionalUint32(t_CmdLine, WorkersFlag, t_Out.Workers, t_OutError) ||
             !ReadOptionalOnOff(t_CmdLine, VSyncFlag, t_Out.VSync, t_OutError) ||
             !ReadOptionalOnOff(t_CmdLine, InterpolationFlag, t_Out.Interpolation, t_OutError) ||
             !ReadOptionalOnOff(t_CmdLine, FrustumCullingFlag, t_Out.FrustumCulling, t_OutError) ||

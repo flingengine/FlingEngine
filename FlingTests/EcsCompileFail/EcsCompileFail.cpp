@@ -79,6 +79,28 @@ namespace
             // The context has no input of its own: the runner writes InputState, and that is all
             (void)ctx.ReadTickInput();
 #endif
+            // A correct parallel loop: it writes its rows, and reads what no job writes
+            ctx.ParallelForEach<Position>(
+                [](auto& chunk)
+                {
+                    for (auto [entity, position] : chunk)
+                    {
+                        const Velocity* other = chunk.template TryGet<const Velocity>(entity);
+                        position.X += other != nullptr ? other->X : 0.0f;
+                    }
+                });
+#if defined(FLING_ECS_CASE_ParallelTryGetWritten)
+            ctx.ParallelForEach<Position>([](auto& chunk)
+                                          { (void)chunk.template TryGet<const Position>(Fling::Entity::Null); });
+#endif
+#if defined(FLING_ECS_CASE_ParallelTryGetMutable)
+            ctx.ParallelForEach<Position>([](auto& chunk)
+                                          { (void)chunk.template TryGet<Velocity>(Fling::Entity::Null); });
+#endif
+#if defined(FLING_ECS_CASE_ParallelMutableLoop)
+            int calls = 0;
+            ctx.ParallelForEach<Position>([calls](auto&) mutable { ++calls; });
+#endif
 #if defined(FLING_ECS_CASE_QueryUndeclared)
             for (auto [entity, display] : ctx.Query<const Display>())
             {

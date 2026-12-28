@@ -21,6 +21,7 @@ Code: `FlingEngine/Engine/inc/World.h`, `Engine/inc/TickDriver.h`,
 | --- | --- | --- |
 | Main | `Main Thread` (`Thread::InitMainThread`), lane `Lane::Frame` | The window and GLFW, input polling (it is the only input writer), ImGui and the editor, play requests, the outbox, the frame groups (`Order::Frame`) on the mirror, `RenderSnapshot`, Vulkan |
 | Game | `Game Thread` (`GameLane`), lane `Lane::Game` | Only the wakes of the world (`World::RunWake`): clock commands, the fixed groups (`Order::Tick`), the ledger, the outbox entries, the publish |
+| Job workers | `Job Worker N` (`JobSystem`, `--workers`) | The jobs of a parallel loop, forked and joined by a system or a render pass ([`../Skills/threading.md`](../Skills/threading.md)) |
 | Physics workers | `Physics Worker N` (`JoltJobSystem`) | Jolt jobs inside `Physics::Tick`, fork and join. Never systems |
 
 The game thread exists only during threaded play, the default for play in a

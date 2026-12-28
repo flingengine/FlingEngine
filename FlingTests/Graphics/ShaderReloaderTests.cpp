@@ -16,9 +16,13 @@ namespace
     constexpr const char* Good = "void Surface(in SurfaceInput i, inout SurfaceOutput o) { o.Albedo = vec3(0.5); }\n";
     constexpr const char* Bad = "void Surface(in SurfaceInput i, inout SurfaceOutput o) { o.Albedo = oops; }\n";
 
+    /** The reloader can look at any moment, so it must never find the file part written. */
     void WriteText(const std::filesystem::path& t_Path, const StringView t_Text)
     {
-        std::ofstream(t_Path, std::ios::binary) << t_Text;
+        std::filesystem::path Part = t_Path;
+        Part += ".part";
+        std::ofstream(Part, std::ios::binary) << t_Text;
+        std::filesystem::rename(Part, t_Path);
     }
 
     /** Take changes until one passes the test. There is no fixed time for a compile, so the limit is long. */

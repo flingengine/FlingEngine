@@ -243,6 +243,7 @@ namespace Fling
         // Each system makes its singletons before the first level loads
         m_Runner = std::make_unique<SystemRunner>(m_Systems, std::move(Schedule.Value), m_Storage, m_RunnerConfig);
         m_SimHz.store(m_RunnerConfig.SimHz, std::memory_order_release);
+        m_Runner->SetJobSystem(m_Jobs);
         m_Runner->SetTickInputSource(m_TickInputSource);
         m_Runner->SetPendingInputSource(m_PendingInputSource);
         m_Runner->SetTickOutput([this](const uint64 t_Tick) { return OnTickDone(t_Tick); });

@@ -13,6 +13,8 @@ namespace Fling
      *
      * Roots are one pass over their columns. Children are reached from their parent
      * through Children, so each entity is done one time and a tick allocates nothing.
+     * Both are shared by the workers of the job system: the walk by root, so one tree
+     * stays on one thread.
      * A child whose parent is dead, or has no Transform, counts as a root.
      *
      * Parent is the source of truth. If a Parent was set without HierarchyUtil, so that

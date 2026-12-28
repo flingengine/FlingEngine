@@ -1,6 +1,7 @@
 #include "LaunchOptions.h"
 #include "RunSettings.h"
 #include "Strings/StringUtils.h"
+#include "Threading/JobSystem.h"
 
 namespace Fling
 {
@@ -164,9 +165,11 @@ namespace Fling
         t_OutError.clear();
         t_Out.Headless = t_Options.IsHeadless();
         t_Out.HeadlessFlag = t_Options.Offscreen ? "--offscreen" : "--null-render";
+        t_Out.Workers = JobSystem::DefaultWorkerCount();
 
         const NumberRange SimHzRange{.Min = SimRate::MinHz, .Max = SimRate::MaxHz, .Unit = "ticks a second"};
         const NumberRange MaxFpsRange{.Min = 1, .Max = MaxMaxFps, .AllowZero = true, .Unit = "frames a second"};
+        const NumberRange WorkersRange{.Min = 0, .Max = JobSystem::MaxWorkers, .Unit = "worker threads"};
         if (!PickExec(t_Options.Exec, t_Config.Exec, t_Out.Exec, t_Out.ExecSource, t_OutError) ||
             !PickNumber(t_Options.SimHz,
                         t_Config.SimHz,
@@ -208,7 +211,15 @@ namespace Fling
                        Keys::GpuBlendKey,
                        t_Out.GpuBlend,
                        t_Out.GpuBlendSource,
-                       t_OutError))
+                       t_OutError) ||
+            !PickNumber(t_Options.Workers,
+                        t_Config.Workers,
+                        "workers",
+                        Keys::WorkersKey,
+                        WorkersRange,
+                        t_Out.Workers,
+                        t_Out.WorkersSource,
+                        t_OutError))
         {
             return false;
         }
@@ -280,10 +291,10 @@ namespace Fling
         String CapSource = SettingSourceName(MaxFpsSource);
         if (MaxFpsSource == SettingSource::Default)
         {
-            CapSource =
-                Headless ? String("default for ") + HeadlessFlag :
-                       VSync ? String("default: the monitor refresh rate is not known, so the display paces the frames") :
-                               String("default: the monitor refresh rate is not known");
+            CapSource = Headless ? String("default for ") + HeadlessFlag
+                        : VSync
+                            ? String("default: the monitor refresh rate is not known, so the display paces the frames")
+                            : String("default: the monitor refresh rate is not known");
         }
         else if (MaxFpsSource == SettingSource::Monitor)
         {
@@ -295,7 +306,8 @@ namespace Fling
                OnOffName(Interpolation) + " (" + SettingSourceName(InterpolationSource) + "), frustum culling " +
                OnOffName(FrustumCulling) + " (" + SettingSourceName(FrustumCullingSource) + "), occlusion culling " +
                OnOffName(OcclusionCulling) + " (" + SettingSourceName(OcclusionCullingSource) + "), gpu blend " +
-               OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + ")";
+               OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + "), workers " +
+               std::to_string(Workers) + " (" + SettingSourceName(WorkersSource) + ")";
     }
 
     uint32 LimiterFps(const uint32 t_MaxFps,

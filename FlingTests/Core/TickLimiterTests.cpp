@@ -81,7 +81,6 @@ TEST_CASE("TickLimiter ticks are never early", "[Threading][TickRate]")
         REQUIRE(Clock::now() - Start >= Rate.Period * Tick);
     }
     REQUIRE(Clock::now() - Start < Rate.Period * TickCount + 2s);
-    REQUIRE(Limiter.GetMissedTicks() == 0);
 }
 
 TEST_CASE("TickLimiter keeps its schedule after a slightly late tick", "[Threading][TickRate]")

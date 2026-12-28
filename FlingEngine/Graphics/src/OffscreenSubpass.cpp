@@ -16,6 +16,8 @@
 #include "Profiler.h"
 #include "ShaderReloader.h"
 #include "SwapChain.h"
+#include "Threading/JobSystem.h"
+#include "VulkanApp.h"
 
 #include <algorithm>
 #include <cstring>
@@ -23,6 +25,15 @@
 
 namespace Fling
 {
+    namespace
+    {
+        /** The meshes that one job of a loop over the snapshot does. */
+        constexpr size_t MeshesPerJob = 1024;
+
+        /** A frame with fewer meshes does the loop on one thread: to wake workers costs more than it gains. */
+        constexpr size_t MinMeshesToShare = 8192;
+    } // namespace
+
     namespace Engine = Shaders::Materials::Default;
 
     OffscreenSubpass::OffscreenSubpass(const LogicalDevice* t_Dev,
@@ -379,15 +390,22 @@ namespace Fling
         // (With the GPU blend, the cull shader makes it: this keeps no matrix for that mesh.)
         const bool bGpuBlend = GpuBlendActive();
         m_Worlds.resize(t_Snapshot.Meshes.size());
-        for (size_t i = 0; i < t_Snapshot.Meshes.size(); ++i)
-        {
-            const MeshDrawItem& Item = t_Snapshot.Meshes[i];
-            if (bGpuBlend && Item.HasBlend)
-            {
-                continue;
-            }
-            m_Worlds[i] = Item.ResolveWorld(t_Snapshot.BlendAlpha);
-        }
+        JobSystem* Jobs = VulkanApp::Get().GetJobSystem();
+        JobSystem::ParallelFor(Jobs,
+                               t_Snapshot.Meshes.size(),
+                               JobSystem::GrainToShare(Jobs, t_Snapshot.Meshes.size(), MeshesPerJob, MinMeshesToShare),
+                               [&](const size_t t_Begin, const size_t t_End)
+                               {
+                                   for (size_t i = t_Begin; i < t_End; ++i)
+                                   {
+                                       const MeshDrawItem& Item = t_Snapshot.Meshes[i];
+                                       if (bGpuBlend && Item.HasBlend)
+                                       {
+                                           continue;
+                                       }
+                                       m_Worlds[i] = Item.ResolveWorld(t_Snapshot.BlendAlpha);
+                                   }
+                               });
     }
 
     void OffscreenSubpass::MakeEmissiveLights(const RenderSnapshot& t_Snapshot)
@@ -420,7 +438,11 @@ namespace Fling
         // A change of the visible set needs no new recording: WriteDrawCommands gives each
         // recorded indirect draw its instance count (0 or 1) for this frame
         const Frustum& View = m_View;
-        m_Culler.Cull(t_Snapshot.Meshes, m_ItemSlots, m_Worlds, m_FrustumCulling ? &View : nullptr);
+        m_Culler.Cull(t_Snapshot.Meshes,
+                      m_ItemSlots,
+                      m_Worlds,
+                      m_FrustumCulling ? &View : nullptr,
+                      VulkanApp::Get().GetJobSystem());
         // The next frame's Graphics.PublishSnapshot skips the blend of what is far outside this view. The light of a
         // mesh can come into the view from farther away than the mesh
         PreCullView::Set(m_FrustumCulling ? &View : nullptr, std::max(m_MaxOffset, m_LightReach));
