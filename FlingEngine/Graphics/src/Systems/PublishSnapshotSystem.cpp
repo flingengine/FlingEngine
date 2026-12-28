@@ -49,8 +49,12 @@ namespace Fling
          * when the entity is near the view, or there is no view or no LocalToWorld yet.
          */
         template <typename Ctx>
-        bool
-        LatestIfFarOutside(Ctx& ctx, const Frustum* view, const Entity entity, glm::mat4& outWorld, uint32& outVersion)
+        bool LatestIfFarOutside(Ctx& ctx,
+                                const Frustum* view,
+                                const float margin,
+                                const Entity entity,
+                                glm::mat4& outWorld,
+                                uint32& outVersion)
         {
             if (view == nullptr)
             {
@@ -64,7 +68,7 @@ namespace Fling
             const glm::mat4& m = world->Value;
             const float scale = glm::max(glm::length(glm::vec3(m[0])),
                                          glm::max(glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2]))));
-            if (!PreCullView::IsFarOutside(*view, glm::vec3(m[3]), 2.0f * scale + 1.0f + PreCullView::Margin()))
+            if (!PreCullView::IsFarOutside(*view, glm::vec3(m[3]), 2.0f * scale + 1.0f + margin))
             {
                 return false;
             }
@@ -102,11 +106,40 @@ namespace Fling
             return true;
         }
 
+        /** Every field of one mesh's item. It runs in a job: it writes only item. */
+        template <typename Ctx>
+        void WriteMeshItem(Ctx& ctx,
+                           const Entity entity,
+                           const Transform& transform,
+                           const MeshRenderer& mesh,
+                           const Frustum* view,
+                           const float margin,
+                           const float alpha,
+                           MeshDrawItem& item)
+        {
+            item.Key = entity.ToBits();
+            item.Mesh = mesh.Mesh;
+            item.Material = mesh.Material;
+            item.HasBlend = false;
+            if (LatestIfFarOutside(ctx, view, margin, entity, item.World, item.WorldVersion))
+            {
+                return;
+            }
+            if (BlendPairOf(ctx, entity, item.From, item.To))
+            {
+                // The renderer makes the matrix: it changes every frame
+                item.HasBlend = true;
+                item.WorldVersion = 0;
+                return;
+            }
+            WorldOf(ctx, entity, transform, alpha, item.World, item.WorldVersion);
+        }
+
         /**
          * The next item of the frame. Items are reused, not cleared, so their path strings keep
          * their buffers and a steady frame does not allocate. Every field is written.
          */
-        MeshDrawItem& NextItem(std::vector<MeshDrawItem>& meshes, size_t& count)
+        [[maybe_unused]] MeshDrawItem& NextItem(std::vector<MeshDrawItem>& meshes, size_t& count)
         {
             if (count == meshes.size())
             {
@@ -130,27 +163,29 @@ namespace Fling
         const double from = static_cast<double>(time.BlendFrom.ElapsedNs) * 1e-9;
         const double to = static_cast<double>(time.BlendTo.ElapsedNs) * 1e-9;
         snapshot.Time = static_cast<float>(from + (to - from) * static_cast<double>(alpha));
+        // Both are read here, before the meshes are shared by the workers
         const Frustum* view = PreCullView::Get();
+        const float margin = PreCullView::Margin();
 
-        for (auto [entity, transform, mesh] : ctx.Query<const Transform, const MeshRenderer>())
         {
-            MeshDrawItem& item = NextItem(snapshot.Meshes, meshCount);
-            item.Key = entity.ToBits();
-            item.Mesh = mesh.Mesh;
-            item.Material = mesh.Material;
-            item.HasBlend = false;
-            if (LatestIfFarOutside(ctx, view, entity, item.World, item.WorldVersion))
+            // Item i is the i-th mesh of the query, whichever thread makes it. Grow only: the items
+            // past the meshes (the light gizmos) are written again below, and keep their strings
+            auto meshes = ctx.ParallelQuery<const Transform, const MeshRenderer>();
+            meshCount = meshes.Size();
+            if (snapshot.Meshes.size() < meshCount)
             {
-                continue;
+                snapshot.Meshes.resize(meshCount);
             }
-            if (BlendPairOf(ctx, entity, item.From, item.To))
-            {
-                // The renderer makes the matrix: it changes every frame
-                item.HasBlend = true;
-                item.WorldVersion = 0;
-                continue;
-            }
-            WorldOf(ctx, entity, transform, alpha, item.World, item.WorldVersion);
+            MeshDrawItem* items = snapshot.Meshes.data();
+            meshes.ForEach(
+                [items, view, margin, alpha](auto& chunk)
+                {
+                    size_t index = chunk.FirstIndex();
+                    for (auto [entity, transform, mesh] : chunk)
+                    {
+                        WriteMeshItem(chunk, entity, transform, mesh, view, margin, alpha, items[index++]);
+                    }
+                });
         }
 
         for (auto [entity, transform, light] : ctx.Query<const Transform, const PointLight>())

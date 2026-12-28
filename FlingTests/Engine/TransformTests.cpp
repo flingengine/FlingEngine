@@ -196,7 +196,11 @@ TEST_CASE("Engine.Transform handles deep and wide trees, and a child that is new
     REQUIRE(HierarchyUtil::SetParent(h.Storage, late, spokes[7]));
     h.Runner->RunTick(WorldRole::Play);
     REQUIRE(h.WorldPos(late) == glm::vec3(7.0f, 5.0f, 3.0f));
-    REQUIRE(h.Storage.Singleton<TransformWork>().Pending.empty());
+    for (const TransformWork::Walk& walk : h.Storage.Singleton<TransformWork>().Walks)
+    {
+        REQUIRE(walk.Pending.empty());
+        REQUIRE(walk.Missing.empty());
+    }
 }
 
 TEST_CASE("Engine.Transform treats a child with no usable parent as a root", "[transform][hierarchy]")

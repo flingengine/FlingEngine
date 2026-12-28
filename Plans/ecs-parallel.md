@@ -1,7 +1,10 @@
 # ECS parallel execution and parallel loading
 
-Status: proposal for review. The executor and the job system are not
-implemented yet. The storage already has the properties that the plan needs
+Status: the job system (§5) and the chunked loops inside a system (§2, §3.5,
+work items 3 and 4) are built; [`Skills/ecs.md`](../Skills/ecs.md) has the
+rules that they set. Not built: the stage executor, `Spawns` isolation,
+`--schedule-shuffle`, the dependency graph, parallel level loading, and a
+ThreadSanitizer job in CI. The storage already has the properties that the plan needs
 (see "Threads, determinism, and rollback" in
 [`Skills/ecs.md`](../Skills/ecs.md)):
 

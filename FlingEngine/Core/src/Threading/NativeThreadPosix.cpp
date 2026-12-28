@@ -9,6 +9,7 @@
 #include <sched.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
+#include <thread>
 #include <unistd.h>
 
 namespace Fling
@@ -111,6 +112,19 @@ namespace Fling
     bool NativeThread::SetCurrentPriority(ThreadPriority t_Priority)
     {
         return SetNice(t_Priority, CurrentNativeId());
+    }
+
+    uint32 NativeThread::AvailableCpuCount()
+    {
+#if FLING_LINUX
+        cpu_set_t Set;
+        CPU_ZERO(&Set);
+        if (sched_getaffinity(0, sizeof(Set), &Set) == 0)
+        {
+            return static_cast<uint32>(CPU_COUNT(&Set));
+        }
+#endif
+        return std::thread::hardware_concurrency();
     }
 
     bool NativeThread::SetCurrentAffinity(uint64 t_Mask)

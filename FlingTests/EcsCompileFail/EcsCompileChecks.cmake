@@ -95,4 +95,7 @@ fling_add_ecs_compile_check( BlendInFixedSystem  "Only a frame system .under Fli
 fling_add_ecs_compile_check( BlendOfPresentation "ReadBlend<T> needs a Simulation component" )
 fling_add_ecs_compile_check( BlendOfSingleton    "ReadBlend<T> takes a Table component" )
 fling_add_ecs_compile_check( BlendWithoutRead    "so the list also needs Read<T>" )
+fling_add_ecs_compile_check( ParallelTryGetWritten  "This loop writes T, so it cannot read the T of another entity" )
+fling_add_ecs_compile_check( ParallelTryGetMutable  "A parallel loop reads other entities: TryGet<const T>" )
+fling_add_ecs_compile_check( ParallelMutableLoop    "It is shared by the threads, so it cannot be mutable" )
 fling_add_ecs_compile_check( BlendUndeclared     "blends a component that its Access<...> does not allow" )
