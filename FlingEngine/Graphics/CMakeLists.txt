@@ -32,6 +32,8 @@ fling_add_shaders(Graphics
 		"${FLING_ENGINE_SHADER_DIR}/CubeMapReflections.frag"
 		"${FLING_ENGINE_SHADER_DIR}/PBRDefault.vert"
 		"${FLING_ENGINE_SHADER_DIR}/PBRDefault.frag"
+		"${FLING_ENGINE_SHADER_DIR}/DebugDraw/debug_line.vert"
+		"${FLING_ENGINE_SHADER_DIR}/DebugDraw/debug_line.frag"
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.vert"
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.frag"
 		"${FLING_ENGINE_SHADER_DIR}/Glow/glow_down.comp"
@@ -43,15 +45,6 @@ fling_add_shaders(Graphics
 		"${FLING_ENGINE_SHADER_DIR}/skybox/skybox.vert"
 		"${FLING_ENGINE_SHADER_DIR}/skybox/skybox.frag"
 )
-
-if(FLING_DEBUG_DRAW_ENABLED)
-	fling_add_shaders(Graphics
-		BASE_DIR "${FLING_ENGINE_SHADER_DIR}"
-		SOURCES
-			"${FLING_ENGINE_SHADER_DIR}/DebugDraw/debug_line.vert"
-			"${FLING_ENGINE_SHADER_DIR}/DebugDraw/debug_line.frag"
-	)
-endif()
 
 # The full screen triangle of the deferred pass, with the glow
 fling_add_shaders(Graphics

@@ -14,12 +14,20 @@ now, trigger volumes later. Issue #144. A visible edge is solid, and an edge beh
 ## Builds without debug shapes
 
 `WITH_DEBUG_DRAW` is 1 or 0, in every module. When it is 0, none of this is compiled: no component, function, system,
-render pass, shader or menu, and `Collider` is not copied each tick. Put your own drawing code inside
+render pass or menu, and `Collider` is not copied each tick. Put your own drawing code inside
 `#if WITH_DEBUG_DRAW`, and also the `#include` of a system that draws.
 
-The CMake option `-DFLING_DEBUG_DRAW=AUTO|ON|OFF` sets it. `AUTO` (the default) is on, except in a shipping build. A
-Release build that is not shipping has debug shapes: `OFF` removes them. The link of the Sandbox fails if a build
-without them still has their code (`fling_check_compiled_out`; not with MSVC, and not in Debug).
+The default is 1 in Debug and 0 in every build with `NDEBUG` (Release, RelWithDebInfo, shipping). To have debug shapes in
+the Release build of a project, define it in the `CMakeLists.txt` of the project (`0` removes them from Debug):
+
+```cmake
+target_compile_definitions(Core PUBLIC WITH_DEBUG_DRAW=1)
+```
+
+Define it on `Core` as `PUBLIC`, so every module gets the same value: the layout of `World` depends on it. The default is
+in [`WithDebugDraw.h`](../FlingEngine/Core/inc/WithDebugDraw.h). Include that header in each file that reads the define,
+because an undefined macro is 0 without a warning. The link of the Sandbox fails if a build without debug shapes still
+has their code (`fling_check_compiled_out`; not with MSVC, and not in Debug).
 
 ## How it works
 

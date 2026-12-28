@@ -2,10 +2,11 @@
 # fling_check_compiled_out (FlingTargets.cmake) runs this after the link.
 #
 # -DBINARY=<exe> -DNM=<nm> -DCONFIG=<build type> -DDEFINE=<the define that is 0> -DPATTERN=<regex of its symbols>
+# -DENABLED=<1 when the build defines it as 1: there is nothing to check>
 
 cmake_minimum_required( VERSION 3.21 )
 
-if( CONFIG STREQUAL "Debug" )
+if( ENABLED OR CONFIG STREQUAL "Debug" )
 	return()
 endif()
 

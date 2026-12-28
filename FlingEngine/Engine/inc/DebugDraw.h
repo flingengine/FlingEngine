@@ -1,5 +1,7 @@
 #pragma once
 
+#include "WithDebugDraw.h"
+
 #if WITH_DEBUG_DRAW
 
 #include "Ecs/Component.h"

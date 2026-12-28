@@ -21,6 +21,7 @@
 #include "SimRate.h"
 #include "Timing.h"
 #include "TransformUtil.h"
+#include "WithDebugDraw.h"
 #include "World.h"
 
 #include <stdio.h>

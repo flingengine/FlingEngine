@@ -8,6 +8,7 @@
 #include "PhysicsSystemsFwd.h"
 #include "Strings/String.h"
 #include "Systems/PhysicsStepSystem.h"
+#include "WithDebugDraw.h"
 
 #include <catch2/catch_all.hpp>
 #include <filesystem>

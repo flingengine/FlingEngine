@@ -4,6 +4,7 @@
 
 #include "RunControls.h"
 #include "ThreadedWorldHarness.h"
+#include "WithDebugDraw.h"
 
 #include <catch2/catch_all.hpp>
 

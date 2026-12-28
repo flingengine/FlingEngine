@@ -36,6 +36,7 @@
 #include "VulkanApp.h"
 #include "VulkanAppState.h"
 #include "VulkanLoader.h"
+#include "WithDebugDraw.h"
 
 #include <algorithm>
 #include <chrono>

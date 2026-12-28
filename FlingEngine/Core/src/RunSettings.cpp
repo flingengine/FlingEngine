@@ -1,6 +1,7 @@
 #include "LaunchOptions.h"
 #include "RunSettings.h"
 #include "Strings/StringUtils.h"
+#include "WithDebugDraw.h"
 
 namespace Fling
 {
@@ -250,7 +251,7 @@ namespace Fling
         else if (t_Options.DrawColliders)
         {
             t_Out.Ignored.push_back(
-                "--draw-colliders does nothing: this build has no debug shapes (-DFLING_DEBUG_DRAW=ON adds them)");
+                "--draw-colliders does nothing: this build has no debug shapes (WITH_DEBUG_DRAW is 0)");
         }
 #endif
         return true;

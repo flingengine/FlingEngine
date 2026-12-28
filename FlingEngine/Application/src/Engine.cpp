@@ -25,6 +25,7 @@
 #include "Threading/Lane.h"
 #include "Threading/Thread.h"
 #include "VulkanApp.h"
+#include "WithDebugDraw.h"
 
 #include <algorithm>
 #include <cstddef>
