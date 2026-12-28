@@ -93,17 +93,16 @@ function(fling_check_compiled_out TARGET)
 		return()
 	endif()
 	if(NOT FLING_PROFILER_ENABLED)
-		_fling_check_no_symbols(${TARGET} WITH_PROFILER "Fling::[A-Za-z:]*Profil")
+		_fling_check_no_symbols(${TARGET} WITH_PROFILER)
 	endif()
 	# Off in Release by default (WithDebugDraw.h). The script does nothing when a project defines it as 1
-	_fling_check_no_symbols(${TARGET} WITH_DEBUG_DRAW "Fling::[A-Za-z:]*(DebugDraw|DebugLine|DrawCollidersSystem)")
+	_fling_check_no_symbols(${TARGET} WITH_DEBUG_DRAW)
 endfunction()
 
-function(_fling_check_no_symbols TARGET DEFINE PATTERN)
+function(_fling_check_no_symbols TARGET DEFINE)
 	add_custom_command(TARGET ${TARGET} POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -DBINARY=$<TARGET_FILE:${TARGET}> -DNM=${CMAKE_NM} -DCONFIG=$<CONFIG>
 			-DDEFINE=${DEFINE} "-DENABLED=$<IN_LIST:${DEFINE}=1,$<TARGET_PROPERTY:${TARGET},COMPILE_DEFINITIONS>>"
-			"-DPATTERN=${PATTERN}"
 			-P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/CheckCompiledOut.cmake"
 		VERBATIM
 	)
