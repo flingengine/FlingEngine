@@ -11,13 +11,18 @@ namespace Fling
 {
     bool EmissiveLight::FromJson(const Json& t_In, EmissiveLight& t_Out)
     {
-        constexpr std::array<StringView, 4> Known = {"color", "intensity", "range", "offset"};
-        const std::vector<String> Keys = t_In.Keys();
-        if (!t_In.IsObject() || !std::ranges::all_of(Keys,
-                                                     [&Known](const StringView t_Key)
-                                                     { return std::ranges::find(Known, t_Key) != Known.end(); }))
+        if (!t_In.IsObject())
         {
             return false;
+        }
+        // Not a search in a local constexpr array from a lambda: with MSVC 19.52 that finds every name, as if the
+        // lambda has two copies of the array and compares the iterators of one with the end of the other
+        for (const String& Key : t_In.Keys())
+        {
+            if (Key != "color" && Key != "intensity" && Key != "range" && Key != "offset")
+            {
+                return false;
+            }
         }
         const auto Read = [&t_In](const StringView t_Key, const std::span<float> t_Values)
         {
