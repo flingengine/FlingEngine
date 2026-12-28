@@ -1,5 +1,7 @@
 #include "DebugDraw.h"
 
+#if WITH_DEBUG_DRAW
+
 #include <catch2/catch_all.hpp>
 #include <cmath>
 
@@ -90,3 +92,5 @@ TEST_CASE("DebugDraw shapes give their color and thickness to every line", "[deb
         REQUIRE(Part.HiddenOpacity == Red.HiddenOpacity);
     }
 }
+
+#endif // WITH_DEBUG_DRAW

@@ -32,7 +32,9 @@ namespace Fling
                                                              Read<MeshRenderer>,
                                                              Read<PointLight>,
                                                              Read<DirectionalLight>,
+#if WITH_DEBUG_DRAW
                                                              Write<DebugLines>,
+#endif
                                                              Write<RenderSnapshot>>>
     {
     public:

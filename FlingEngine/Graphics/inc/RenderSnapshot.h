@@ -69,8 +69,10 @@ namespace Fling
 
         std::vector<DirectionalLight> DirectionalLights;
 
+#if WITH_DEBUG_DRAW
         /** The wireframe shapes of the frame (DebugDraw.h), drawn over the lit meshes. */
         std::vector<DebugLine> DebugLines;
+#endif
 
         /** Goes up by one each time Graphics.PublishSnapshot runs. */
         uint64 Frame = 0;

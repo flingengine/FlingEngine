@@ -150,9 +150,11 @@ namespace Fling
         }
         snapshot.Meshes.resize(meshCount);
 
+#if WITH_DEBUG_DRAW
         // Swapped, so both lists keep their memory and a steady frame does not allocate
         DebugLines& debug = ctx.Singleton<DebugLines>();
         snapshot.DebugLines.swap(debug.Lines);
         debug.Lines.clear();
+#endif
     }
 } // namespace Fling

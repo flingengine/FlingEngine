@@ -373,7 +373,7 @@ namespace Fling
             VulkanApp::Get().SetRenderSurface(Surface);
 
             uint32 Pipelines = PipelineFlags::DEFERRED | PipelineFlags::CUBEMAP;
-#ifndef FLING_SHIPPING
+#if WITH_DEBUG_DRAW
             Pipelines |= PipelineFlags::DEBUG;
 #endif
             if (m_Options.Offscreen)
@@ -439,7 +439,9 @@ namespace Fling
         m_World->SetStateHashEnabled(m_Options.IsHeadless() || !m_Options.DumpTicks.empty() ||
                                      !m_Options.DumpState.empty());
         m_World->SetInterpolation(m_Settings.Interpolation);
+#if WITH_DEBUG_DRAW
         m_World->SetDebugDraw(DebugDrawSettings{.Colliders = m_Settings.DrawColliders});
+#endif
         m_Controls = std::make_unique<RunControls>(m_Settings, *m_World);
         UpdateFrameLimiter();
         if (m_Options.IsHeadless())

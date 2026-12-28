@@ -21,7 +21,7 @@ namespace Fling
         IMGUI = (1u << 2),
         /** Draw a skybox behind the DEFERRED pipeline. The cube map folder is the [Graphics] Skybox config value. */
         CUBEMAP = (1u << 3),
-        /** Draw the debug lines (DebugDraw.h) over the DEFERRED pipeline. */
+        /** Draw the debug lines (DebugDraw.h) over the DEFERRED pipeline. Does nothing when WITH_DEBUG_DRAW is 0. */
         DEBUG = (1u << 4),
         ALL = 0xff
     };

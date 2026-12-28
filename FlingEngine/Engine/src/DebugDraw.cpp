@@ -1,4 +1,6 @@
 #include "DebugDraw.h"
+#if WITH_DEBUG_DRAW
+
 #include "SimMath.h"
 
 #include <array>
@@ -82,3 +84,5 @@ namespace Fling::DebugDraw
         }
     }
 } // namespace Fling::DebugDraw
+
+#endif // WITH_DEBUG_DRAW

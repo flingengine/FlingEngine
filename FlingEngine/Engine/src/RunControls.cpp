@@ -102,6 +102,7 @@ namespace Fling
         F_LOG_TRACE("Render interpolation {}", t_On ? "on" : "off");
     }
 
+#if WITH_DEBUG_DRAW
     bool RunControls::DrawColliders() const
     {
         return m_World.GetDebugDraw().Colliders;
@@ -114,6 +115,7 @@ namespace Fling
         m_World.SetDebugDraw(Settings);
         F_LOG_TRACE("Draw colliders {}", t_On ? "on" : "off");
     }
+#endif
 
     bool RunControls::RequestSimHz(const uint32 t_Hz, String& t_OutError)
     {

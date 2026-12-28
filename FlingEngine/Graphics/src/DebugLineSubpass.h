@@ -1,5 +1,7 @@
 #pragma once
 
+#if WITH_DEBUG_DRAW
+
 #include "FrameSync.h"
 #include "Shaders/DebugDraw/debug_line.h"
 #include "Subpass.h"
@@ -71,3 +73,5 @@ namespace Fling
         std::array<SlotResources, FrameSync::FramesInFlight> m_Slots;
     };
 } // namespace Fling
+
+#endif // WITH_DEBUG_DRAW

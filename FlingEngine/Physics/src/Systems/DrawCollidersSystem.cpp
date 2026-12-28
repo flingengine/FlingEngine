@@ -2,6 +2,8 @@
 #include "Profiler.h"
 #include "Systems/DrawCollidersSystem.h"
 
+#if WITH_DEBUG_DRAW
+
 #include <algorithm>
 #include <vector>
 
@@ -48,3 +50,5 @@ namespace Fling
         }
     }
 } // namespace Fling
+
+#endif // WITH_DEBUG_DRAW

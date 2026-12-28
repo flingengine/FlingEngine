@@ -1,5 +1,7 @@
 #pragma once
 
+#if WITH_DEBUG_DRAW
+
 #include "Components/Transform.h"
 #include "DebugDraw.h"
 #include "Ecs/EngineOrder.h"
@@ -15,7 +17,7 @@ namespace Fling
      * not from the mesh. It is a frame system, so the shapes move as smoothly as the meshes and
      * the simulation cannot see them.
      *
-     * Not in shipping builds: reading Collider here makes it a published type, which costs a
+     * Only with WITH_DEBUG_DRAW: reading Collider here makes it a published type, which costs a
      * copy each tick.
      */
     class DrawCollidersSystem final : public System<DrawCollidersSystem,
@@ -35,3 +37,5 @@ namespace Fling
         void Update(Context& ctx) const;
     };
 } // namespace Fling
+
+#endif // WITH_DEBUG_DRAW

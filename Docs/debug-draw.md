@@ -11,7 +11,15 @@ now, trigger volumes later. Issue #144. A visible edge is solid, and an edge beh
 | `--draw-colliders on\|off` | Run setting. Off by default. Works with `--offscreen --screenshot` |
 | `[Engine] DrawColliders` | The same, in `Config/EngineConf.ini` |
 
-Shipping builds have no debug shapes.
+## Builds without debug shapes
+
+`WITH_DEBUG_DRAW` is 1 or 0, in every module. When it is 0, none of this is compiled: no component, function, system,
+render pass, shader or menu, and `Collider` is not copied each tick. Put your own drawing code inside
+`#if WITH_DEBUG_DRAW`, and also the `#include` of a system that draws.
+
+The CMake option `-DFLING_DEBUG_DRAW=AUTO|ON|OFF` sets it. `AUTO` (the default) is on, except in a shipping build. A
+Release build that is not shipping has debug shapes: `OFF` removes them. The link of the Sandbox fails if a build
+without them still has their code (`fling_check_compiled_out`; not with MSVC, and not in Debug).
 
 ## How it works
 
@@ -69,7 +77,7 @@ For example a trigger volume:
    `.After = SystemOf<DrawCollidersSystem>` to the `SystemInfo`.
 4. Keep the sort by entity. The order of a query is not the same in every exec mode, and lines
    that overlap are blended in the order that they are added.
-5. Register it inside `#ifndef FLING_SHIPPING`: a component that a frame system reads is copied
+5. Put the system and its registration inside `#if WITH_DEBUG_DRAW`: a component that a frame system reads is copied
    each tick.
 
 The render pass does not change. A new shape is a function in `DebugDraw.cpp` that adds lines.

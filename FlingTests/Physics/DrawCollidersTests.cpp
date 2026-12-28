@@ -1,5 +1,7 @@
 #include "Components/Transform.h"
 #include "DebugDraw.h"
+#if WITH_DEBUG_DRAW
+
 #include "Ecs/SystemRegistry.h"
 #include "Ecs/SystemRunner.h"
 #include "PhysicsComponents.h"
@@ -92,3 +94,5 @@ TEST_CASE("Physics.DrawColliders draws a sphere with the radius that physics use
     REQUIRE(Lines.size() == 3 * DebugDraw::CircleSegments);
     REQUIRE(glm::length(Lines[0].From) == Catch::Approx(1.5f));
 }
+
+#endif // WITH_DEBUG_DRAW

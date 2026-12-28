@@ -324,7 +324,7 @@ namespace Fling
                 ImGui::EndMenu();
             }
 
-#ifndef FLING_SHIPPING
+#if WITH_DEBUG_DRAW
             if (ImGui::BeginMenu("Debug Draw"))
             {
                 bool bColliders = m_Controls->DrawColliders();

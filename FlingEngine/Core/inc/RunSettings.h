@@ -157,7 +157,7 @@ namespace Fling
 
         /**
          * Draw the wireframe of each physics collider (DebugDrawSettings::Colliders). Presentation
-         * only: the simulation never reads it. Does nothing in shipping builds.
+         * only: the simulation never reads it. Does nothing when WITH_DEBUG_DRAW is 0.
          */
         bool DrawColliders = false;
         SettingSource DrawCollidersSource = SettingSource::Default;

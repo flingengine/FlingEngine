@@ -88,7 +88,7 @@ namespace Fling
         t_Modules.Component<PhysicsWorld>();
 
         t_Modules.System<PhysicsStepSystem>();
-#ifndef FLING_SHIPPING
+#if WITH_DEBUG_DRAW
         t_Modules.System<DrawCollidersSystem>();
 #endif
     }

@@ -1,5 +1,7 @@
 #include "CommandBuffer.h"
 #include "DebugLineSubpass.h"
+#if WITH_DEBUG_DRAW
+
 #include "FirstPersonCamera.h"
 #include "FrameBuffer.h"
 #include "LogicalDevice.h"
@@ -156,3 +158,5 @@ namespace Fling
         CreateDescriptorSets();
     }
 } // namespace Fling
+
+#endif // WITH_DEBUG_DRAW

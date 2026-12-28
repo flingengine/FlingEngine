@@ -86,16 +86,25 @@ function(fling_profile_memory TARGET)
 	target_sources(${TARGET} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../FlingEngine/Core/hooks/ProfilerMemoryHook.cpp")
 endfunction()
 
-# In a build with the profiler compiled out (shipping), check after the link that TARGET has none of
-# its code. GCC and Clang only (the check reads the symbols with nm), and not in Debug, which keeps the
-# empty functions that stand in for the profiler.
-function(fling_check_no_profiler TARGET)
-	if(FLING_PROFILER_ENABLED OR MSVC OR NOT CMAKE_NM)
+# Fails the build of an executable that still has code of a feature that is compiled out (the profiler,
+# debug shapes). Only where nm can read the symbols, so not with MSVC.
+function(fling_check_compiled_out TARGET)
+	if(MSVC OR NOT CMAKE_NM)
 		return()
 	endif()
+	if(NOT FLING_PROFILER_ENABLED)
+		_fling_check_no_symbols(${TARGET} WITH_PROFILER "Fling::[A-Za-z:]*Profil")
+	endif()
+	if(NOT FLING_DEBUG_DRAW_ENABLED)
+		_fling_check_no_symbols(${TARGET} WITH_DEBUG_DRAW "Fling::[A-Za-z:]*(DebugDraw|DebugLine|DrawCollidersSystem)")
+	endif()
+endfunction()
+
+function(_fling_check_no_symbols TARGET DEFINE PATTERN)
 	add_custom_command(TARGET ${TARGET} POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -DBINARY=$<TARGET_FILE:${TARGET}> -DNM=${CMAKE_NM} -DCONFIG=$<CONFIG>
-			-P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/CheckNoProfiler.cmake"
+			-DDEFINE=${DEFINE} "-DPATTERN=${PATTERN}"
+			-P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/CheckCompiledOut.cmake"
 		VERBATIM
 	)
 endfunction()

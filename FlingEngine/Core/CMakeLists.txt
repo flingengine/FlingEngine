@@ -30,6 +30,8 @@ target_compile_definitions(Core PUBLIC
 	WITH_INPUT_RECORDING=$<NOT:$<BOOL:${DEFINE_SHIPPING}>>
 	# The instrumented profiler (FLING_PROFILER in the root CMakeLists.txt): off in shipping builds unless asked for
 	WITH_PROFILER=$<BOOL:${FLING_PROFILER_ENABLED}>
+	# Debug shapes (FLING_DEBUG_DRAW in the root CMakeLists.txt): off in shipping builds unless asked for
+	WITH_DEBUG_DRAW=$<BOOL:${FLING_DEBUG_DRAW_ENABLED}>
 	$<$<BOOL:${DEFINE_SHIPPING}>:FLING_SHIPPING>
 )
 

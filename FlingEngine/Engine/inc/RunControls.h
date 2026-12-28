@@ -95,9 +95,11 @@ namespace Fling
         bool GpuBlend() const { return m_GpuBlend; }
         void SetGpuBlend(bool t_On);
 
+#if WITH_DEBUG_DRAW
         /** Draw the wireframe of each physics collider, as the world has it (World::GetDebugDraw). */
         bool DrawColliders() const;
         void SetDrawColliders(bool t_On);
+#endif
 
         /**
          * Debug only: read the GPU's cull counts back to the CPU. Off at startup, and not a run

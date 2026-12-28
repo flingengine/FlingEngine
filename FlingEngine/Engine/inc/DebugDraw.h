@@ -1,5 +1,7 @@
 #pragma once
 
+#if WITH_DEBUG_DRAW
+
 #include "Ecs/Component.h"
 #include "FlingMath.h"
 #include "FlingTypes.h"
@@ -92,3 +94,5 @@ namespace Fling
         void Sphere(DebugLines& t_Out, const glm::mat4& t_World, float t_Radius, const Style& t_Style);
     } // namespace DebugDraw
 } // namespace Fling
+
+#endif // WITH_DEBUG_DRAW

@@ -9,7 +9,9 @@ namespace Fling
     // in Order::Physics with .Before or .After = SystemOf<PhysicsStepSystem>.
     class PhysicsStepSystem;
 
+#if WITH_DEBUG_DRAW
     // Writes DebugLines in Order::Presentation. Another system that writes them needs an order
-    // against it: .After = SystemOf<DrawCollidersSystem>. It is not in shipping builds.
+    // against it: .After = SystemOf<DrawCollidersSystem>.
     class DrawCollidersSystem;
+#endif
 } // namespace Fling

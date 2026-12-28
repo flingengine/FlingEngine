@@ -726,6 +726,7 @@ namespace Fling
                 Offscreen,
                 ShaderProgram::Create(Shaders::Glow::composite::Desc(), m_LogicalDevice)));
 
+#if WITH_DEBUG_DRAW
             // Debug line pass ------
             // Draws over the lit frame, and tests against the depth of the offscreen pass
             if (t_Conf & PipelineFlags::DEBUG)
@@ -738,6 +739,7 @@ namespace Fling
                     Offscreen,
                     ShaderProgram::Create(Shaders::DebugDraw::debug_line::Desc(), m_LogicalDevice)));
             }
+#endif
 
             m_RenderPipelines.emplace_back(new Fling::RenderPipeline(m_LogicalDevice, m_SwapChain, Subpasses));
         }

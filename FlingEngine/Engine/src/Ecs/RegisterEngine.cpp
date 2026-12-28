@@ -54,8 +54,10 @@ namespace Fling
         t_Modules.Component<InputState>();
         t_Modules.Component<PendingInput>();
         t_Modules.Component<CameraView>();
+#if WITH_DEBUG_DRAW
         t_Modules.Component<DebugLines>();
         t_Modules.Component<DebugDrawSettings>();
+#endif
 
         t_Modules.System<TransformSystem>();
     }

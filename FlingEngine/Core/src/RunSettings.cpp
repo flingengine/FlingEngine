@@ -246,10 +246,11 @@ namespace Fling
         {
             t_Out.Ignored.push_back("--draw-colliders does nothing with --null-render: nothing is drawn");
         }
-#ifdef FLING_SHIPPING
+#if !WITH_DEBUG_DRAW
         else if (t_Options.DrawColliders)
         {
-            t_Out.Ignored.push_back("--draw-colliders does nothing in a shipping build");
+            t_Out.Ignored.push_back(
+                "--draw-colliders does nothing: this build has no debug shapes (-DFLING_DEBUG_DRAW=ON adds them)");
         }
 #endif
         return true;
