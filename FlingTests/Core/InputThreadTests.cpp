@@ -388,6 +388,12 @@ TEST_CASE("Input watermark: with a writer thread, each tick takes exactly the me
             }
         });
 
+    // The reads must overlap the ticks, and a busy machine can start the frame thread late
+    while (PendingReads.load() == 0)
+    {
+        std::this_thread::yield();
+    }
+
     TickInput Tick;
     uint64 Taken = 0;
     uint64 Wrong = 0;
