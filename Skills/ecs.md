@@ -486,16 +486,16 @@ The result is the same, bit for bit, with any number of workers
 (`--workers N`).
 
 The loop chooses how to run. It measures its cost, and a loop that would take
-less than `ParallelMinUs` microseconds (50 by default) stays on the system's
+less than 50 microseconds (`JobSystem::DefaultMinParallelMicroseconds`) stays on the system's
 thread. A longer one is shared, in jobs sized from that cost, and only while
 that is measured to be faster. Timing decides only which thread runs a row,
-never what `fn` gets. Three settings and
+never what `fn` gets. Two flags and
 one call change the choice:
 
 | | |
 | --- | --- |
 | `--workers 0` or `[Engine] Workers=0` | No worker threads: every loop is serial |
-| `--parallel-min-us N` or `[Engine] ParallelMinUs` | The threshold. 0 splits every loop, for tests |
+| `--split-all-loops` | For tests: every loop is shared, however short, so that the split code runs |
 | `ctx.ParallelQuery<Ts...>().RowsPerJob(n)` | Fixed jobs of `n` rows, for a loop whose cost changes a lot from call to call |
 
 A loop that only adds or copies a few numbers is limited by memory and gains

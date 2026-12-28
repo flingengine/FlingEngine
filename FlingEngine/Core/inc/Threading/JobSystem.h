@@ -76,7 +76,7 @@ namespace Fling
             std::atomic<uint64> Rows{0};
         };
 
-        /** 0: every loop is split, whatever it costs (tests of the split use it). */
+        /** For tests: another threshold. 0: every loop is split, whatever it costs (--split-all-loops). */
         void SetMinParallelMicroseconds(const uint32 t_Microseconds)
         {
             m_MinParallelMicroseconds.store(t_Microseconds, std::memory_order_relaxed);

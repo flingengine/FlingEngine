@@ -288,6 +288,18 @@ TEST_CASE("Launch Options", "[Launch Options]")
     }
 }
 
+TEST_CASE("Launch Options: --split-all-loops is off unless it is given", "[Launch Options]")
+{
+    using namespace Fling;
+
+    LaunchOptions Options;
+    String Error;
+    REQUIRE(ParseLaunchArgs({}, Options, Error));
+    REQUIRE_FALSE(Options.SplitAllLoops);
+    REQUIRE(ParseLaunchArgs({"--split-all-loops"}, Options, Error));
+    REQUIRE(Options.SplitAllLoops);
+}
+
 TEST_CASE("Launch Options: offscreen rendering and captures", "[Launch Options]")
 {
     using namespace Fling;

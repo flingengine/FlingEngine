@@ -428,7 +428,10 @@ namespace Fling
         // starts the timeline so tick 1 runs on the first frame, then one tick every N frames.
         // The rate changes only through a SetRate clock command (RunControls::RequestSimHz).
         m_Jobs = std::make_unique<JobSystem>(m_Settings.Workers);
-        m_Jobs->SetMinParallelMicroseconds(m_Settings.ParallelMinUs);
+        if (m_Options.SplitAllLoops)
+        {
+            m_Jobs->SetMinParallelMicroseconds(0);
+        }
         m_World->SetJobSystem(m_Jobs.get());
         if (!m_Options.NullRender)
         {
