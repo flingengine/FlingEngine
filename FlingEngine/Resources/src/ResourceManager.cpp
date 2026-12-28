@@ -3,6 +3,8 @@
 
 namespace Fling
 {
+    FLING_DEFINE_SINGLETON(ResourceManager);
+
     void ResourceManager::Init()
     {
         // Ensure "Current Directory" (relative path) is always the .exe's folder

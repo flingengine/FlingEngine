@@ -1,6 +1,7 @@
 #pragma once
 
 #include "FlingWarnings.h"
+#include "ResourcesAPI.h"
 #include "Singleton.hpp"
 #include "Strings/String.h"
 
@@ -13,6 +14,9 @@ F_WARNING_POP
 
 namespace Fling
 {
+    class FlingConfig;
+    FLING_DECLARE_SINGLETON(RESOURCES_API, FlingConfig);
+
     /**
      * Provide simple access to engine configuration options from an INI file.
      */

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CoreAPI.h"
 #include "FlingTypes.h"
 #include "Input/IInputDeviceInterface.h"
 #include "Input/InputDevice.h"
@@ -19,6 +20,9 @@
 
 namespace Fling
 {
+    class Input;
+    FLING_DECLARE_SINGLETON(CORE_API, Input);
+
     /**
      * The engine's input: it owns the InputMessageHandler (the message queue and the
      * device interfaces), the playback and the recorder. It has no key queries. A fixed

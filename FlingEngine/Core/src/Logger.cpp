@@ -7,6 +7,8 @@
 
 namespace Fling
 {
+    FLING_DEFINE_SINGLETON(Logger);
+
     namespace
     {
         /** The %* pattern flag: the log message, escaped for a JSON string. */

@@ -3,6 +3,8 @@
 
 namespace Fling
 {
+    FLING_DEFINE_SINGLETON(Input);
+
     void Input::Init()
     {
         m_Handler = InputMessageHandler::Create();

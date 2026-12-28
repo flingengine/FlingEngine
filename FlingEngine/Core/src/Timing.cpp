@@ -7,6 +7,8 @@
 
 namespace Fling
 {
+    FLING_DEFINE_SINGLETON(Timing);
+
     std::chrono::high_resolution_clock::time_point sStartTime;
 
     void Timing::Init()

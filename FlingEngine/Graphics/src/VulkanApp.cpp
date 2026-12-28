@@ -98,6 +98,8 @@ namespace
 
 namespace Fling
 {
+    FLING_DEFINE_SINGLETON(VulkanApp);
+
     static_assert(FrameSync::FramesInFlight == VkConfig::MAX_FRAMES_IN_FLIGHT,
                   "FrameSync and the swap chain resources must agree on the frames in flight");
 

@@ -4,6 +4,7 @@
 
 namespace Fling
 {
+    FLING_DEFINE_SINGLETON(FlingConfig);
 
     INIReader FlingConfig::m_IniReader;
 

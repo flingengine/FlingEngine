@@ -2,6 +2,7 @@
 
 #include "Ecs/EntityStorage.h"
 #include "FlingTypes.h"
+#include "GraphicsAPI.h"
 #include "MeshCuller.h"
 #include "PresentMode.h"
 #include "Singleton.hpp"
@@ -54,6 +55,9 @@ namespace Fling
     class IDebugUI;
     class OffscreenSubpass;
     class FrameCapturer;
+
+    class VulkanApp;
+    FLING_DECLARE_SINGLETON(GRAPHICS_API, VulkanApp);
 
     /**
      * Core rendering functionality of the Fling Engine. Controls what Render pipelines

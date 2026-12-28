@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BuildConfig.h"
+#include "CoreAPI.h"
 #include "LaunchOptions.h"
 #include "Platform.h"
 #include "Singleton.hpp"
@@ -20,6 +21,9 @@
 
 namespace Fling
 {
+    class Logger;
+    FLING_DECLARE_SINGLETON(CORE_API, Logger);
+
     /**
      * Singleton class that allows logging to the console as well as async to a file.
      * 			Use the defines to actually log strings out.
