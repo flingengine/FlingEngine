@@ -4,6 +4,12 @@
 
 namespace Fling
 {
+    template <>
+    FlingConfig& Singleton<FlingConfig>::Get()
+    {
+        static FlingConfig Instance;
+        return Instance;
+    }
 
     INIReader FlingConfig::m_IniReader;
 

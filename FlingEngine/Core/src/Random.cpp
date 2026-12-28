@@ -7,6 +7,11 @@
 
 namespace Fling
 {
+    uint32 Random::GetSeed()
+    {
+        return s_Seed;
+    }
+
     uint32 Random::MakeEntropySeed()
     {
         std::random_device SeedSource;

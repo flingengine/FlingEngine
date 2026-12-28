@@ -7,6 +7,7 @@
 #include "Strings/String.h"
 
 #include <functional>
+#include <new>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -84,6 +85,22 @@ namespace Fling
             m_Removed.push_back(RemovedComponentDesc{name, std::move(convert)});
         }
 
+        /** How many types, removed components and errors were added so far. A hot reload keeps those before it. */
+        struct Mark
+        {
+            size_t Types = 0;
+            size_t Removed = 0;
+            size_t Errors = 0;
+        };
+
+        Mark GetMark() const { return Mark{m_Types.size(), m_Removed.size(), m_Errors.size()}; }
+
+        /** Adds what other had when it gave the mark (its systems not: SystemRegistry::AddUpTo). */
+        void AddUpTo(const ModuleRegistration& other, const Mark& mark);
+
+        /** Replaces the types, the removed components and the errors with those of other. Keeps this SystemRegistry. */
+        void TakeFrom(ModuleRegistration&& other);
+
         const std::vector<TypeDesc>& Types() const { return m_Types; }
 
         const std::vector<RemovedComponentDesc>& RemovedComponents() const { return m_Removed; }
@@ -107,6 +124,14 @@ namespace Fling
             desc.Size = std::is_empty_v<T> ? 0 : sizeof(T);
             desc.Align = alignof(T);
             AddRequired(desc, RequiredOf<T>{});
+            desc.MakeOps = &Detail::MakeComponentOps<T>;
+            if constexpr (!std::is_empty_v<T> && std::is_default_constructible_v<T>)
+            {
+                desc.Construct = [](void* raw)
+                {
+                    ::new (raw) T{};
+                };
+            }
 
             if constexpr (IsSingletonComponent<T>)
             {

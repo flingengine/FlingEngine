@@ -7,6 +7,13 @@
 
 namespace Fling
 {
+    template <>
+    Logger& Singleton<Logger>::Get()
+    {
+        static Logger Instance;
+        return Instance;
+    }
+
     namespace
     {
         /** The %* pattern flag: the log message, escaped for a JSON string. */

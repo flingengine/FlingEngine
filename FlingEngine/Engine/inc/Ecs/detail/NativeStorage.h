@@ -16,6 +16,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -98,13 +99,26 @@ namespace Fling::Detail
      */
     ComponentId RegisterComponentType(const ComponentOps& ops);
 
+    /**
+     * Hot reload: give a type that has an id new ops (a new layout, and functions from the
+     * new game library), or register it if it has none. The id does not change. No other
+     * thread may use the type, and every storage that holds values of it must then call
+     * NativeStorage::ReplaceTypes. The old ops stay in memory. A build without hot reload
+     * does not call it.
+     */
+    ComponentId ReplaceComponentType(const ComponentOps& ops);
+
+    /** The id of the type with this saved-name hash, or InvalidComponentId. */
+    ComponentId FindComponentType(uint64 key);
+
     /** The most component types one process can register. RegisterComponentType aborts at one more. */
     inline constexpr ComponentId MaxComponentTypes = 4096;
 
     /**
      * The ops of each registered type, by ComponentId. RegisterComponentType writes an
-     * entry one time, before it gives out the id, and never changes it. So a read
-     * needs no lock, from any thread.
+     * entry one time, before it gives out the id. Only a hot reload changes it
+     * (ReplaceComponentType), with no other thread running. So a read needs no lock,
+     * from any thread.
      */
     extern std::atomic<const ComponentOps*> g_ComponentOps[MaxComponentTypes];
 
@@ -427,6 +441,22 @@ namespace Fling::Detail
         void (*Destroy)(void* value) = nullptr;
     };
 
+    /** One type that a hot reload changed, for NativeStorage::ReplaceTypes. */
+    struct TypeChange
+    {
+        ComponentId Id = InvalidComponentId;
+
+        /** The layout of the values that the storage holds now. */
+        ComponentOps Old;
+
+        /**
+         * Construct the new value at dst (raw memory) from the old value at src, and do not
+         * destroy src. src is null if the old type was a tag. Empty: the layout is the same,
+         * so the values stay where they are.
+         */
+        std::function<void(void* dst, const void* src)> Convert;
+    };
+
     /**
      * Archetype storage in chunks (Plans/ecs-plan.md section 1.2). Entities with the
      * same set of Table and Tag components share an archetype, and its rows live in
@@ -617,6 +647,15 @@ namespace Fling::Detail
         size_t
         RemoveFromAll(ComponentId id, std::span<const ComponentId> required, std::span<const ComponentId> excluded);
 
+        /**
+         * Hot reload: change the values of each type to its new ops, after
+         * ReplaceComponentType. Every entity stays in its archetype, and the rows and the
+         * Sparse values keep their order, so a query visits the entities in the same order as
+         * before. A type with no Convert only gets the new functions. No hooks run. Must not
+         * run while a query is being iterated.
+         */
+        void ReplaceTypes(std::span<const TypeChange> changes);
+
         /** True if any hook is connected for the type, so the storage must call them. */
         bool HasHooks(ComponentId id) const { return id < m_Hooks.size() && m_Hooks[id] != nullptr; }
 
@@ -730,6 +769,15 @@ namespace Fling::Detail
                           std::span<const ComponentId> excluded,
                           ComponentId alsoRequired,
                           ComponentId alsoExcluded);
+
+        /** Set the columns of the archetype from the ops of its types. It must have no chunks. */
+        static void LayOutColumns(Archetype& arch);
+
+        /** Find a type in the archetype that requires a type which is not in it (Archetype::UnmetType). */
+        static void FindUnmetRequirement(Archetype& arch);
+
+        /** ReplaceTypes for one archetype that has a type with a new layout: new chunks, the same rows. */
+        void ConvertArchetype(Archetype& arch, std::span<const TypeChange* const> changeById);
 
         /** The entities of every archetype in m_BulkArchetypes, put in m_BulkEntities. */
         void CollectBulkEntities();

@@ -13,6 +13,11 @@ F_WARNING_POP
 
 namespace Fling
 {
+    class FlingConfig;
+
+    template <>
+    FlingConfig& Singleton<FlingConfig>::Get();
+
     /**
      * Provide simple access to engine configuration options from an INI file.
      */

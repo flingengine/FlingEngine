@@ -18,7 +18,7 @@ It builds on these plans and changes two points in them:
 
 1. **No scripting language.** Gameplay stays in C++. One system compiles in 2.4 s and links as a shared
    library in 0.03 s (RelWithDebInfo, GCC 13, 16 cores, `MoverSystem.cpp`). The full executable takes 4.9 s today.
-   Loading a shared game library is not built, so the total time of a hot reload is not measured.
+   The reload itself takes 10 to 80 ms ([`Docs/hot-reload.md`](../Docs/hot-reload.md)).
 2. **Three speeds of change:** a value (instant), content (spawned live), code (hot reload).
 3. **An edit that the designer asks for is kept.** It changes the running world and the authored level, and it
    can be undone. Changes that gameplay makes still reset on Stop.
@@ -58,7 +58,7 @@ not go in Editor. A panel that has logic of its own is a sign that the logic is 
 | Remote control | None | | `Remote` module, `fling` CLI | |
 | Placement on a surface | None | Pure function in Engine | `spawn --on-surface` | Ghost preview |
 | Fire, smoke | No particles, no transparent pass (emissive surfaces and glow are done) | Graphics, later | | |
-| Hot reload | Shaders, surfaces and materials are done ([`Skills/shaders.md`](../Skills/shaders.md)). For C++: `DynamicLibrary` only | | Engine, Application | A status line |
+| Hot reload | Done: shaders, surfaces and materials ([`Skills/shaders.md`](../Skills/shaders.md)), and C++ game code ([`Docs/hot-reload.md`](../Docs/hot-reload.md)) | | | |
 
 ## Design
 
@@ -182,7 +182,7 @@ What is left is small, and that is the aim:
 | **5** | Edit commands, undo, level write-back | An edit during a pause shows at once, stays after Stop, and replays |
 | **6** | `Remote`, the CLI, the chat hook | **The first full demo:** pause, click, "put a cone here", then "make the FOV narrower" |
 | **7** | `TriggerVolume`, enter and exit, its debug shape | The goal zone is visible, and a ball gives one enter event |
-| **8** | Hot reload | "Score when the ball goes through the goal", with no restart |
+| **8** | Hot reload (built. The demo needs step 7) | "Score when the ball goes through the goal", with no restart |
 | **9** | Transparency, particles, asset library (emissive materials and glow are done) | A campfire looks like a campfire |
 | **10** | TODO: global illumination, so that emissive surfaces light the scene by themselves. It replaces the point lights of the `light` key of a `.mat` file (`EmissiveLight`), which are an estimate | Lava lights a wall with the color that its own shader gives |
 
@@ -193,8 +193,6 @@ needs it.
 
 - **Published types.** A frame system that reads `Collider` makes it a published type, which costs a copy for each change.
   The debug systems must not be in shipping builds.
-- **Hot reload.** `RegisterComponentType` keeps the function pointers of the first registration, so they point into the old
-  library after a reload. They must be replaced, or the old library must stay loaded.
 - **Large meshes.** `ScenePick` tests each triangle. Measure it before adding a tree.
 - **An open port.** Any local program can use it. It needs a token for each session.
 

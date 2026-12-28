@@ -27,6 +27,9 @@ namespace Fling
         // Friend class to the engine so that we can ensure the proper world is setup
         friend class Engine;
 
+        // A hot reload gives the new game its world (World::ReloadGame)
+        friend class World;
+
     public:
         Game(const Game&) = delete;
         Game& operator=(const Game&) = delete;
@@ -77,6 +80,14 @@ namespace Fling
          * cleanup of any persistent data that you may have had throughout the game lifetime.
          */
         virtual void Shutdown(Fling::EntityStorage& t_Reg) = 0;
+
+        /**
+         * Hot reload only (World::ReloadGame): called on the new game object, in place of Init and
+         * OnStartGame, after the world has the new systems and types. The entities are the ones
+         * of the running game. Set the game's member variables here, because the new object
+         * starts with its defaults.
+         */
+        virtual void OnHotReload(Fling::EntityStorage& t_Reg) { (void)t_Reg; }
 
         /**
          * Gets the owning world of this game. You can use the world to add entities to

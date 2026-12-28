@@ -12,3 +12,7 @@ fling_add_module(Application
 
 # The physics provider that FLING_PHYSICS_PROVIDER picked (see FlingEngine/CMakeLists.txt)
 target_link_libraries(Application PRIVATE Fling::DefaultPhysicsProvider)
+
+if(FLING_HOT_RELOAD_ENABLED)
+	target_link_libraries(Application PRIVATE Fling::EngineStamp)
+endif()

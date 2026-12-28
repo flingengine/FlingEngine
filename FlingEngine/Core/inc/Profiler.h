@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreAPI.h"
+#include "FlingLibExports.h"
 #include "FlingTypes.h"
 #include "Strings/String.h"
 
@@ -45,7 +46,7 @@ namespace Fling
     {
         /** What the scopes do now: 0 is nothing. Bit 0: totals (--profile). The other bits: the number of the capture.
          */
-        extern CORE_API std::atomic<uint32> g_ProfilerMode;
+        extern CORE_API FLING_ENGINE_DATA std::atomic<uint32> g_ProfilerMode;
 
         /** One FLING_PROFILE_SCOPE or FLING_PROFILE_COUNTER in the code. */
         struct ProfileSite

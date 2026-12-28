@@ -26,7 +26,7 @@ void PickTargetSystem::FixedUpdate(Context& ctx) const
 - Cost, measured in a Release build: under 1 ns for a scope when the profiler is off, about 50 ns with `--profile`,
   80 to 160 ns in a capture. Do not put a scope inside a loop over thousands of entities: put it around the loop.
 - To see the allocations of your game, call `fling_profile_memory( <target> )` in the CMake file of the
-  executable, as `Sandbox/CMakeLists.txt` does.
+  executable, after `fling_add_game_code`, as `Sandbox/CMakeLists.txt` does.
 
 ## Record a capture
 

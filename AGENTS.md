@@ -26,6 +26,9 @@ platform setup (Vulkan SDK, GLFW, etc.).
   commit `.spv` files. It also generates the C++ side of each shader program.
   Shaders, `.surface` files (the look of a material) and live changes to both:
   [`Skills/shaders.md`](Skills/shaders.md).
+- Hot reload: with a window open, change gameplay code and build only the game library
+  (`cmake --build build --target SandboxGame`). The running game goes on with the new code.
+  Rules for game code and limits: [`Docs/hot-reload.md`](Docs/hot-reload.md).
 - Full detail: [`Skills/building.md`](Skills/building.md).
 
 ## Tests

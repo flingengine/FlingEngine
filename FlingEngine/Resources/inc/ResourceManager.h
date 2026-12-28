@@ -10,6 +10,11 @@
 
 namespace Fling
 {
+    class ResourceManager;
+
+    template <>
+    ResourceManager& Singleton<ResourceManager>::Get();
+
     /**
      * The resource manager handles loading of files off disk. Every Resource has an
      * AssetPath, and is keyed by the AssetId of that path. Each resource is only ever

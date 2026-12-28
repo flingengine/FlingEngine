@@ -20,6 +20,11 @@
 
 namespace Fling
 {
+    class Logger;
+
+    template <>
+    Logger& Singleton<Logger>::Get();
+
     /**
      * Singleton class that allows logging to the console as well as async to a file.
      * 			Use the defines to actually log strings out.

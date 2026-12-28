@@ -145,7 +145,7 @@ namespace Fling
         static uint32 MakeEntropySeed();
 
         /** The seed of the last Init: the run seed (--seed, or the logged entropy seed). Any thread after startup. */
-        static uint32 GetSeed() { return s_Seed; }
+        static uint32 GetSeed();
 
         /**
          * Get a random int in [0, t_max): inclusive of 0, exclusive of t_max.

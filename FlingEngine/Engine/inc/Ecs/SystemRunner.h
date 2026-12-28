@@ -147,6 +147,33 @@ namespace Fling
         /** Calls OnPlayEnd on each system that runs in the role. */
         void PlayEnd(WorldRole role);
 
+        /** As PlayEnd, for the systems of one rate only (a hot reload that restarts the frame side). */
+        void PlayEnd(WorldRole role, UpdateRate rate);
+
+        /** What ReplaceSystems tells the systems about the play session that goes on. */
+        struct ReplaceOptions
+        {
+            /** The rates whose play goes on. A rate that is not in play gets no OnPlayBegin and no OnPlayEnd. */
+            bool FixedPlaying = false;
+            bool VariablePlaying = false;
+            WorldRole Role = WorldRole::Play;
+        };
+
+        /**
+         * Hot reload: go on with the systems of next, between two ticks and two frames. The
+         * tick count, the timeline, the ledger and the singletons stay.
+         *
+         * An instance that is in both registries (the engine's systems) is not called. Each
+         * other old one gets OnDestroy, and each other new one OnCreate. A name that is only in
+         * the old schedule gets OnPlayEnd first, and one that is only in the new schedule gets
+         * OnPlayBegin last. migrate runs between the old and the new: it must make the registry
+         * that this runner was made with equal to next, and change the storage to the new types.
+         */
+        void ReplaceSystems(const SystemRegistry& next,
+                            Schedule schedule,
+                            const ReplaceOptions& options,
+                            const std::function<void()>& migrate);
+
         /**
          * Set the function that fills the input of each fixed tick. The runner calls it once
          * before each tick, into the InputState singleton, before any fixed system runs. It
@@ -265,6 +292,9 @@ namespace Fling
 
         /** The storage that a system's data lives in: simulation for a fixed system, frame otherwise. */
         EntityStorage& StorageOf(uint32 system) const;
+
+        /** Prepare (SystemDesc::Prepare) each system in the simulation storage. */
+        void PrepareSimulation();
 
         /** Prepare (SystemDesc::Prepare) each variable rate system in the frame storage. */
         void PrepareFrameSide();

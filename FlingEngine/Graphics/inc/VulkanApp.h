@@ -55,6 +55,11 @@ namespace Fling
     class OffscreenSubpass;
     class FrameCapturer;
 
+    class VulkanApp;
+
+    template <>
+    VulkanApp& Singleton<VulkanApp>::Get();
+
     /**
      * Core rendering functionality of the Fling Engine. Controls what Render pipelines
      * are available

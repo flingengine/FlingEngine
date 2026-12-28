@@ -48,6 +48,8 @@
 
 namespace Fling
 {
+    class GameReloader;
+
     /**
      * Core engine class of Fling. This is where the core update loop lives
      * along with all startup/shutdown ordering.
@@ -138,6 +140,9 @@ namespace Fling
         /** The frame's input poll (this thread writes the input in every exec mode), then the headless clock step. */
         void PumpInput(float t_DeltaTime);
 
+        /** Before the world's update: --hot-reload-at, and the watch on the game library. */
+        void ReloadChangedGame();
+
 #if WITH_PROFILER
         /** Before a frame: start or stop the capture, for --profile-capture and the profile key. */
         void UpdateProfileCapture();
@@ -177,6 +182,9 @@ namespace Fling
         /** The tick that --frames stops at: one tick every --frames-per-tick frames. 0: no limit. */
         uint64 LastTickOfRun() const;
 
+        /** The tick to stop the ticks at now: the next --hot-reload-at tick, or the last tick of the run. */
+        uint64 NextStopTick() const;
+
         /**
          * Shutdown all engine systems and do any necessary cleanup
          *
@@ -202,6 +210,15 @@ namespace Fling
          * The engine and the world share it, so it lives until both let go.
          */
         std::shared_ptr<Fling::Game> m_GameImpl;
+
+        /** Loads new builds of the game library. Null when hot reload is off. Shared, so the type can stay private. */
+        std::shared_ptr<GameReloader> m_GameReloader;
+
+        /** --hot-reload-at: the ticks that have not come yet. Sorted. */
+        std::vector<uint64> m_PendingHotReloads;
+
+        /** --hot-reload-at: reloads that were refused. The run then fails. */
+        uint32 m_HotReloadsFailed = 0;
 
         /** Optional developer UI (for example the editor). Drawn in the ImGui subpass. */
         std::shared_ptr<Fling::IDebugUI> m_DebugUI;

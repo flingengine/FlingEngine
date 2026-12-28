@@ -23,7 +23,7 @@ namespace Fling
         void Add()
         {
             static_assert(Detail::CheckSystem<T>());
-            m_Systems.push_back(std::make_unique<T>());
+            m_Systems.push_back(std::make_shared<const T>());
         }
 
         /**
@@ -45,6 +45,19 @@ namespace Fling
 
         const ISystem& At(const std::size_t index) const { return *m_Systems[index]; }
 
+        /** How many systems, groups and orders were added so far. A hot reload keeps those before it. */
+        struct Mark
+        {
+            std::size_t Systems = 0;
+            std::size_t Groups = 0;
+            std::size_t Orders = 0;
+        };
+
+        Mark GetMark() const { return Mark{m_Systems.size(), m_Groups.size(), m_Orders.size()}; }
+
+        /** Adds what other had when it gave the mark. The two registries share the system instances. */
+        void AddUpTo(const SystemRegistry& other, const Mark& mark);
+
         /** The description of each system, in the order they were added. */
         std::vector<const SystemDesc*> Descs() const;
 
@@ -52,7 +65,8 @@ namespace Fling
         ScheduleResult BuildSchedule() const;
 
     private:
-        std::vector<std::unique_ptr<ISystem>> m_Systems;
+        /** Shared, so that a hot reload keeps the engine's instances in the next registry. */
+        std::vector<std::shared_ptr<const ISystem>> m_Systems;
         std::vector<const GroupInfo*> m_Groups;
         std::vector<ScheduleOrder> m_Orders;
     };

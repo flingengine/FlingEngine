@@ -81,8 +81,16 @@ endfunction()
 
 # Count the allocations of a game in its profile captures: compiles the global operator new
 # and delete of Core/hooks into TARGET. Only for an executable: a program can have one operator
-# new. The file is empty when the profiler is compiled out.
+# new. The file is empty when the profiler is compiled out. Call it after fling_add_game_code: on
+# Windows the game library calls its own operator new, so it gets the file too.
 function(fling_profile_memory TARGET)
+	if(WIN32 AND TARGET ${TARGET}Game)
+		add_library(${TARGET}GameMemory OBJECT "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../FlingEngine/Core/hooks/ProfilerMemoryHook.cpp")
+		fling_configure_target(${TARGET}GameMemory)
+		target_compile_definitions(${TARGET}GameMemory PRIVATE FLING_GAME_CODE)
+		target_link_libraries(${TARGET}GameMemory PRIVATE Fling::Core)
+		target_sources(${TARGET}Game PRIVATE $<TARGET_OBJECTS:${TARGET}GameMemory>)
+	endif()
 	target_sources(${TARGET} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../FlingEngine/Core/hooks/ProfilerMemoryHook.cpp")
 endfunction()
 
