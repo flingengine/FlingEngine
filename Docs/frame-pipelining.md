@@ -69,8 +69,8 @@ pipelining.
   rare: the buffers grow by doubling.
 - Before the engine frees a model or a texture that a frame may use, call `VulkanApp::WaitForGpuIdle()`
   (`Engine` does this at shutdown).
-- A screenshot copy is recorded in one frame, and the capturer takes it when that frame is done
-  (`VulkanApp::State::m_CaptureFrame`). One copy is in flight at a time.
+- A screenshot copy is recorded in the frame that has the request, never in a later one, and its writer
+  thread takes it when that frame is done (`FrameCapturer::TakeDoneFrames`). Each frame in flight can have a copy.
 
 ## Checking it
 
@@ -84,8 +84,6 @@ pipelining.
   reports `SYNC-HAZARD-*-RACING-*` between the submissions of two frames. The frames are ordered by a
   semaphore chain and by the barrier at the start of the upload, and the layer does not follow that chain
   between batches of one queue. It reports nothing between frames when each submit is followed by a fence wait.
-  It also reports the depth attachment of the final render pass (`WRITE_AFTER_WRITE vs. layout transition`),
-  which has nothing to do with the pipelining.
 - With `--exec threaded` and `--frames-per-tick N`, the frame that a `--screenshot-ticks` capture shows can
   differ from run to run when frames are fast: the game thread and the frames are not locked step by step.
   Compare pictures of runs with the same mode in one build, or use `--frustum-culling off`.

@@ -1,4 +1,5 @@
 #include "FlingPaths.h"
+#include "Json.h"
 #include "Material.h"
 #include "MaterialParams.h"
 #include "ProgramCompiler.h"
@@ -8,8 +9,10 @@
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <glm/gtc/matrix_transform.hpp>
 
 // The parts of surfaces and materials that need no device
 
@@ -175,6 +178,74 @@ TEST_CASE("A material file names a surface, or uses the default one", "[shaders]
     CHECK(Bronze.GetSurface() == Material::DefaultSurface);
     CHECK(Bronze.GetTextures().size() == 4);
     CHECK(Bronze.GetTextures().contains("albedo"));
+}
+
+TEST_CASE("A material file can throw light", "[surface][light]")
+{
+    CHECK_FALSE(Material(AssetPath("Materials/Rust.mat")).GetLight().IsOn());
+    CHECK(Material(AssetPath("Materials/Lava.mat")).GetLight().IsOn());
+
+    const auto Read = [](const StringView t_Light)
+    {
+        EmissiveLight Out;
+        const bool bRead = EmissiveLight::FromJson(Json::Parse(t_Light), Out);
+        CHECK(bRead == Out.IsOn());
+        return Out;
+    };
+    const EmissiveLight Full = Read(R"({ "color": [1, 0.5, 0], "intensity": 3, "range": 2, "offset": [0, 1, 0] })");
+    CHECK(Full.Color == glm::vec3(1.0f, 0.5f, 0.0f));
+    CHECK(Full.Intensity == 3.0f);
+    CHECK(Full.Range == 2.0f);
+    CHECK(Full.Offset == glm::vec3(0.0f, 1.0f, 0.0f));
+    CHECK(Read("{}").Intensity == 1.0f);
+    for (const char* Wrong : {R"({ "color": [1, 1] })",
+                              R"({ "color": "red" })",
+                              R"({ "intensity": -1 })",
+                              R"({ "range": 0 })",
+                              R"({ "colour": [1, 1, 1] })",
+                              "5"})
+    {
+        INFO(Wrong);
+        CHECK_FALSE(Read(Wrong).IsOn());
+    }
+}
+
+TEST_CASE("An emissive mesh gets lights that follow its shape", "[light]")
+{
+    const Aabb Cube{glm::vec3(-1.0f), glm::vec3(1.0f)};
+    EmissiveLight Light;
+    std::vector<PointLight> Out;
+    Light.AddLights(Cube, glm::mat4(1.0f), Out);
+    CHECK(Out.empty());
+
+    Light.Intensity = 6.0f;
+    Light.Range = 4.0f;
+    Light.Offset = {0.0f, 0.5f, 0.0f};
+    const glm::mat4 At = glm::translate(glm::mat4(1.0f), glm::vec3(10.0f, 0.0f, 0.0f));
+    Light.AddLights(Cube, At, Out);
+    REQUIRE(Out.size() == 1);
+    CHECK(Out[0].Pos == glm::vec4(10.0f, 0.5f, 0.0f, 1.0f));
+    CHECK(Out[0].Intensity == 6.0f);
+    CHECK(Out[0].Range == 5.0f);
+
+    // Three times as long as it is wide: one light for each third
+    Out.clear();
+    Light.AddLights(Cube, glm::scale(At, glm::vec3(3.0f, 0.1f, 1.0f)), Out);
+    REQUIRE(Out.size() == 3);
+    CHECK(std::abs(Out[0].Pos.x - 8.0f) < 0.001f);
+    CHECK(std::abs(Out[1].Pos.x - 10.0f) < 0.001f);
+    CHECK(std::abs(Out[2].Pos.x - 12.0f) < 0.001f);
+    CHECK(Out[0].Intensity == 2.0f);
+
+    // A very long mesh, a mesh with no width, and one with unknown bounds
+    Out.clear();
+    Light.AddLights(Cube, glm::scale(At, glm::vec3(100.0f, 1.0f, 1.0f)), Out);
+    CHECK(Out.size() == EmissiveLight::MaxLightsPerMesh);
+    Out.clear();
+    Light.AddLights({glm::vec3(0.0f), glm::vec3(0.0f)}, At, Out);
+    Light.AddLights(Aabb{}, At, Out);
+    REQUIRE(Out.size() == 2);
+    CHECK(Out[1].Pos == glm::vec4(10.0f, 0.5f, 0.0f, 1.0f));
 }
 
 TEST_CASE("Every surface has the engine data of the default surface", "[shaders][surface]")

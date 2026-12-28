@@ -27,6 +27,19 @@ namespace Fling
         return Out;
     }
 
+    VkPipelineColorBlendAttachmentState PipelineState::ScreenBlend()
+    {
+        VkPipelineColorBlendAttachmentState Out = Opaque();
+        Out.blendEnable = VK_TRUE;
+        Out.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        Out.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR;
+        Out.colorBlendOp = VK_BLEND_OP_ADD;
+        Out.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        Out.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        Out.alphaBlendOp = VK_BLEND_OP_ADD;
+        return Out;
+    }
+
     GraphicsPipeline::GraphicsPipeline(std::shared_ptr<ShaderProgram> t_Program,
                                        const PipelineState& t_State,
                                        const VkDevice t_Device,

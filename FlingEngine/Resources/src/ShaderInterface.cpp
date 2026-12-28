@@ -14,7 +14,7 @@ namespace Fling
     namespace
     {
         /** Goes up when the layout of the file changes, so an old file is refused */
-        constexpr int FormatVersion = 1;
+        constexpr int FormatVersion = 2;
         constexpr uint32 SpirvMagic = 0x07230203;
 
         /** 64 bit values are text: other JSON readers keep only 53 bits of a number */
@@ -272,6 +272,7 @@ namespace Fling
         Out.Set("interface", StringView(ToHex(Desc.InterfaceHash())));
         Out.Set("source", StringView(ToHex(SourceHash)));
         Out.Set("maxOffset", MaxOffset);
+        Out.Set("emissive", HasEmissive);
         Out.Set("program", DescToJson(Desc));
         Json Hashes = Json::Array();
         for (const uint64 Hash : CodeHashes)
@@ -300,6 +301,7 @@ namespace Fling
                 ListFromJson<uint64>(In.Get("code"), [](const Json& J) { return FromHex(J.GetString("hash")); });
             t_Out.SourceHash = FromHex(In.GetString("source"));
             t_Out.MaxOffset = In.GetFloat("maxOffset");
+            t_Out.HasEmissive = In.GetBool("emissive");
             if (t_Out.Desc.Stages.empty() || t_Out.CodeHashes.size() != t_Out.Desc.Stages.size() ||
                 t_Out.Desc.InterfaceHash() != FromHex(In.GetString("interface")))
             {

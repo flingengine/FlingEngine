@@ -26,6 +26,7 @@
 #include <cassert>
 #include <chrono>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -272,9 +273,11 @@ namespace Fling
 
         /**
          * Draw an exact blend point on each Play frame that holds its two ticks, or the point of
-         * the frame's time when empty (FrameBlend::SetExactPoint). Presentation only.
+         * the frame's time when empty (FrameBlend::SetExactPoint). While there is a point, no Play
+         * tick after its tick runs, so a slow frame cannot miss its two ticks: set the next point, or
+         * empty, once DrewExactBlendPoint is true. It changes when ticks run, never what they compute.
          */
-        void SetExactBlendPoint(std::optional<BlendPoint> t_Point) { m_Blend.SetExactPoint(t_Point); }
+        void SetExactBlendPoint(std::optional<BlendPoint> t_Point);
 
         /** True if the last frame drew the exact blend point. */
         bool DrewExactBlendPoint() const { return m_Blend.DrewExactPoint(); }
@@ -506,7 +509,7 @@ namespace Fling
         /** Tick thread: the last tick of this session (SetLastTick, a Quit). The largest uint64 when there is none. */
         uint64 LastTickOfSession() const;
 
-        /** Tick thread: how many ticks this wake may run (the last tick, a stamped clock command). */
+        /** Tick thread: how many ticks this wake may run (the last tick, a stamped clock command, a blend point). */
         uint32 TickLimit() const;
 
         /**
@@ -588,6 +591,9 @@ namespace Fling
 
         /** The renderer's interpolation state (frame side only). @see SetInterpolation */
         FrameBlend m_Blend;
+
+        /** The last Play tick that may run until a frame draws the exact blend point. The largest uint64: no point. */
+        std::atomic<uint64> m_ExactBlendTick{std::numeric_limits<uint64>::max()};
 
         /** @see SetTickInputSource */
         TickInputSource m_TickInputSource;

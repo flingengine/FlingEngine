@@ -35,10 +35,12 @@ namespace Fling
         m_Surfaces = std::make_unique<SurfaceLibrary>(m_Program, m_Device, m_Reloader);
 
         // Set the clear values for the G Buffer
-        m_ClearValues.resize(6);
-        m_ClearValues[0].color = m_ClearValues[1].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
-        m_ClearValues[2].color = m_ClearValues[3].color = m_ClearValues[4].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
-        m_ClearValues[5].depthStencil = {1.0f, 0};
+        m_ClearValues.resize(DepthAttachment + 1);
+        for (uint32 i = 0; i < DepthAttachment; ++i)
+        {
+            m_ClearValues[i].color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+        }
+        m_ClearValues[DepthAttachment].depthStencil = {1.0f, 0};
 
         // Build offscreen semaphores -------
         m_OffscreenSemaphores.resize(VkConfig::MAX_FRAMES_IN_FLIGHT);
@@ -172,10 +174,12 @@ namespace Fling
 
         // The view volume of exactly the matrices the shader uses this frame
         m_CameraViewProjection = Frame.projection * Frame.view;
+        m_View = Frustum::FromViewProjection(m_CameraViewProjection);
         {
             FLING_PROFILE_SCOPE("Offscreen.ResolveWorlds");
             ResolveWorlds(t_Snapshot);
         }
+        MakeEmissiveLights(t_Snapshot);
         {
             FLING_PROFILE_SCOPE("Offscreen.Cull");
             CullMeshes(t_Snapshot);
@@ -386,14 +390,40 @@ namespace Fling
         }
     }
 
+    void OffscreenSubpass::MakeEmissiveLights(const RenderSnapshot& t_Snapshot)
+    {
+        FLING_PROFILE_SCOPE("Offscreen.EmissiveLights");
+        m_EmissiveLights.clear();
+        m_LightReach = 0.0f;
+        for (size_t i = 0; i < t_Snapshot.Meshes.size() && i < m_ItemSlots.size(); ++i)
+        {
+            const GpuMesh& Mesh = m_GpuMeshes[m_ItemSlots[i]];
+            if (!IsDrawable(Mesh) || !Mesh.MeshMaterial->GetLight().IsOn())
+            {
+                continue;
+            }
+            const EmissiveLight& Light = Mesh.MeshMaterial->GetLight();
+            m_LightReach = std::max(m_LightReach, Light.Range + glm::length(Light.Offset));
+            // Not m_Worlds: it has no matrix for a mesh that the GPU blends
+            Light.AddLights(Mesh.MeshModel->GetLocalBounds(),
+                            t_Snapshot.Meshes[i].ResolveWorld(t_Snapshot.BlendAlpha),
+                            m_EmissiveLights);
+        }
+        // The number of lights has a limit, so do not spend it on light that no pixel can get
+        std::erase_if(m_EmissiveLights,
+                      [this](const PointLight& t_Light)
+                      { return !m_View.IntersectsWorldBox(glm::vec3(t_Light.Pos), glm::vec3(t_Light.Range)); });
+    }
+
     void OffscreenSubpass::CullMeshes(const RenderSnapshot& t_Snapshot)
     {
         // A change of the visible set needs no new recording: WriteDrawCommands gives each
         // recorded indirect draw its instance count (0 or 1) for this frame
-        const Frustum& View = m_View = Frustum::FromViewProjection(m_CameraViewProjection);
+        const Frustum& View = m_View;
         m_Culler.Cull(t_Snapshot.Meshes, m_ItemSlots, m_Worlds, m_FrustumCulling ? &View : nullptr);
-        // The next frame's Graphics.PublishSnapshot skips the blend of what is far outside this view
-        PreCullView::Set(m_FrustumCulling ? &View : nullptr, m_MaxOffset);
+        // The next frame's Graphics.PublishSnapshot skips the blend of what is far outside this view. The light of a
+        // mesh can come into the view from farther away than the mesh
+        PreCullView::Set(m_FrustumCulling ? &View : nullptr, std::max(m_MaxOffset, m_LightReach));
     }
 
     void OffscreenSubpass::WriteOcclusionSlots(const RenderSnapshot& t_Snapshot)
@@ -446,8 +476,7 @@ namespace Fling
 
     void OffscreenSubpass::SetOcclusionDepth()
     {
-        // The depth is the last attachment of the offscreen frame buffer
-        FrameBufferAttachment* Depth = m_OffscreenFrameBuf->GetAttachmentAtIndex(5);
+        FrameBufferAttachment* Depth = m_OffscreenFrameBuf->GetAttachmentAtIndex(DepthAttachment);
         assert(Depth);
         m_Occlusion->SetDepth(Depth->GetViewHandle(),
                               m_OffscreenFrameBuf->GetWidth(),
@@ -582,11 +611,13 @@ namespace Fling
         // Every drawable slot is recorded, in view or not: its indirect command's instance
         // count, written each frame, decides whether it draws
         m_DrawOrder.clear();
+        m_HasEmissive = false;
         for (uint32 Slot = 0; Slot < m_GpuMeshes.size(); ++Slot)
         {
             if (IsDrawable(m_GpuMeshes[Slot]))
             {
                 m_DrawOrder.push_back(Slot);
+                m_HasEmissive |= m_GpuMeshes[Slot].Shading->GetSurface()->HasEmissive;
             }
         }
         const String& Default = m_Program->GetDesc().Name;
@@ -712,7 +743,7 @@ namespace Fling
 
         AttachmentCreateInfo attachmentInfo = {};
 
-        // Four attachments (3 color, 1 depth)
+        // Six attachments (5 color, 1 depth). The size of a pixel is what this pass costs most: 28 bytes of color
         attachmentInfo.Width = Extents.width;
         attachmentInfo.Height = Extents.height;
         attachmentInfo.LayerCount = 1;
@@ -732,12 +763,16 @@ namespace Fling
         attachmentInfo.Format = VK_FORMAT_R8G8B8A8_UNORM;
         m_OffscreenFrameBuf->AddAttachment(attachmentInfo);
 
-        // Attachment 3: Metal
+        // Attachment 3: Metal (x) and roughness (y)
         attachmentInfo.Format = VK_FORMAT_R8G8B8A8_UNORM;
         m_OffscreenFrameBuf->AddAttachment(attachmentInfo);
 
-        // Attachment 4: Roughness
-        attachmentInfo.Format = VK_FORMAT_R8G8B8A8_UNORM;
+        // Attachment 4: Emissive. A float format, because its light can be more than 1. The first has half the size,
+        // and nearly every GPU can draw to it. Every GPU can draw to the second
+        attachmentInfo.Format = GraphicsHelpers::FindSupportedFormat(
+            {VK_FORMAT_B10G11R11_UFLOAT_PACK32, VK_FORMAT_R16G16B16A16_SFLOAT},
+            VK_IMAGE_TILING_OPTIMAL,
+            VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
         m_OffscreenFrameBuf->AddAttachment(attachmentInfo);
 
         // Depth attachment
@@ -748,7 +783,7 @@ namespace Fling
 
         PhysDevice->GetSupportedDepthFormat(&attDepthFormat);
 
-        // Attachment 3: Depth
+        // Attachment 5: Depth
         attachmentInfo.Format = attDepthFormat;
         // Sampled, so that the occlusion culling pass can build a depth pyramid from it
         attachmentInfo.Usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;

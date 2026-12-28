@@ -1,0 +1,33 @@
+#version 450
+
+// One step up of the glow (GlowSubpass): add the next smaller, wider image to this one, with a small blur that hides
+// its pixels.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D source;
+layout(set = 0, binding = 1, rgba16f) uniform image2D target;
+
+void main()
+{
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 size = imageSize(target);
+    if (pixel.x >= size.x || pixel.y >= size.y)
+    {
+        return;
+    }
+    const vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+    const vec2 t = 1.0 / vec2(textureSize(source, 0));
+
+    vec3 sum = textureLod(source, uv, 0.0).rgb * 4.0;
+    sum += textureLod(source, uv + t * vec2(-1, 0), 0.0).rgb * 2.0;
+    sum += textureLod(source, uv + t * vec2(1, 0), 0.0).rgb * 2.0;
+    sum += textureLod(source, uv + t * vec2(0, -1), 0.0).rgb * 2.0;
+    sum += textureLod(source, uv + t * vec2(0, 1), 0.0).rgb * 2.0;
+    sum += textureLod(source, uv + t * vec2(-1, -1), 0.0).rgb;
+    sum += textureLod(source, uv + t * vec2(1, -1), 0.0).rgb;
+    sum += textureLod(source, uv + t * vec2(-1, 1), 0.0).rgb;
+    sum += textureLod(source, uv + t * vec2(1, 1), 0.0).rgb;
+
+    imageStore(target, pixel, vec4(imageLoad(target, pixel).rgb + sum / 16.0, 1.0));
+}

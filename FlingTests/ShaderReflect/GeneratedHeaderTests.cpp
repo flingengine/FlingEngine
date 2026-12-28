@@ -50,12 +50,14 @@ TEST_CASE("The generated header is the same on every platform", "[shaders]")
     File.CodeHashes = {ShaderCodeHash(Vertex), ShaderCodeHash(Fragment)};
     File.SourceHash = 0xFEDCBA9876543210ull;
     File.MaxOffset = 1.25f;
+    File.HasEmissive = true;
     ProgramFile Read;
     REQUIRE(ProgramFile::FromText(File.ToText(), Read, Error));
     CHECK(Read.Desc == Desc);
     CHECK(Read.CodeHashes == File.CodeHashes);
     CHECK(Read.SourceHash == File.SourceHash);
     CHECK(Read.MaxOffset == File.MaxOffset);
+    CHECK(Read.HasEmissive);
 }
 
 TEST_CASE("A damaged program file is refused", "[shaders]")

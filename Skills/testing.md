@@ -207,7 +207,7 @@ load it.
 | `--resolution WxH` | The size of the frames (`--offscreen`) or of the window. Overrides `[Engine] WindowWidth` and `WindowHeight`. A window is still made smaller to fit the screen's work area; offscreen frames are always this size |
 | `--screenshot F` | Save the frame as a PNG file `F`. Works with `--offscreen` and with a window (then the editor UI is in the image too). Not with `--null-render` |
 | `--screenshot-ticks L` | Save the first frame that shows each of these ticks. Without it: the last tick of the run (`--frames` is then required). The log line `Saved the frame of tick N (it shows tick M), WxH, to F` says which tick the frame shows |
-| `--screenshot-blend L` | Save exact blend points, a comma list of `TICK:FACTOR` such as `20:0.5,60:0.25`: the first frame that holds ticks `TICK - 1` and `TICK` draws them blended by `FACTOR` (0 to 1) and is saved. The same point gives the same pixels in every exec mode and at any frame rate (GPU blend and `--gpu-blend off` differ from each other in the last bit). Not with `--screenshot-ticks`. CTest `Sandbox: offscreen blend points` (with `FLING_TEST_OFFSCREEN=ON`) |
+| `--screenshot-blend L` | Save exact blend points, a comma list of `TICK:FACTOR` such as `20:0.5,60:0.25`: the first frame that holds ticks `TICK - 1` and `TICK` draws them blended by `FACTOR` (0 to 1) and is saved. The ticks wait for that frame, so a busy machine does not miss a point. The same point gives the same pixels in every exec mode and at any frame rate (GPU blend and `--gpu-blend off` differ from each other in the last bit). Not with `--screenshot-ticks`. CTest `Sandbox: offscreen blend points` (with `FLING_TEST_OFFSCREEN=ON`) |
 
 File names: with one tick the path is used as it is. With more than one, `_tick<N>` goes
 before the extension. `{tick}` in the path puts the tick where you want it
@@ -257,7 +257,7 @@ reason; a request still waiting when the run ends fails too. `--screenshot` uses
 Use it for tools, tests and debugging, not to feed results back into the simulation: the
 callback arrives on the main thread, out of step with the ticks.
 
-Cost: nothing when nobody asks, and no stall when somebody does (`FrameCapturer` in
+Cost: nothing when nobody asks, and no stall for a single capture (`FrameCapturer` in
 `Graphics/src/FrameCapture.h`):
 
 - A frame with no request does two atomic loads (`Screenshot::HasPending()`, and "any
@@ -265,7 +265,9 @@ Cost: nothing when nobody asks, and no stall when somebody does (`FrameCapturer`
   are made on the first capture only.
 - The frame of a capture records one more barrier and a `vkCmdCopyImageToBuffer` into its
   own command buffer, after the render pass. That is GPU work in the frame's submit; the
-  CPU does not wait for it, and the swap chain is never made again.
+  CPU does not wait for it, and the swap chain is never made again. A request always gets the
+  frame it was made in. Captures in many frames one after the other can use all staging buffers:
+  then the frame waits until the writer has read one.
 - After the frame's fence, the staging buffer goes to the `Screenshot Writer` thread,
   which converts the pixels, encodes the PNG once and writes it to each requested path.
   The main thread copies nothing. At 1920x1080 on llvmpipe the encode takes about a second

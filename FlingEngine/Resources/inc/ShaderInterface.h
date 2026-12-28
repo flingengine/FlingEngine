@@ -223,6 +223,9 @@ namespace Fling
         /** For a surface: how far it can move a vertex, in world units (#pragma fling max_offset) */
         float MaxOffset = 0.0f;
 
+        /** For a surface: it can give light by itself (SurfaceSource::HasEmissive) */
+        bool HasEmissive = false;
+
         /** The text of the file. The same input gives the same text on every platform. */
         RESOURCES_API String ToText() const;
 

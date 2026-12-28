@@ -301,8 +301,8 @@ void Surface(in SurfaceInput i, inout SurfaceOutput o)
 - **Determinism.** A file change arrives at an unpredictable time, so live update is off in `--unattended` runs. Those
   runs also wait for every surface to compile before the first frame, so a screenshot never shows the fallback.
 
-Limits: the G-buffer has only position, normal, albedo, metal and roughness, and it is opaque. A surface
-cannot glow or be transparent until the renderer can (item 9 in [`live-iteration.md`](live-iteration.md)).
+Limits: the G-buffer has only position, normal, albedo, metal, roughness and emissive light, and it is opaque. A
+surface cannot be transparent until the renderer can (item 9 in [`live-iteration.md`](live-iteration.md)).
 
 #### Surfaces that move vertices
 

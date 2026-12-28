@@ -1,0 +1,78 @@
+// Lava: a dark crust with hot cracks that move and pulse. An example of Emissive, the light that a surface gives by
+// itself, with a glow around it (Skills/shaders.md).
+
+layout(set = 1, binding = 0) uniform Params
+{
+    vec3 crustColor;
+    // The size of the plates of crust: more is smaller
+    float scale;
+    vec3 hotColor;
+    // How bright the hottest part is. Over 1 it glows more and turns to white
+    float heat;
+    // 0: no cracks, 1: almost no crust
+    float cracks;
+    // How fast it moves, in plates in one second
+    float speed;
+} params;
+
+vec3 Hash(const vec3 p)
+{
+    vec3 q = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yxz + 33.33);
+    return fract((q.xxy + q.yxx) * q.zyx);
+}
+
+float Noise(const vec3 p)
+{
+    const vec3 cell = floor(p);
+    const vec3 f = smoothstep(0.0, 1.0, fract(p));
+    const vec4 near = vec4(Hash(cell).x, Hash(cell + vec3(1, 0, 0)).x, Hash(cell + vec3(0, 1, 0)).x, Hash(cell + vec3(1, 1, 0)).x);
+    const vec4 far = vec4(Hash(cell + vec3(0, 0, 1)).x,
+                          Hash(cell + vec3(1, 0, 1)).x,
+                          Hash(cell + vec3(0, 1, 1)).x,
+                          Hash(cell + vec3(1, 1, 1)).x);
+    const vec4 z = mix(near, far, f.z);
+    const vec2 y = mix(z.xy, z.zw, f.y);
+    return mix(y.x, y.y, f.x);
+}
+
+// How far a point is from the edge between two plates. Each plate has a center that moves around in its own cell
+float EdgeDistance(const vec3 p, const float time)
+{
+    const vec3 cell = floor(p);
+    float first = 8.0;
+    float second = 8.0;
+    for (int x = -1; x <= 1; ++x)
+    {
+        for (int y = -1; y <= 1; ++y)
+        {
+            for (int z = -1; z <= 1; ++z)
+            {
+                const vec3 other = cell + vec3(x, y, z);
+                const vec3 center = other + 0.5 + 0.35 * sin(time + 6.2831853 * Hash(other));
+                const float d = distance(p, center);
+                second = min(second, max(first, d));
+                first = min(first, d);
+            }
+        }
+    }
+    return second - first;
+}
+
+void Surface(in SurfaceInput i, inout SurfaceOutput o)
+{
+    const float time = i.Time * params.speed;
+    // Never below 0, where the pattern of Hash repeats in a mirror
+    vec3 p = i.WorldPos * params.scale + 100.0;
+    // Bend the edges, so that they do not look like straight lines
+    p += 0.45 * (vec3(Noise(p * 2.0), Noise(p * 2.0 + 17.0), Noise(p * 2.0 + 41.0)) - 0.5);
+
+    const float grain = Noise(p * 7.0);
+    const float width = params.cracks * (0.35 + 0.65 * Noise(p * 0.8 + vec3(0.0, time * 0.5, 0.0)));
+    const float hot = 1.0 - smoothstep(0.0, width + 0.001, EdgeDistance(p, time) + 0.08 * (grain - 0.5));
+
+    o.Albedo = params.crustColor * (0.5 + grain);
+    o.Roughness = mix(0.95, 0.5, hot);
+    // The center of a crack is hotter than its sides: a cool part is darker and more red
+    o.Emissive = params.heat * pow(params.hotColor, vec3(2.0 - hot)) * hot * hot;
+}

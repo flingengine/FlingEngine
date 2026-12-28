@@ -56,6 +56,19 @@ namespace Fling
             bool IsFound() const { return Begin != String::npos; }
         };
 
+        bool HasWord(const StringView t_Code, const StringView t_Word)
+        {
+            for (size_t At = t_Code.find(t_Word); At != StringView::npos; At = t_Code.find(t_Word, At + 1))
+            {
+                const size_t End = At + t_Word.size();
+                if ((At == 0 || !IsWord(t_Code[At - 1])) && (End == t_Code.size() || !IsWord(t_Code[End])))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /** Find "void t_Name(...) { ... }" in a text with no comments */
         bool FindFunction(const StringView t_Code, const StringView t_Name, Range& t_Out)
         {
@@ -214,6 +227,8 @@ namespace Fling
                               "units: #pragma fling max_offset 1.0 (0 when it changes only the normal)");
             return false;
         }
+
+        t_Out.HasEmissive = HasWord(Code, "Emissive") || HasWord(Code, "include");
 
         // Each stage gets only its own function: Surface can use dFdx, which a vertex shader does not have
         String FragmentCode = Text;

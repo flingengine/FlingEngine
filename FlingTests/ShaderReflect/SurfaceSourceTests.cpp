@@ -88,6 +88,25 @@ TEST_CASE("A surface goes into both templates", "[shaders][surface]")
     CHECK(CompileErrors("void Surface(in SurfaceInput i, inout SurfaceOutput o) { o.Albedo = vec3(1); }").empty());
 }
 
+TEST_CASE("A surface that can give light is found", "[shaders][surface]")
+{
+    const auto Gives = [](const StringView t_Line, const StringView t_Before = "")
+    {
+        const Assembled A = Assemble(String(t_Before) + "void Surface(in SurfaceInput i, inout SurfaceOutput o) { " +
+                                     String(t_Line) + " }");
+        INFO(A.Error);
+        REQUIRE(A.Ok);
+        return A.Source.HasEmissive;
+    };
+    CHECK(Gives("o.Emissive = vec3(1);"));
+    CHECK(Gives("o . Emissive.r = 1.0;"));
+    // The other file can have it
+    CHECK(Gives("Shared(o);", "#include \"Shared.glsl\"\n"));
+    CHECK_FALSE(Gives("o.Albedo = vec3(1);"));
+    CHECK_FALSE(Gives("o.Albedo = vec3(1); // o.Emissive = vec3(1);\n"));
+    CHECK_FALSE(Gives("float NotEmissive = 1.0; float Emissive2 = 1.0;"));
+}
+
 TEST_CASE("An error in a surface has the file and line of the surface", "[shaders][surface]")
 {
     String Wrong(Moves);

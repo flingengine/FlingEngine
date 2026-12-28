@@ -48,6 +48,19 @@ namespace Fling
 
         FrameBuffer* GetOffscreenFrameBuffer() const { return m_OffscreenFrameBuf; }
 
+        /** The index of the image with SurfaceOutput.Emissive in the offscreen frame buffer */
+        static constexpr uint32 EmissiveAttachment = 4;
+        static constexpr uint32 DepthAttachment = 5;
+
+        /**
+         * The lights that the emissive meshes of this frame throw (EmissiveLight), without those that reach nothing
+         * in the view. Made in Draw.
+         */
+        const std::vector<PointLight>& GetEmissiveLights() const { return m_EmissiveLights; }
+
+        /** True when a mesh of the scene has a surface that can give light (Surface::HasEmissive), in view or not */
+        bool HasEmissive() const { return m_HasEmissive; }
+
         void Draw(CommandBuffer& t_CmdBuf,
                   uint32 t_ActiveSwapImage,
                   const RenderSnapshot& t_Snapshot,
@@ -137,7 +150,10 @@ namespace Fling
         /** Give the culler the bounds of a mesh, and how far its surface can move a vertex */
         void SetCullBounds(uint32 t_Slot);
 
-        /** Make m_DrawOrder: every drawable slot, by surface (the default surface first, then by path), then by slot */
+        /**
+         * Make m_DrawOrder: every drawable slot, by surface (the default surface first, then by path), then by slot.
+         * Also sets m_HasEmissive.
+         */
         void SortDraws();
 
         void CreateMeshDescriptorSet(GpuMesh& t_Mesh);
@@ -153,6 +169,9 @@ namespace Fling
          * snapshot's world matrices. A change of the visible set does not record again.
          */
         void CullMeshes(const RenderSnapshot& t_Snapshot);
+
+        /** Make m_EmissiveLights and m_LightReach */
+        void MakeEmissiveLights(const RenderSnapshot& t_Snapshot);
 
         /** True if this frame blends the moving meshes on the GPU (the setting is on and the cull pass runs) */
         bool GpuBlendActive() const { return m_GpuBlend && OcclusionActive(); }
@@ -258,6 +277,15 @@ namespace Fling
 
         /** @see SortDraws */
         std::vector<uint32> m_DrawOrder;
+
+        /** @see GetEmissiveLights */
+        std::vector<PointLight> m_EmissiveLights;
+
+        /** The farthest that the light of a material in use goes from its mesh */
+        float m_LightReach = 0.0f;
+
+        /** @see HasEmissive */
+        bool m_HasEmissive = false;
 
         /** The farthest that a surface in use moves a vertex */
         float m_MaxOffset = 0.0f;

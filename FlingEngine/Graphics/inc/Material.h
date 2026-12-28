@@ -2,6 +2,7 @@
 
 #include "GraphicsAPI.h"
 #include "JsonFile.h"
+#include "Lighting/EmissiveLight.h"
 #include "Strings/String.h"
 
 #include <initializer_list>
@@ -21,6 +22,8 @@ namespace Fling
      *       "params": { "rustColor": [0.5, 0.2, 0.1, 1.0], "amount": 0.7 },
      *       "textures": { "baseMap": "Textures/Metal.png" }
      *     }
+     *
+     * A material that gives light can also have a "light": see EmissiveLight.
      *
      * A file with no "surface" uses Materials/Default.surface, whose textures are the keys "albedo", "normal", "metal"
      * and "rough" of the file itself.
@@ -61,6 +64,10 @@ namespace Fling
         const Params& GetParams() const { return m_Params; }
         const Textures& GetTextures() const { return m_Textures; }
 
+        /** The light that each mesh with this material throws on its surroundings. Off when the file has no "light". */
+        const EmissiveLight& GetLight() const { return m_Light; }
+        void SetLight(const EmissiveLight& t_Light) { m_Light = t_Light; }
+
         /**
          * Set a parameter of the surface. Every mesh with this material changes. The cost is one small write: nothing
          * compiles, and nothing is recorded again.
@@ -90,10 +97,12 @@ namespace Fling
     private:
         /** Take the values of m_JsonData */
         void ReadValues();
+        void ReadLight();
 
         String m_Surface;
         Params m_Params;
         Textures m_Textures;
+        EmissiveLight m_Light;
         uint32 m_ParamVersion = 1;
         uint32 m_BindingVersion = 1;
 

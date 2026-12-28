@@ -53,9 +53,6 @@ namespace Fling
          */
         uint64 m_FrameNumber = 0;
 
-        /** The frame that a screenshot copy was recorded in, whose fence has not been seen yet. -1: none. */
-        int64 m_CaptureFrame = -1;
-
 #if WITH_SHADER_RELOAD
         /** Compiles the shaders that change. Null when SetShaderReload is off. */
         std::unique_ptr<ShaderReloader> m_Reloader;
