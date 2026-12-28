@@ -47,8 +47,6 @@ namespace Fling
         static constexpr const char* FrustumCullingKey = "FrustumCulling";
         static constexpr const char* OcclusionCullingKey = "OcclusionCulling";
         static constexpr const char* GpuBlendKey = "GpuBlend";
-        static constexpr const char* WorkersKey = "Workers";
-        static constexpr const char* ParallelMinUsKey = "ParallelMinUs";
 
         String Exec;
         String SimHz;
@@ -58,8 +56,6 @@ namespace Fling
         String FrustumCulling;
         String OcclusionCulling;
         String GpuBlend;
-        String Workers;
-        String ParallelMinUs;
 
         /**
          * Each key's text from t_GetKey, which returns the text of one [Engine] key, or empty
@@ -75,9 +71,7 @@ namespace Fling
                                      .Interpolation = t_GetKey(InterpolationKey),
                                      .FrustumCulling = t_GetKey(FrustumCullingKey),
                                      .OcclusionCulling = t_GetKey(OcclusionCullingKey),
-                                     .GpuBlend = t_GetKey(GpuBlendKey),
-                                     .Workers = t_GetKey(WorkersKey),
-                                     .ParallelMinUs = t_GetKey(ParallelMinUsKey)};
+                                     .GpuBlend = t_GetKey(GpuBlendKey)};
         }
     };
 
@@ -97,8 +91,6 @@ namespace Fling
      * | FrustumCulling | [Engine] FrustumCulling | --frustum-culling | on |
      * | OcclusionCulling | [Engine] OcclusionCulling | --occlusion-culling | on |
      * | GpuBlend | [Engine] GpuBlend | --gpu-blend | on |
-     * | Workers | [Engine] Workers | --workers | JobSystem::DefaultWorkerCount, 0 to 63 |
-     * | ParallelMinUs | [Engine] ParallelMinUs | --parallel-min-us | 50, 0 to 1000000 |
      *
      * The values here do not change after startup. The GPU Options window changes VSync, the
      * frame cap, the simulation rate, interpolation, frustum culling and occlusion culling while the game runs;
@@ -158,20 +150,6 @@ namespace Fling
          */
         bool GpuBlend = true;
         SettingSource GpuBlendSource = SettingSource::Default;
-
-        /**
-         * The worker threads of the job system, which the parallel loops of systems use. 0:
-         * each loop runs on the thread of its system. It changes only how long a run takes.
-         */
-        uint32 Workers = 0;
-        SettingSource WorkersSource = SettingSource::Default;
-
-        /**
-         * A parallel loop that is estimated to take fewer microseconds than this runs on
-         * one thread (JobSystem::MinParallelMicroseconds). 0: every loop is split.
-         */
-        uint32 ParallelMinUs = 0;
-        SettingSource ParallelMinUsSource = SettingSource::Default;
 
         /** The refresh rate of the window's monitor at startup (ResolveFrameCap). Empty when not known, and headless.
          */
