@@ -60,6 +60,13 @@ namespace Fling
         /** A quaternion saved as [x, y, z, w]. */
         glm::quat GetQuat(StringView key, const glm::quat& def = glm::quat(1.f, 0.f, 0.f, 0.f)) const;
 
+        /**
+         * The numbers of a key that holds a number, a bool (0 or 1), or a list of these of any length.
+         *
+         * @return False, and no change of out, when the key is missing or holds anything else
+         */
+        bool GetNumbers(StringView key, std::vector<double>& out) const;
+
         void Set(StringView key, const glm::vec2& v);
 
         void Set(StringView key, const glm::vec3& v);

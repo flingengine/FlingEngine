@@ -1,0 +1,10 @@
+// Shown on a mesh whose own surface does not compile, or is not compiled yet: a pattern that nobody makes on
+// purpose. It has no parameters and no textures.
+
+void Surface(in SurfaceInput i, inout SurfaceOutput o)
+{
+    const vec3 cell = floor(i.WorldPos * 4.0 + 0.001);
+    const bool dark = mod(cell.x + cell.y + cell.z, 2.0) < 0.5;
+    o.Albedo = dark ? vec3(0.02) : vec3(1.0, 0.0, 1.0);
+    o.Roughness = 1.0;
+}

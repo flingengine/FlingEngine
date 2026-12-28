@@ -45,12 +45,16 @@ namespace Fling
          * The latest world matrix of an entity that is far outside the last frame's view (see
          * PreCullView): the blend is left out, and the published LocalToWorld is drawn. The
          * radius is twice the largest scale of a unit mesh, plus one, so a big mesh whose
-         * centre is off screen is still blended. Returns false when the entity is near the
-         * view, or there is no view or no LocalToWorld yet.
+         * centre is off screen is still blended, and a surface that moves its vertices adds its limit. Returns false
+         * when the entity is near the view, or there is no view or no LocalToWorld yet.
          */
         template <typename Ctx>
-        bool
-        LatestIfFarOutside(Ctx& ctx, const Frustum* view, const Entity entity, glm::mat4& outWorld, uint32& outVersion)
+        bool LatestIfFarOutside(Ctx& ctx,
+                                const Frustum* view,
+                                const float margin,
+                                const Entity entity,
+                                glm::mat4& outWorld,
+                                uint32& outVersion)
         {
             if (view == nullptr)
             {
@@ -64,7 +68,7 @@ namespace Fling
             const glm::mat4& m = world->Value;
             const float scale = glm::max(glm::length(glm::vec3(m[0])),
                                          glm::max(glm::length(glm::vec3(m[1])), glm::length(glm::vec3(m[2]))));
-            if (!PreCullView::IsFarOutside(*view, glm::vec3(m[3]), 2.0f * scale + 1.0f))
+            if (!PreCullView::IsFarOutside(*view, glm::vec3(m[3]), 2.0f * scale + 1.0f + margin))
             {
                 return false;
             }
@@ -109,6 +113,7 @@ namespace Fling
                            const Transform& transform,
                            const MeshRenderer& mesh,
                            const Frustum* view,
+                           const float margin,
                            const float alpha,
                            MeshDrawItem& item)
         {
@@ -116,7 +121,7 @@ namespace Fling
             item.Mesh = mesh.Mesh;
             item.Material = mesh.Material;
             item.HasBlend = false;
-            if (LatestIfFarOutside(ctx, view, entity, item.World, item.WorldVersion))
+            if (LatestIfFarOutside(ctx, view, margin, entity, item.World, item.WorldVersion))
             {
                 return;
             }
@@ -153,7 +158,14 @@ namespace Fling
         snapshot.DirectionalLights.clear();
         ++snapshot.Frame;
         snapshot.BlendAlpha = alpha;
+        // From the ticks, never from the clock: one blend point always gives one time
+        const RealFrameTime& time = ctx.Singleton<const RealFrameTime>();
+        const double from = static_cast<double>(time.BlendFrom.ElapsedNs) * 1e-9;
+        const double to = static_cast<double>(time.BlendTo.ElapsedNs) * 1e-9;
+        snapshot.Time = static_cast<float>(from + (to - from) * static_cast<double>(alpha));
+        // Both are read here, before the meshes are shared by the workers
         const Frustum* view = PreCullView::Get();
+        const float margin = PreCullView::Margin();
 
         {
             // Item i is the i-th mesh of the query, whichever thread makes it. Grow only: the items
@@ -166,12 +178,12 @@ namespace Fling
             }
             MeshDrawItem* items = snapshot.Meshes.data();
             meshes.ForEach(
-                [items, view, alpha](auto& chunk)
+                [items, view, margin, alpha](auto& chunk)
                 {
                     size_t index = chunk.FirstIndex();
                     for (auto [entity, transform, mesh] : chunk)
                     {
-                        WriteMeshItem(chunk, entity, transform, mesh, view, alpha, items[index++]);
+                        WriteMeshItem(chunk, entity, transform, mesh, view, margin, alpha, items[index++]);
                     }
                 });
         }

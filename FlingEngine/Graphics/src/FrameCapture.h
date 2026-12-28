@@ -2,6 +2,7 @@
 
 #include "FlingTypes.h"
 #include "FlingVulkan.h"
+#include "FrameSync.h"
 #include "Screenshot.h"
 #include "Strings/String.h"
 #include "Threading/ThreadQueue.h"
@@ -42,14 +43,18 @@ namespace Fling
      *  1. RecordCopy (main thread, in the frame): when a request waits, the frame's own command
      *     buffer copies the finished image into a staging buffer, after the render pass. That
      *     is GPU work in the same submit; the CPU does not wait for it.
-     *  2. OnFrameDone (main thread, after the frame's fence): the copy is done, so the staging
-     *     buffer goes to the writer thread. Nothing is copied on the main thread.
+     *  2. TakeDoneFrames (main thread, after the fence of a frame slot): the copies of the frames
+     *     that are done go to the writer thread. Nothing is copied on the main thread.
      *  3. The writer thread converts the pixels, encodes the PNG once, writes each file, and
      *     frees the staging buffer for the next capture.
      *  4. DeliverResults (main thread, next frames): the requests' callbacks.
      *
      * A frame with no request costs one atomic load in RecordCopy and one in DeliverResults.
      * The writer thread and the staging buffers are made on the first capture only.
+     *
+     * A request always gets the frame that RecordCopy sees it in, never a later one: a run that asks for
+     * exact frames (--screenshot-blend) depends on it. So when every staging buffer is in use, RecordCopy
+     * waits for the writer. That happens only with captures in many frames one after the other.
      */
     class FrameCapturer
     {
@@ -66,11 +71,14 @@ namespace Fling
          */
         void RecordCopy(VkCommandBuffer t_Cmd, const Swapchain& t_SwapChain, uint32 t_ImageIndex);
 
-        /** The fence of the frame that RecordCopy recorded into has signaled: start the writes. Main thread. */
-        void OnFrameDone();
+        /** Start the writes of the copies whose frames the GPU finished (FrameSync::IsDone). Main thread. */
+        void TakeDoneFrames();
 
-        /** True if RecordCopy recorded a copy whose frame OnFrameDone has not seen yet */
-        bool HasRecorded() const { return m_Recorded != nullptr; }
+        /** The device is idle: start the writes of every copy. Main thread. */
+        void TakeAllFrames();
+
+        /** True if a copy waits for its frame to be done on the GPU */
+        bool HasRecorded() const { return !m_Recorded.empty(); }
 
         /** Call the callbacks of the captures that the writer finished. Main thread. */
         void DeliverResults();
@@ -85,7 +93,7 @@ namespace Fling
         void Release();
 
     private:
-        /** One staging buffer. The writer owns it while InUse. */
+        /** One staging buffer. A frame in flight or the writer owns it while InUse. */
         struct Slot
         {
             std::unique_ptr<Buffer> Staging;
@@ -97,6 +105,8 @@ namespace Fling
         struct Recorded
         {
             Slot* Target = nullptr;
+            /** The frame whose command buffer has the copy (FrameSync::Frame) */
+            uint64 Frame = 0;
             VkExtent2D Extent = {};
             VkFormat Format = VK_FORMAT_UNDEFINED;
             std::vector<Screenshot::Pending> Requests;
@@ -109,8 +119,11 @@ namespace Fling
             ScreenshotResult Result;
         };
 
-        /** A free slot that holds t_Size bytes, or null when all are with the writer and there are MaxSlots. */
+        /** A free slot. When there are MaxSlots and all are in use, waits until the writer frees one. */
         Slot* AcquireSlot(VkDeviceSize t_Size);
+
+        /** Give the first copy of m_Recorded to the writer thread. */
+        void StartWrite();
 
         /** The writer thread's work for one capture. */
         void Write(Recorded& t_Capture);
@@ -118,16 +131,16 @@ namespace Fling
         /** Fail t_Requests with t_Error now (main thread). */
         void Fail(std::vector<Screenshot::Pending>& t_Requests, StringView t_Error);
 
-        /** At most this many captures in flight; more requests wait for a frame with a free slot. */
-        static constexpr size_t MaxSlots = 3;
+        /**
+         * At most this many staging buffers. More than the frames in flight, so that when all are in use at
+         * least one is with the writer, which frees it.
+         */
+        static constexpr size_t MaxSlots = FrameSync::FramesInFlight + 1;
 
         std::vector<std::unique_ptr<Slot>> m_Slots;
 
-        /** Requests taken from Screenshot that wait for a free slot. */
-        std::vector<Screenshot::Pending> m_Waiting;
-
-        /** The copy recorded into this frame, if any. */
-        std::shared_ptr<Recorded> m_Recorded;
+        /** The copies in the frames in flight, oldest first. */
+        std::vector<std::shared_ptr<Recorded>> m_Recorded;
 
         std::shared_ptr<CommandRunnable> m_Writer;
         std::shared_ptr<Thread> m_WriterThread;

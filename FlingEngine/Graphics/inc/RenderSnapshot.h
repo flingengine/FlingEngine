@@ -73,5 +73,11 @@ namespace Fling
 
         /** The blend factor of this frame (RealFrameTime::BlendAlpha), for the items with HasBlend. */
         float BlendAlpha = 1.0f;
+
+        /**
+         * The simulation time of this frame in seconds, between the two ticks of the blend, for surfaces that move.
+         * It stops when the ticks stop, so it does not run in the editor before Play.
+         */
+        float Time = 0.0f;
     };
 } // namespace Fling

@@ -604,6 +604,12 @@ TEST_CASE("The snapshot gives the two ends of a moving mesh, and a matrix for a 
 
     const RenderSnapshot& Snapshot = Rig.GetWorld().GetPresentedStorage().Singleton<RenderSnapshot>();
     CHECK(Snapshot.BlendAlpha == Out.Alpha);
+    // The time of the surfaces is between the two ticks, at the same point as the meshes
+    const RealFrameTime& Time = Rig.GetWorld().GetPresentedStorage().Singleton<RealFrameTime>();
+    CHECK(static_cast<double>(Snapshot.Time) ==
+          Catch::Approx((static_cast<double>(Time.BlendFrom.ElapsedNs) +
+                         static_cast<double>(Time.BlendTo.ElapsedNs - Time.BlendFrom.ElapsedNs) * Out.Alpha) *
+                        1e-9));
 
     // A mesh with no Parent that moved between the two ticks: its two Transform values, and no matrix
     const MeshDrawItem& Slider = ItemOf(Snapshot, Rig.Game().Slider);

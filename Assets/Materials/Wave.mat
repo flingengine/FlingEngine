@@ -1,0 +1,4 @@
+{
+    "surface": "Materials/Wave.surface",
+    "params": { "color": [0.1, 0.35, 0.8], "height": 0.2, "waves": 1.5, "speed": 0.5 }
+}

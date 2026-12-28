@@ -1,0 +1,43 @@
+// Metal with rust on it. An example of parameters and of textures (Skills/shaders.md).
+
+layout(set = 1, binding = 0) uniform Params
+{
+    vec4 rustColor;
+    // 0: clean metal, 1: only rust
+    float amount;
+    // The size of the spots: more is smaller
+    float scale;
+} params;
+
+layout(set = 1, binding = 1) uniform sampler2D baseMap;
+
+float Hash(const vec3 p)
+{
+    const vec3 q = fract(p * vec3(0.1031, 0.1030, 0.0973));
+    const vec3 r = q + dot(q, q.yzx + 33.33);
+    return fract((r.x + r.y) * r.z);
+}
+
+float Noise(const vec3 p)
+{
+    const vec3 cell = floor(p);
+    const vec3 f = smoothstep(0.0, 1.0, fract(p));
+    const vec4 near = vec4(Hash(cell), Hash(cell + vec3(1, 0, 0)), Hash(cell + vec3(0, 1, 0)), Hash(cell + vec3(1, 1, 0)));
+    const vec4 far = vec4(Hash(cell + vec3(0, 0, 1)),
+                          Hash(cell + vec3(1, 0, 1)),
+                          Hash(cell + vec3(0, 1, 1)),
+                          Hash(cell + vec3(1, 1, 1)));
+    const vec4 z = mix(near, far, f.z);
+    const vec2 y = mix(z.xy, z.zw, f.y);
+    return mix(y.x, y.y, f.x);
+}
+
+void Surface(in SurfaceInput i, inout SurfaceOutput o)
+{
+    const vec3 p = i.WorldPos * params.scale + 100.0;
+    const float spots = 0.65 * Noise(p) + 0.35 * Noise(p * 3.1);
+    const float rust = smoothstep(1.0 - params.amount - 0.1, 1.0 - params.amount + 0.1, spots);
+    o.Albedo = mix(texture(baseMap, i.UV).rgb, params.rustColor.rgb * (0.6 + 0.4 * spots), rust);
+    o.Metal = 1.0 - rust;
+    o.Roughness = mix(0.3, 0.95, rust);
+}
