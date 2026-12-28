@@ -3,7 +3,6 @@
 #include "Strings/String.h"
 #include "Utils/VkStringHelpers.h"
 
-#include <algorithm>
 #include <cassert>
 
 // @note
@@ -18,8 +17,6 @@ namespace Fling
         {
             F_LOG_FATAL("Could not choose a physical device!");
         }
-
-        m_MSAASamples = GetMaxUsableSampleCount();
 
         // Grab the properties of this device
         vkGetPhysicalDeviceProperties(m_PhysicalDevice, &m_DeviceProperties);
@@ -45,41 +42,6 @@ namespace Fling
     String PhysicalDevice::ToString() const
     {
         return Utils::DeviceToString(m_PhysicalDevice);
-    }
-
-    VkSampleCountFlagBits PhysicalDevice::GetMaxUsableSampleCount()
-    {
-        VkPhysicalDeviceProperties physicalDeviceProperties;
-        vkGetPhysicalDeviceProperties(m_PhysicalDevice, &physicalDeviceProperties);
-
-        VkSampleCountFlags counts = std::min(physicalDeviceProperties.limits.framebufferColorSampleCounts,
-                                             physicalDeviceProperties.limits.framebufferDepthSampleCounts);
-        if (counts & VK_SAMPLE_COUNT_64_BIT)
-        {
-            return VK_SAMPLE_COUNT_64_BIT;
-        }
-        if (counts & VK_SAMPLE_COUNT_32_BIT)
-        {
-            return VK_SAMPLE_COUNT_32_BIT;
-        }
-        if (counts & VK_SAMPLE_COUNT_16_BIT)
-        {
-            return VK_SAMPLE_COUNT_16_BIT;
-        }
-        if (counts & VK_SAMPLE_COUNT_8_BIT)
-        {
-            return VK_SAMPLE_COUNT_8_BIT;
-        }
-        if (counts & VK_SAMPLE_COUNT_4_BIT)
-        {
-            return VK_SAMPLE_COUNT_4_BIT;
-        }
-        if (counts & VK_SAMPLE_COUNT_2_BIT)
-        {
-            return VK_SAMPLE_COUNT_2_BIT;
-        }
-
-        return VK_SAMPLE_COUNT_1_BIT;
     }
 
     VkBool32 PhysicalDevice::GetSupportedDepthFormat(VkFormat* depthFormat) const

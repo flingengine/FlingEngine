@@ -86,14 +86,15 @@ namespace Fling
                        const StringView t_Key,
                        bool& t_Out,
                        SettingSource& t_OutSource,
-                       String& t_OutError)
+                       String& t_OutError,
+                       const StringView t_Section = "Engine")
         {
             if (!t_ConfigText.empty())
             {
                 if (!ParseOnOff(t_ConfigText, t_Out))
                 {
-                    t_OutError = "[Engine] " + String(t_Key) + " in EngineConf.ini must be on or off, not '" +
-                                 String(t_ConfigText) + "'";
+                    t_OutError = "[" + String(t_Section) + "] " + String(t_Key) +
+                                 " in EngineConf.ini must be on or off, not '" + String(t_ConfigText) + "'";
                     return false;
                 }
                 t_OutSource = SettingSource::Config;
@@ -208,7 +209,14 @@ namespace Fling
                        Keys::GpuBlendKey,
                        t_Out.GpuBlend,
                        t_Out.GpuBlendSource,
-                       t_OutError))
+                       t_OutError) ||
+            !PickOnOff(t_Options.AntiAliasing,
+                       t_Config.AntiAliasing,
+                       Keys::AntiAliasingKey,
+                       t_Out.AntiAliasing,
+                       t_Out.AntiAliasingSource,
+                       t_OutError,
+                       "Graphics"))
         {
             return false;
         }
@@ -235,6 +243,10 @@ namespace Fling
         if (t_Options.NullRender && t_Options.GpuBlend)
         {
             t_Out.Ignored.push_back("--gpu-blend does nothing with --null-render: nothing is drawn");
+        }
+        if (t_Options.NullRender && t_Options.AntiAliasing)
+        {
+            t_Out.Ignored.push_back("--anti-aliasing does nothing with --null-render: nothing is drawn");
         }
         return true;
     }
@@ -280,10 +292,10 @@ namespace Fling
         String CapSource = SettingSourceName(MaxFpsSource);
         if (MaxFpsSource == SettingSource::Default)
         {
-            CapSource =
-                Headless ? String("default for ") + HeadlessFlag :
-                       VSync ? String("default: the monitor refresh rate is not known, so the display paces the frames") :
-                               String("default: the monitor refresh rate is not known");
+            CapSource = Headless ? String("default for ") + HeadlessFlag
+                        : VSync
+                            ? String("default: the monitor refresh rate is not known, so the display paces the frames")
+                            : String("default: the monitor refresh rate is not known");
         }
         else if (MaxFpsSource == SettingSource::Monitor)
         {
@@ -295,7 +307,8 @@ namespace Fling
                OnOffName(Interpolation) + " (" + SettingSourceName(InterpolationSource) + "), frustum culling " +
                OnOffName(FrustumCulling) + " (" + SettingSourceName(FrustumCullingSource) + "), occlusion culling " +
                OnOffName(OcclusionCulling) + " (" + SettingSourceName(OcclusionCullingSource) + "), gpu blend " +
-               OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + ")";
+               OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + "), anti-aliasing " +
+               OnOffName(AntiAliasing) + " (" + SettingSourceName(AntiAliasingSource) + ")";
     }
 
     uint32 LimiterFps(const uint32 t_MaxFps,

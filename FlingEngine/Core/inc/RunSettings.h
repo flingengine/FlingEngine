@@ -33,8 +33,8 @@ namespace Fling
     CORE_API const char* SettingSourceName(SettingSource t_Source);
 
     /**
-     * The text of the [Engine] keys that RunSettings reads. Empty text (the key is not in the
-     * file, or has no value) means that the default applies.
+     * The text of the config keys that RunSettings reads: [Engine] keys, and [Graphics] AntiAliasing.
+     * Empty text (the key is not in the file, or has no value) means that the default applies.
      */
     struct RunSettingsConfig
     {
@@ -47,6 +47,8 @@ namespace Fling
         static constexpr const char* FrustumCullingKey = "FrustumCulling";
         static constexpr const char* OcclusionCullingKey = "OcclusionCulling";
         static constexpr const char* GpuBlendKey = "GpuBlend";
+        /** In [Graphics], not [Engine]. */
+        static constexpr const char* AntiAliasingKey = "AntiAliasing";
 
         String Exec;
         String SimHz;
@@ -56,13 +58,15 @@ namespace Fling
         String FrustumCulling;
         String OcclusionCulling;
         String GpuBlend;
+        String AntiAliasing;
 
         /**
          * Each key's text from t_GetKey, which returns the text of one [Engine] key, or empty
-         * text when the key is missing (FlingConfig::GetString("Engine", Key, "")).
+         * text when the key is missing (FlingConfig::GetString("Engine", Key, "")). t_GetGraphicsKey does the
+         * same for one [Graphics] key.
          */
-        template <class T_GetKey>
-        static RunSettingsConfig Read(T_GetKey&& t_GetKey)
+        template <class T_GetKey, class T_GetGraphicsKey>
+        static RunSettingsConfig Read(T_GetKey&& t_GetKey, T_GetGraphicsKey&& t_GetGraphicsKey)
         {
             return RunSettingsConfig{.Exec = t_GetKey(ExecKey),
                                      .SimHz = t_GetKey(SimHzKey),
@@ -71,15 +75,16 @@ namespace Fling
                                      .Interpolation = t_GetKey(InterpolationKey),
                                      .FrustumCulling = t_GetKey(FrustumCullingKey),
                                      .OcclusionCulling = t_GetKey(OcclusionCullingKey),
-                                     .GpuBlend = t_GetKey(GpuBlendKey)};
+                                     .GpuBlend = t_GetKey(GpuBlendKey),
+                                     .AntiAliasing = t_GetGraphicsKey(AntiAliasingKey)};
         }
     };
 
     /**
      * The settings that decide how a run ticks and shows its frames, resolved once at startup,
-     * each with one precedence: the command line, then [Engine] in the config file, then the
-     * default. Every key that is in the file is checked, also when a flag wins over it, so a
-     * typo in EngineConf.ini is an error in every run.
+     * each with one precedence: the command line, then the config file ([Engine], or [Graphics]
+     * for AntiAliasing), then the default. Every key that is in the file is checked, also when a flag wins over it, so
+     * a typo in EngineConf.ini is an error in every run.
      *
      * | Setting | Key | Flag | Default |
      * | --- | --- | --- | --- |
@@ -91,11 +96,12 @@ namespace Fling
      * | FrustumCulling | [Engine] FrustumCulling | --frustum-culling | on |
      * | OcclusionCulling | [Engine] OcclusionCulling | --occlusion-culling | on |
      * | GpuBlend | [Engine] GpuBlend | --gpu-blend | on |
+     * | AntiAliasing | [Graphics] AntiAliasing | --anti-aliasing | on |
      *
      * The values here do not change after startup. The GPU Options window changes VSync, the
-     * frame cap, the simulation rate, interpolation, frustum culling and occlusion culling while the game runs;
-     * RunControls holds those live values, starting from these. Edit mode in the editor always runs on one thread,
-     * whatever Exec says.
+     * frame cap, the simulation rate, interpolation, frustum culling, occlusion culling and anti-aliasing while the
+     * game runs; RunControls holds those live values, starting from these. Edit mode in the editor always runs on one
+     * thread, whatever Exec says.
      */
     struct RunSettings
     {
@@ -150,6 +156,13 @@ namespace Fling
          */
         bool GpuBlend = true;
         SettingSource GpuBlendSource = SettingSource::Default;
+
+        /**
+         * The renderer softens the edges of the scene with a post-process (FXAA). Off: the pixels
+         * are those of the lit picture. Presentation only: the simulation never reads it.
+         */
+        bool AntiAliasing = true;
+        SettingSource AntiAliasingSource = SettingSource::Default;
 
         /** The refresh rate of the window's monitor at startup (ResolveFrameCap). Empty when not known, and headless.
          */

@@ -41,6 +41,8 @@ TEST_CASE("Run settings: the defaults are threaded play at 30 Hz with VSync and 
     REQUIRE(Settings.FrustumCullingSource == SettingSource::Default);
     REQUIRE(Settings.OcclusionCulling);
     REQUIRE(Settings.OcclusionCullingSource == SettingSource::Default);
+    REQUIRE(Settings.AntiAliasing);
+    REQUIRE(Settings.AntiAliasingSource == SettingSource::Default);
     REQUIRE(Settings.Ignored.empty());
     REQUIRE(SimRate::StepNs(Settings.SimHz) == 33'333'333);
     REQUIRE(SimRate::StepNs(60) == 16'666'667);
@@ -163,18 +165,18 @@ TEST_CASE("Run settings: the command line wins over the config file, which wins 
                     Settings,
                     Error));
     Settings.ResolveFrameCap(144u);
-    REQUIRE(Settings.Describe() ==
-            "tick rate 20 Hz (command line), exec inline (command line), frame cap 75 fps "
-            "(command line), vsync on (command line), interpolation on (command line), "
-            "frustum culling on (command line), occlusion culling on (command line), gpu blend on (default)");
+    REQUIRE(Settings.Describe() == "tick rate 20 Hz (command line), exec inline (command line), frame cap 75 fps "
+                                   "(command line), vsync on (command line), interpolation on (command line), "
+                                   "frustum culling on (command line), occlusion culling on (command line), gpu blend "
+                                   "on (default), anti-aliasing on (default)");
 
     // A key with no value is the default
     REQUIRE(Resolve({}, RunSettingsConfig{}, Settings, Error));
     Settings.ResolveFrameCap(144u);
-    REQUIRE(Settings.Describe() ==
-            "tick rate 30 Hz (default), exec threaded (default), frame cap 144 fps (the "
-            "monitor's refresh rate), vsync on (default), interpolation on (default), "
-            "frustum culling on (default), occlusion culling on (default), gpu blend on (default)");
+    REQUIRE(Settings.Describe() == "tick rate 30 Hz (default), exec threaded (default), frame cap 144 fps (the "
+                                   "monitor's refresh rate), vsync on (default), interpolation on (default), "
+                                   "frustum culling on (default), occlusion culling on (default), gpu blend on "
+                                   "(default), anti-aliasing on (default)");
 }
 
 TEST_CASE("Run settings: every config key is read by its name", "[RunSettings]")
@@ -187,11 +189,17 @@ TEST_CASE("Run settings: every config key is read by its name", "[RunSettings]")
                                         {"FrustumCulling", "off"},
                                         {"OcclusionCulling", "off"},
                                         {"PresentMode", "mailbox"}};
+    const std::map<String, String> Graphics{{"AntiAliasing", "off"}};
     const RunSettingsConfig Config = RunSettingsConfig::Read(
         [&File](const char* t_Key)
         {
             const auto Found = File.find(t_Key);
             return Found != File.end() ? Found->second : String();
+        },
+        [&Graphics](const char* t_Key)
+        {
+            const auto Found = Graphics.find(t_Key);
+            return Found != Graphics.end() ? Found->second : String();
         });
     REQUIRE(Config.Exec == "inline");
     REQUIRE(Config.SimHz == "60");
@@ -200,6 +208,7 @@ TEST_CASE("Run settings: every config key is read by its name", "[RunSettings]")
     REQUIRE(Config.Interpolation == "off");
     REQUIRE(Config.FrustumCulling == "off");
     REQUIRE(Config.OcclusionCulling == "off");
+    REQUIRE(Config.AntiAliasing == "off");
 }
 
 TEST_CASE("Run settings: a bad value in a config key is an error, also when a flag wins over it", "[RunSettings]")
@@ -241,6 +250,33 @@ TEST_CASE("Run settings: a bad value in a config key is an error, also when a fl
               {.OcclusionCulling = "yes"},
               "[Engine] OcclusionCulling in EngineConf.ini must be on or off");
     }
+}
+
+TEST_CASE("Run settings: anti-aliasing comes from --anti-aliasing, then [Graphics], then on", "[RunSettings]")
+{
+    RunSettings Settings;
+    String Error;
+    REQUIRE(Resolve({}, {.AntiAliasing = "off"}, Settings, Error));
+    REQUIRE_FALSE(Settings.AntiAliasing);
+    REQUIRE(Settings.AntiAliasingSource == SettingSource::Config);
+    REQUIRE(Resolve({"--anti-aliasing", "on"}, {.AntiAliasing = "off"}, Settings, Error));
+    REQUIRE(Settings.AntiAliasing);
+    REQUIRE(Settings.AntiAliasingSource == SettingSource::CommandLine);
+    REQUIRE(Resolve({"--offscreen", "--anti-aliasing", "off"}, {}, Settings, Error));
+    REQUIRE_FALSE(Settings.AntiAliasing);
+    REQUIRE(Settings.Ignored.empty());
+
+    // A bad key is an error also when the flag wins over it, and names its section
+    REQUIRE_FALSE(Resolve({"--anti-aliasing", "on"}, {.AntiAliasing = "fxaa"}, Settings, Error));
+    REQUIRE_THAT(Error,
+                 Catch::Matchers::ContainsSubstring("[Graphics] AntiAliasing in EngineConf.ini must be on or off"));
+
+    REQUIRE(Resolve({"--null-render", "--anti-aliasing", "off"}, {}, Settings, Error));
+    REQUIRE(Settings.Ignored ==
+            std::vector<String>{"--anti-aliasing does nothing with --null-render: nothing is drawn"});
+    LaunchOptions Options;
+    REQUIRE_FALSE(TestArgs::ParseLaunchArgs({"--anti-aliasing", "maybe"}, Options, Error));
+    REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("--anti-aliasing"));
 }
 
 TEST_CASE("Run settings: values out of range on the command line are errors that name the flag", "[RunSettings]")

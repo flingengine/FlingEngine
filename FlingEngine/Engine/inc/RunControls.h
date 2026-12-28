@@ -47,6 +47,7 @@ namespace Fling
      * - FrustumCulling: Engine::Present gives it to VulkanApp::SetFrustumCulling, on the next frame.
      * - OcclusionCulling: Engine::Present gives it to VulkanApp::SetOcclusionCulling, on the next frame.
      * - GpuBlend: Engine::Present gives it to VulkanApp::SetGpuBlend, on the next frame.
+     * - AntiAliasing: Engine::Present gives it to VulkanApp::SetAntiAliasing, on the next frame.
      * - SimHz: World::RequestSimHz, a SetRate clock command applied between two ticks, at the
      *   next wake. The world holds the rate.
      *
@@ -93,6 +94,10 @@ namespace Fling
         /** Blend the meshes that move between two ticks on the GPU (RunSettings::GpuBlend). */
         bool GpuBlend() const { return m_GpuBlend; }
         void SetGpuBlend(bool t_On);
+
+        /** Anti-aliasing in the renderer (RunSettings::AntiAliasing). */
+        bool AntiAliasing() const { return m_AntiAliasing; }
+        void SetAntiAliasing(bool t_On);
 
         /**
          * Debug only: read the GPU's cull counts back to the CPU. Off at startup, and not a run
@@ -160,6 +165,7 @@ namespace Fling
         bool m_OcclusionCulling = true;
         bool m_GpuBlend = true;
         bool m_GpuCullStats = false;
+        bool m_AntiAliasing = true;
         uint32 m_MaxFps = 0;
 
         /** True while the cap is the monitor's refresh rate and no one has set it. */

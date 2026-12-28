@@ -474,6 +474,11 @@ namespace Fling
             m_ControlsError.clear();
             Controls.SetGpuCullStats(bGpuCullStats);
         }
+        bool bAntiAliasing = Controls.AntiAliasing();
+        if (ImGui::Checkbox("Anti-aliasing (FXAA)", &bAntiAliasing))
+        {
+            Controls.SetAntiAliasing(bAntiAliasing);
+        }
         float GlowStrength = VulkanApp::Get().GetGlowStrength();
         if (ImGui::SliderFloat("Glow strength", &GlowStrength, 0.0f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
         {

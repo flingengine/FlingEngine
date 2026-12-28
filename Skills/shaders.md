@@ -118,6 +118,28 @@ void Vertex(in VertexInput i, inout VertexOutput o)
 - `Surface` and `Vertex` go to different shaders. Helper functions go to both, so they cannot use `dFdx` or `texture`
   with an automatic level.
 
+## The render order and anti-aliasing
+
+The `DEFERRED` pipeline draws one frame in this order:
+
+1. The G-buffer (`OffscreenSubpass`), and the blur of the glow in compute (`GlowSubpass`).
+2. The skybox, the deferred lighting and the glow. The lighting and the glow do their own tone mapping and gamma, so
+   the picture is in display colors from here on.
+3. Anti-aliasing (`AntiAliasingSubpass`, `Assets/Shaders/PostProcess/fxaa.frag`): FXAA, a post-process.
+4. The editor UI (ImGui), so its text stays sharp.
+
+With anti-aliasing on, step 2 draws into an image that `AntiAliasingSubpass` owns, and step 3 draws that image into
+the swap chain image. With it off, steps 2 and 4 draw into the swap chain image in one render pass, and there is no
+step 3. A screenshot is taken after step 4, so it has what the window shows.
+
+`[Graphics] AntiAliasing` in `Config/EngineConf.ini` (`on` by default), `--anti-aliasing on|off` and the editor's GPU
+Options window set it. From C++: `VulkanApp::SetAntiAliasing` (the engine calls it before every frame with the value of
+`RunControls`, so change it there in a game that runs on `Engine`).
+
+FXAA works on one frame only, with no history: the same snapshots and blend point give the same pixels. It computes the
+luma from the display colors, and a pixel with little contrast around it keeps its exact value. It does not add detail
+to geometry that is thinner than a pixel, and such geometry can still shimmer in motion.
+
 ## Live changes (development builds)
 
 Save a shader, a `.surface` or a `.mat` file while the game or the editor runs, and it is used in about half a second.

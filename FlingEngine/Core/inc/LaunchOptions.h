@@ -89,6 +89,9 @@ namespace Fling
      *                       (off). Overrides [Engine] OcclusionCulling
      *   --gpu-blend on|off  Blend the meshes that move between two ticks on the GPU (on) or on the CPU
      *                       (off). Needs occlusion culling. Overrides [Engine] GpuBlend
+     *   --anti-aliasing on|off
+     *                       Soften the edges of the scene with FXAA (on) or not (off). Overrides
+     *                       [Graphics] AntiAliasing
      *   --profile           Time the FLING_PROFILE_SCOPE scopes and print a table of them at exit
      *   --profile-capture F Record the run to the profile capture F (.flingprof), relative to the project.
      *                       Read it with FlingProf
@@ -193,6 +196,9 @@ namespace Fling
 
         /** --gpu-blend on or off. Empty: not on the command line. */
         std::optional<bool> GpuBlend;
+
+        /** --anti-aliasing on or off. Empty: not on the command line. */
+        std::optional<bool> AntiAliasing;
 
         /** --thread-jitter: the seed and the longest sleep in microseconds. 0 microseconds means off. */
         uint32 JitterSeed = 0;

@@ -1,3 +1,4 @@
+#include "AntiAliasingSubpass.h"
 #include "BuildConfig.h"
 #include "CommandBuffer.h"
 #include "Components/CameraView.h"
@@ -94,6 +95,74 @@ namespace
 
         return actualExtent;
     }
+
+    /** A render pass with one color and one depth attachment, both cleared. */
+    VkRenderPass MakeRenderPass(const VkDevice t_Device,
+                                const VkFormat t_ColorFormat,
+                                const VkPipelineStageFlags t_WaitStages,
+                                const VkImageLayout t_FinalColorLayout)
+    {
+        VkAttachmentDescription colorAttachment = {};
+        colorAttachment.format = t_ColorFormat;
+        colorAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+        colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        colorAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        colorAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        colorAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        colorAttachment.finalLayout = t_FinalColorLayout;
+
+        VkAttachmentDescription depthAttachment = {};
+        depthAttachment.format = Fling::DepthBuffer::GetDepthBufferFormat();
+        depthAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+        depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depthAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        depthAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depthAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        depthAttachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+        VkAttachmentReference colorAttachmentRef = {};
+        colorAttachmentRef.attachment = 0;
+        colorAttachmentRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+        VkAttachmentReference depthAttachmentRef = {};
+        depthAttachmentRef.attachment = 1;
+        depthAttachmentRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+        VkSubpassDescription subpass = {};
+        subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        subpass.colorAttachmentCount = 1;
+        subpass.pColorAttachments = &colorAttachmentRef;
+        subpass.pDepthStencilAttachment = &depthAttachmentRef;
+
+        VkSubpassDependency dependency = {};
+        dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+        dependency.dstSubpass = 0;
+        // All frames share one depth buffer: the clear waits for the depth writes of the frame before
+        const VkPipelineStageFlags DepthStages =
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        dependency.srcStageMask = t_WaitStages | DepthStages;
+        dependency.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        dependency.dstStageMask = t_WaitStages | DepthStages;
+        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
+        std::array<VkAttachmentDescription, 2> attachments = {colorAttachment, depthAttachment};
+        VkRenderPassCreateInfo renderPassInfo = {};
+        renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+        renderPassInfo.attachmentCount = static_cast<uint32>(attachments.size());
+        renderPassInfo.pAttachments = attachments.data();
+        renderPassInfo.subpassCount = 1;
+        renderPassInfo.pSubpasses = &subpass;
+        renderPassInfo.dependencyCount = 1;
+        renderPassInfo.pDependencies = &dependency;
+
+        VkRenderPass RenderPass = VK_NULL_HANDLE;
+        VK_CHECK_RESULT(vkCreateRenderPass(t_Device, &renderPassInfo, nullptr, &RenderPass));
+        return RenderPass;
+    }
 } // namespace
 
 namespace Fling
@@ -158,6 +227,10 @@ namespace Fling
                 {
                     Pass->GatherPrograms(Programs);
                 }
+            }
+            if (m_AntiAliasingPass)
+            {
+                m_AntiAliasingPass->GatherPrograms(Programs);
             }
             for (const ProgramDesc* Each : Programs)
             {
@@ -359,67 +432,17 @@ namespace Fling
     void VulkanApp::BuildGlobalRenderPass()
     {
         assert(m_SwapChain);
-
-        VkAttachmentDescription colorAttachment = {};
-        colorAttachment.format = m_SwapChain->GetImageFormat();
-        colorAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
-        colorAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        colorAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        colorAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        colorAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        colorAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         // PRESENT_SRC for a window; offscreen, TRANSFER_SRC (a capture copies from it)
-        colorAttachment.finalLayout = m_SwapChain->GetFinalLayout();
-
-        VkAttachmentDescription depthAttachment = {};
-        depthAttachment.format = DepthBuffer::GetDepthBufferFormat();
-        depthAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
-        depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        depthAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        depthAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        depthAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        depthAttachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-        VkAttachmentReference colorAttachmentRef = {};
-        colorAttachmentRef.attachment = 0;
-        colorAttachmentRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-        VkAttachmentReference depthAttachmentRef = {};
-        depthAttachmentRef.attachment = 1;
-        depthAttachmentRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-        VkSubpassDescription subpass = {};
-        subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        subpass.colorAttachmentCount = 1;
-        subpass.pColorAttachments = &colorAttachmentRef;
-        subpass.pDepthStencilAttachment = &depthAttachmentRef;
-
-        VkSubpassDependency dependency = {};
-        dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
-        dependency.dstSubpass = 0;
-        // All frames share one depth buffer: the clear waits for the depth writes of the frame before
-        const VkPipelineStageFlags DepthStages =
-            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-        dependency.srcStageMask = m_State->m_WaitStages | DepthStages;
-        dependency.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        dependency.dstStageMask = m_State->m_WaitStages | DepthStages;
-        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-                                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-
-        std::array<VkAttachmentDescription, 2> attachments = {colorAttachment, depthAttachment};
-        VkRenderPassCreateInfo renderPassInfo = {};
-        renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        renderPassInfo.attachmentCount = static_cast<uint32>(attachments.size());
-        renderPassInfo.pAttachments = attachments.data();
-        renderPassInfo.subpassCount = 1;
-        renderPassInfo.pSubpasses = &subpass;
-        renderPassInfo.dependencyCount = 1;
-        renderPassInfo.pDependencies = &dependency;
-
-        VK_CHECK_RESULT(
-            vkCreateRenderPass(m_LogicalDevice->GetVkDevice(), &renderPassInfo, nullptr, &m_State->m_RenderPass));
+        const auto Make = [this](const VkImageLayout t_FinalColorLayout)
+        {
+            return MakeRenderPass(m_LogicalDevice->GetVkDevice(),
+                                  m_SwapChain->GetImageFormat(),
+                                  m_State->m_WaitStages,
+                                  t_FinalColorLayout);
+        };
+        m_State->m_RenderPass = Make(m_SwapChain->GetFinalLayout());
+        // The scene, when anti-aliasing reads it afterwards. Compatible with the global render pass
+        m_State->m_SceneRenderPass = Make(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     }
 
     void VulkanApp::BuildSwapChainFrameBuffer()
@@ -626,6 +649,10 @@ namespace Fling
         {
             Pipeline->OnSwapchainResized();
         }
+        if (m_AntiAliasingPass)
+        {
+            m_AntiAliasingPass->OnSwapchainResized();
+        }
 
         if (m_State->m_PresentThread)
         {
@@ -642,6 +669,8 @@ namespace Fling
         // Global Render pass
         vkDestroyRenderPass(m_LogicalDevice->GetVkDevice(), m_State->m_RenderPass, nullptr);
         m_State->m_RenderPass = VK_NULL_HANDLE;
+        vkDestroyRenderPass(m_LogicalDevice->GetVkDevice(), m_State->m_SceneRenderPass, nullptr);
+        m_State->m_SceneRenderPass = VK_NULL_HANDLE;
 
         // Frame buffers
         for (size_t i = 0; i < m_State->m_SwapChainFrameBuffers.size(); i++)
@@ -726,6 +755,16 @@ namespace Fling
                 ShaderProgram::Create(Shaders::Glow::composite::Desc(), m_LogicalDevice)));
 
             m_RenderPipelines.emplace_back(new Fling::RenderPipeline(m_LogicalDevice, m_SwapChain, Subpasses));
+            m_ScenePipeline = m_RenderPipelines.back();
+
+            // Anti-aliasing ------
+            // Between the scene and what draws over it (the editor UI)
+            m_AntiAliasingPass = std::make_unique<AntiAliasingSubpass>(
+                m_LogicalDevice,
+                m_SwapChain,
+                m_State->m_RenderPass,
+                ShaderProgram::Create(Shaders::PostProcess::fxaa::Desc(), m_LogicalDevice));
+            m_AntiAliasingPass->CreateGraphicsPipeline();
         }
 
         if (t_Conf & PipelineFlags::REFLECTIONS)
@@ -788,6 +827,10 @@ namespace Fling
                         Pass->OnProgramCompiled(Each.Program, Error);
                     }
                 }
+            }
+            if (m_AntiAliasingPass && Error.empty())
+            {
+                m_AntiAliasingPass->OnProgramCompiled(Each.Program, Error);
             }
             if (Error.empty())
             {
@@ -933,6 +976,10 @@ namespace Fling
 
             CmdBuf->Begin();
 
+            // With anti-aliasing the scene draws into the image of that pass, which then draws it into the swap
+            // chain image. Without it, everything draws into the swap chain image in the one global render pass
+            AntiAliasingSubpass* const Smoothing = m_AntiAliasing ? m_AntiAliasingPass.get() : nullptr;
+
             // Start a render pass using the global render pass settings
             VkRenderPassBeginInfo renderPassBeginInfo = Initializers::RenderPassBeginInfo();
             renderPassBeginInfo.renderPass = m_State->m_RenderPass;
@@ -944,7 +991,15 @@ namespace Fling
             renderPassBeginInfo.clearValueCount = m_State->m_SwapChainClearVals.size();
             renderPassBeginInfo.pClearValues = m_State->m_SwapChainClearVals.data();
 
-            vkCmdBeginRenderPass(CmdBuf->GetHandle(), &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
+            VkRenderPassBeginInfo ScenePassBeginInfo = renderPassBeginInfo;
+            if (Smoothing)
+            {
+                ScenePassBeginInfo.renderPass = m_State->m_SceneRenderPass;
+                ScenePassBeginInfo.framebuffer =
+                    Smoothing->GetSceneFrameBuffer(m_State->m_SceneRenderPass, m_DepthBuffer->GetVkImageView());
+            }
+
+            vkCmdBeginRenderPass(CmdBuf->GetHandle(), &ScenePassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
 
             VkExtent2D swapExtents = m_SwapChain->GetExtents();
 
@@ -962,6 +1017,15 @@ namespace Fling
             for (RenderPipeline* Pipeline : m_RenderPipelines)
             {
                 Pipeline->Draw(*CmdBuf, FrameBuf, ImageIndex, Snapshot, DeltaTime);
+                if (Smoothing && Pipeline == m_ScenePipeline)
+                {
+                    CmdBuf->EndRenderPass();
+                    CmdBuf->BeginLabel(Smoothing->DebugName());
+                    Smoothing->MakeSceneReadable(*CmdBuf);
+                    vkCmdBeginRenderPass(CmdBuf->GetHandle(), &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
+                    Smoothing->Draw(*CmdBuf, ImageIndex, Snapshot, DeltaTime);
+                    CmdBuf->EndLabel();
+                }
             }
             FLING_PROFILE_COUNTER("Render.MeshesDrawn", GetCullStats().Drawn);
             FLING_PROFILE_COUNTER("Render.MeshesOutsideView", GetCullStats().Culled);
@@ -1189,6 +1253,8 @@ namespace Fling
 
         // Cleanup render pipelines (created in BuildRenderPipelines) -----------------
         m_MeshPass = nullptr;
+        m_ScenePipeline = nullptr;
+        m_AntiAliasingPass.reset();
         for (RenderPipeline* pipeline : m_RenderPipelines)
         {
             if (pipeline)
@@ -1207,6 +1273,7 @@ namespace Fling
         }
 
         vkDestroyRenderPass(m_LogicalDevice->GetVkDevice(), m_State->m_RenderPass, nullptr);
+        vkDestroyRenderPass(m_LogicalDevice->GetVkDevice(), m_State->m_SceneRenderPass, nullptr);
 
         // Camera cleanup ------------
         delete m_Camera;

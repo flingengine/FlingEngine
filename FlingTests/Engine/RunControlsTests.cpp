@@ -40,11 +40,13 @@ TEST_CASE("Run controls: the live values start from the startup settings, which 
     Settings.VSync = false;
     Settings.FrustumCulling = false;
     Settings.OcclusionCulling = false;
+    Settings.AntiAliasing = false;
     const RunSettings Startup = Settings;
     RunControls Controls(Settings, Harness.GetWorld());
     REQUIRE_FALSE(Controls.VSync());
     REQUIRE_FALSE(Controls.FrustumCulling());
     REQUIRE_FALSE(Controls.OcclusionCulling());
+    REQUIRE_FALSE(Controls.AntiAliasing());
     REQUIRE(Controls.MaxFps() == 60);
     REQUIRE(Controls.MonitorHz() == 60u);
 
@@ -54,6 +56,9 @@ TEST_CASE("Run controls: the live values start from the startup settings, which 
     Controls.SetInterpolation(false);
     Controls.SetFrustumCulling(true);
     Controls.SetOcclusionCulling(true);
+    Controls.SetAntiAliasing(true);
+    REQUIRE(Controls.AntiAliasing());
+    REQUIRE_FALSE(Settings.AntiAliasing);
     REQUIRE(Controls.VSync());
     REQUIRE(Controls.MaxFps() == 90);
     REQUIRE(Controls.FrustumCulling());
