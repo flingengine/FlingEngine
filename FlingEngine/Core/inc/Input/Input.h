@@ -11,7 +11,6 @@
 #include "Input/InputPlayback.h"
 #include "Input/InputRecorder.h"
 #include "Misc/SimulationCheck.h"
-#include "Singleton.hpp"
 #include "Strings/String.h"
 
 #include <memory>
@@ -20,9 +19,6 @@
 
 namespace Fling
 {
-    class Input;
-    FLING_DECLARE_SINGLETON(CORE_API, Input);
-
     /**
      * The engine's input: it owns the InputMessageHandler (the message queue and the
      * device interfaces), the playback and the recorder. It has no key queries. A fixed
@@ -44,14 +40,22 @@ namespace Fling
      * FLING_SIMULATION_FORBID, so a fixed system that reads them fails in a debug build
      * (SimulationCheck).
      */
-    class Input : public Singleton<Input>
+    class Input
     {
     public:
+        /** The one Input. */
+        CORE_API static Input& Get();
+
+        Input(const Input&) = delete;
+        Input& operator=(const Input&) = delete;
+        Input(Input&&) = delete;
+        Input& operator=(Input&&) = delete;
+
         /** Make the handler, the playback and the recorder. Adds no interfaces. */
-        void Init() override;
+        void Init();
 
         /** Remove every interface and destroy the handler. Stop every other thread that reads input first. */
-        void Shutdown() override;
+        void Shutdown();
 
         /**
          * The lane of the thread that polls (the writer of the queue). The engine sets
@@ -181,5 +185,8 @@ namespace Fling
         Lane m_WriterLane = Lane::None;
 
         InputLogLevel m_LogLevel = InputLogLevel::Off;
+
+    private:
+        Input() = default;
     };
 } // namespace Fling

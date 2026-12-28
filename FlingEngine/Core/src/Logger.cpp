@@ -7,7 +7,11 @@
 
 namespace Fling
 {
-    FLING_DEFINE_SINGLETON(Logger);
+    Logger& Logger::Get()
+    {
+        static Logger Instance;
+        return Instance;
+    }
 
     namespace
     {

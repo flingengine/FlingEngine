@@ -3,7 +3,11 @@
 
 namespace Fling
 {
-    FLING_DEFINE_SINGLETON(Input);
+    Input& Input::Get()
+    {
+        static Input Instance;
+        return Instance;
+    }
 
     void Input::Init()
     {

@@ -3,7 +3,11 @@
 
 namespace Fling
 {
-    FLING_DEFINE_SINGLETON(ResourceManager);
+    ResourceManager& ResourceManager::Get()
+    {
+        static ResourceManager Instance;
+        return Instance;
+    }
 
     void ResourceManager::Init()
     {

@@ -5,7 +5,6 @@
 #include "GraphicsAPI.h"
 #include "MeshCuller.h"
 #include "PresentMode.h"
-#include "Singleton.hpp"
 #include "Strings/String.h"
 
 #include <memory>
@@ -56,16 +55,21 @@ namespace Fling
     class OffscreenSubpass;
     class FrameCapturer;
 
-    class VulkanApp;
-    FLING_DECLARE_SINGLETON(GRAPHICS_API, VulkanApp);
-
     /**
      * Core rendering functionality of the Fling Engine. Controls what Render pipelines
      * are available
      */
-    class VulkanApp : public Singleton<VulkanApp>
+    class VulkanApp
     {
     public:
+        /** The one VulkanApp. */
+        GRAPHICS_API static VulkanApp& Get();
+
+        VulkanApp(const VulkanApp&) = delete;
+        VulkanApp& operator=(const VulkanApp&) = delete;
+        VulkanApp(VulkanApp&&) = delete;
+        VulkanApp& operator=(VulkanApp&&) = delete;
+
         /**
          * Vulkan objects owned by this app. The complete type is private to the
          * Graphics module, so this header does not include Vulkan.
@@ -104,11 +108,6 @@ namespace Fling
          */
         void FinishScreenshots();
 
-        /**
-         * Specify default constructible so that we have more explicit
-         * control with Init and Shutdown
-         */
-        VulkanApp();
         ~VulkanApp();
 
         /**
@@ -201,11 +200,10 @@ namespace Fling
         uint32 GetFrameWidth() const;
         uint32 GetFrameHeight() const;
 
-    protected:
-        void Init() override {}
-        void Shutdown() override {}
-
     private:
+        /** Private: Get() makes the only instance. */
+        VulkanApp();
+
         /**
          * Prepare logical, physical and swap chain devices.
          * Prepares window based on the Fling Config

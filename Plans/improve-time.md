@@ -15,7 +15,7 @@ deterministic runs, input record and replay) and [`ecs-plan.md`](ecs-plan.md)
 
 ## Problem
 
-- `Timing` (`FlingEngine/Core/inc/Timing.h`) is a `Singleton<Timing>`. It
+- `Timing` (`FlingEngine/Core/inc/Timing.h`) has one instance, from `Timing::Get()`. It
   reads `high_resolution_clock` and cuts the result to whole milliseconds. At
   60 Hz each delta is 16 or 17 ms, which causes visible judder.
 - `Engine::Tick` (`FlingEngine/Application/src/Engine.cpp`) gives one variable

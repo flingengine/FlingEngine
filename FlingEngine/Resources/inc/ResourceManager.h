@@ -3,7 +3,6 @@
 #include "AssetPath.h"
 #include "Resource.h"
 #include "ResourcesAPI.h"
-#include "Singleton.hpp"
 #include "Threading/Lane.h"
 
 #include <map>
@@ -11,9 +10,6 @@
 
 namespace Fling
 {
-    class ResourceManager;
-    FLING_DECLARE_SINGLETON(RESOURCES_API, ResourceManager);
-
     /**
      * The resource manager handles loading of files off disk. Every Resource has an
      * AssetPath, and is keyed by the AssetId of that path. Each resource is only ever
@@ -25,12 +21,20 @@ namespace Fling
      * @see Fling::AssetPath
      * @see Fling::Resource
      */
-    class ResourceManager : public Singleton<ResourceManager>
+    class ResourceManager
     {
     public:
-        virtual void Init() override;
+        /** The one ResourceManager. */
+        RESOURCES_API static ResourceManager& Get();
 
-        virtual void Shutdown() override;
+        ResourceManager(const ResourceManager&) = delete;
+        ResourceManager& operator=(const ResourceManager&) = delete;
+        ResourceManager(ResourceManager&&) = delete;
+        ResourceManager& operator=(ResourceManager&&) = delete;
+
+        void Init();
+
+        void Shutdown();
 
         template <class T, class... ARGS>
         static std::shared_ptr<T> LoadResource(const AssetPath& t_Path, ARGS&&... args)
@@ -64,6 +68,9 @@ namespace Fling
 
         ///** Map of currently loaded resources */
         std::map<Fling::AssetId, std::shared_ptr<Resource>> m_ResourceMap;
+
+    private:
+        ResourceManager() = default;
     };
 
     template <class T, class... ARGS>

@@ -3,7 +3,6 @@
 #include "Logger.h"
 #include "Memory.h"
 #include "Random.h"
-#include "Singleton.hpp"
 #include "StackAllocator.h"
 #include "Timing.h"
 

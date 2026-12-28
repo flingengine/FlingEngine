@@ -4,7 +4,11 @@
 
 namespace Fling
 {
-    FLING_DEFINE_SINGLETON(FlingConfig);
+    FlingConfig& FlingConfig::Get()
+    {
+        static FlingConfig Instance;
+        return Instance;
+    }
 
     INIReader FlingConfig::m_IniReader;
 

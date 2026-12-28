@@ -7,7 +7,11 @@
 
 namespace Fling
 {
-    FLING_DEFINE_SINGLETON(Timing);
+    Timing& Timing::Get()
+    {
+        static Timing Instance;
+        return Instance;
+    }
 
     std::chrono::high_resolution_clock::time_point sStartTime;
 
