@@ -43,7 +43,8 @@ namespace Fling
 
         /**
          * As Show, for tables with the same rows as the tables shown now (a copy of the same
-         * tick's tables): it points at them and keeps the index.
+         * tick's tables): it points at them and keeps the index. It does not read the tables
+         * shown now: in threaded play their packet is with the writer again.
          */
         void ShowSameRows(const std::vector<PacketTable>& tables);
 
@@ -74,6 +75,8 @@ namespace Fling
         {
             /** The table shown, or null. */
             const PacketTable* Table = nullptr;
+            /** The rows of Table when it was shown. */
+            size_t RowCount = 0;
             /** By entity index: a row in Table plus one, 0 for none. Rows of older tables stay; Find checks them. */
             std::vector<uint32> RowOf;
         };
