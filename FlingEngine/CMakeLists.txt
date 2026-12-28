@@ -10,6 +10,12 @@ add_subdirectory( Physics )
 # See CMake/FlingPhysicsProvider.cmake.
 fling_add_selected_physics_provider()
 
+# Reads compiled shaders. FlingShaderGen, the tool that writes the C++ headers of Graphics' shaders, uses it
+add_subdirectory( ShaderReflect )
+if( NOT FLING_SHADER_GEN )
+    add_subdirectory( "${FLING_ROOT_DIR}/Tools/ShaderGen" "${CMAKE_BINARY_DIR}/Tools/ShaderGen" )
+endif()
+
 add_subdirectory( Graphics )
 add_subdirectory( Application )
 

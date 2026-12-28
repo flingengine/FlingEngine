@@ -19,8 +19,15 @@ namespace Fling
     class PreCullView
     {
     public:
-        /** The view of the frame that was just culled, or nullptr when it did no culling (no view is known). */
-        static GRAPHICS_API void Set(const Frustum* t_View);
+        /**
+         * The view of the frame that was just culled, or nullptr when it did no culling (no view is known).
+         *
+         * @param t_Margin  The farthest that any surface in the frame moves a vertex, in world units
+         */
+        static GRAPHICS_API void Set(const Frustum* t_View, float t_Margin = 0.0f);
+
+        /** The margin of the last Set: add it to the radius of IsFarOutside */
+        static GRAPHICS_API float Margin();
 
         /** The view, or nullptr when none is known: then nothing is left out. */
         static GRAPHICS_API const Frustum* Get();

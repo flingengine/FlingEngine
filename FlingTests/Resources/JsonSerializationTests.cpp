@@ -130,3 +130,26 @@ TEST_CASE("Fling::Json wide numbers, vec2, quat, and Remove", "[json]")
     doc.Remove("not there");
     REQUIRE_FALSE(doc.Contains("text"));
 }
+
+TEST_CASE("Fling::Json reads a number or a list of numbers", "[json]")
+{
+    using Fling::Json;
+
+    const Json doc = Json::Parse(R"({"one": 2.5, "on": true, "list": [1, 2.5, false], "empty": [], "mixed": [1, "x"],
+                                     "text": "1", "deep": [[1]]})");
+    std::vector<double> out;
+    REQUIRE(doc.GetNumbers("one", out));
+    CHECK(out == std::vector<double>{2.5});
+    REQUIRE(doc.GetNumbers("on", out));
+    CHECK(out == std::vector<double>{1.0});
+    REQUIRE(doc.GetNumbers("list", out));
+    CHECK(out == std::vector<double>{1.0, 2.5, 0.0});
+    for (const char* key : {"mixed", "text", "deep", "missing"})
+    {
+        CAPTURE(key);
+        CHECK_FALSE(doc.GetNumbers(key, out));
+        CHECK(out.size() == 3);
+    }
+    REQUIRE(doc.GetNumbers("empty", out));
+    CHECK(out.empty());
+}

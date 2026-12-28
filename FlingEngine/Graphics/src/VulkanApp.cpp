@@ -12,18 +12,23 @@
 #include "FrameSync.h"
 #include "GeometrySubpass.h"
 #include "GitVersion.h"
+#include "GlowSubpass.h"
 #include "GpuProfiler.h"
 #include "GraphicsHelpers.h"
 #include "ImGuiSubpass.h"
 #include "Instance.h"
 #include "Logger.h"
 #include "LogicalDevice.h"
+#include "Material.h"
 #include "OffscreenSubpass.h"
 #include "PhyscialDevice.h"
 #include "Profiler.h"
 #include "RenderPipeline.h"
 #include "RenderSnapshot.h"
+#include "ResourceManager.h"
 #include "Screenshot.h"
+#include "ShaderReloader.h"
+#include "Shaders/imgui/ui.h"
 #include "SkyboxSubpass.h"
 #include "Strings/String.h"
 #include "SwapChain.h"
@@ -32,6 +37,7 @@
 #include "VulkanAppState.h"
 #include "VulkanLoader.h"
 
+#include <algorithm>
 #include <chrono>
 #include <stdexcept>
 #include <thread>
@@ -136,7 +142,30 @@ namespace Fling
 
         // #TODO Build VMA allocator
 
+#if WITH_SHADER_RELOAD
+        if (m_ShaderReload)
+        {
+            m_State->m_Reloader = std::make_unique<ShaderReloader>(ShaderReloader::Compiler());
+        }
+#endif
         BuildRenderPipelines(t_Conf, t_Reg, t_DebugUI);
+#if WITH_SHADER_RELOAD
+        if (m_State->m_Reloader)
+        {
+            std::vector<const ProgramDesc*> Programs;
+            for (const RenderPipeline* Pipeline : m_RenderPipelines)
+            {
+                for (const std::unique_ptr<Subpass>& Pass : Pipeline->GetSubpasses())
+                {
+                    Pass->GatherPrograms(Programs);
+                }
+            }
+            for (const ProgramDesc* Each : Programs)
+            {
+                m_State->m_Reloader->WatchProgram(*Each);
+            }
+        }
+#endif
 
         // Set the window icon for this application
         if (m_CurrentWindow)
@@ -370,10 +399,15 @@ namespace Fling
         VkSubpassDependency dependency = {};
         dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
         dependency.dstSubpass = 0;
-        dependency.srcStageMask = m_State->m_WaitStages;
-        dependency.srcAccessMask = 0;
-        dependency.dstStageMask = m_State->m_WaitStages;
-        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        // All frames share one depth buffer: the clear waits for the depth writes of the frame before
+        const VkPipelineStageFlags DepthStages =
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        dependency.srcStageMask = m_State->m_WaitStages | DepthStages;
+        dependency.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        dependency.dstStageMask = m_State->m_WaitStages | DepthStages;
+        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+                                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                                   VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 
         std::array<VkAttachmentDescription, 2> attachments = {colorAttachment, depthAttachment};
         VkRenderPassCreateInfo renderPassInfo = {};
@@ -554,12 +588,11 @@ namespace Fling
     {
         if (m_Capturer)
         {
-            // The last copy may still be on the GPU: wait for it, then the writer takes it
-            if (m_State->m_CaptureFrame >= 0 && m_LogicalDevice != nullptr)
+            // The last copies may still be on the GPU: wait for them, then the writer takes them
+            if (m_Capturer->HasRecorded() && m_LogicalDevice != nullptr)
             {
                 m_LogicalDevice->WaitForIdle();
-                m_Capturer->OnFrameDone();
-                m_State->m_CaptureFrame = -1;
+                m_Capturer->TakeAllFrames();
             }
             m_Capturer->Flush();
         }
@@ -585,6 +618,10 @@ namespace Fling
                                   : m_SwapChain->GetExtents());
 
         BuildSwapChainResources();
+
+        // The camera makes its projection again in its next update
+        const VkExtent2D Extent = m_SwapChain->GetExtents();
+        m_Camera->SetAspectRatio(static_cast<float>(Extent.width) / static_cast<float>(Extent.height));
 
         for (RenderPipeline* Pipeline : m_RenderPipelines)
         {
@@ -635,24 +672,18 @@ namespace Fling
 
             // Offscreen pipeline ------
             // These shaders have vertex input and fill in the buffers that the final pass uses
-            std::shared_ptr<Fling::Shader> OffscreenVert =
-                Shader::Create(AssetPath("Deferred/mrt.vert.spv"), m_LogicalDevice);
-            std::shared_ptr<Fling::Shader> OffscreenFrag =
-                Shader::Create(AssetPath("Deferred/mrt.frag.spv"), m_LogicalDevice);
-            std::shared_ptr<Fling::Shader> HizDownsample =
-                Shader::Create(AssetPath("Occlusion/hiz_downsample.comp.spv"), m_LogicalDevice);
-            std::shared_ptr<Fling::Shader> HizCull =
-                Shader::Create(AssetPath("Occlusion/cull.comp.spv"), m_LogicalDevice);
             Subpasses.emplace_back(std::make_unique<OffscreenSubpass>(
-                m_LogicalDevice, m_SwapChain, m_Camera, OffscreenVert, OffscreenFrag, HizDownsample, HizCull));
+                m_LogicalDevice,
+                m_SwapChain,
+                m_Camera,
+                ShaderProgram::Create(Shaders::Materials::Default::Desc(), m_LogicalDevice),
+                m_State->Reloader()));
 
             // Create geometry pass ------
             // These shaders do not have any vertex input and do the final processing to the screen
             OffscreenSubpass* Offscreen = static_cast<OffscreenSubpass*>(Subpasses[0].get());
             assert(Offscreen);
             m_MeshPass = Offscreen;
-            FrameBuffer* OffscreenBuf = Offscreen->GetOffscreenFrameBuffer();
-            assert(OffscreenBuf);
 
             // Skybox pass ------
             // Draws before the geometry pass, which discards the pixels that have no geometry
@@ -663,35 +694,49 @@ namespace Fling
                 if (Sky && Sky->IsValid())
                 {
                     F_LOG_TRACE("Add skybox {} to the DEFERRED render pipeline", SkyboxPath);
-                    std::shared_ptr<Fling::Shader> SkyboxVert =
-                        Shader::Create(AssetPath("skybox/skybox.vert.spv"), m_LogicalDevice);
-                    std::shared_ptr<Fling::Shader> SkyboxFrag =
-                        Shader::Create(AssetPath("skybox/skybox.frag.spv"), m_LogicalDevice);
                     Subpasses.emplace_back(std::make_unique<SkyboxSubpass>(
-                        m_LogicalDevice, m_SwapChain, m_State->m_RenderPass, m_Camera, Sky, SkyboxVert, SkyboxFrag));
+                        m_LogicalDevice,
+                        m_SwapChain,
+                        m_State->m_RenderPass,
+                        m_Camera,
+                        Sky,
+                        ShaderProgram::Create(Shaders::skybox::skybox::Desc(), m_LogicalDevice)));
                 }
                 else if (!SkyboxPath.empty())
                 {
                     F_LOG_ERROR("Skybox {} did not load, so the DEFERRED render pipeline has no skybox", SkyboxPath);
                 }
             }
-            std::shared_ptr<Fling::Shader> GeomVert =
-                Shader::Create(AssetPath("Deferred/deferred.vert.spv"), m_LogicalDevice);
-            std::shared_ptr<Fling::Shader> GeomFrag =
-                Shader::Create(AssetPath("Deferred/deferred.frag.spv"), m_LogicalDevice);
             Subpasses.emplace_back(std::make_unique<GeometrySubpass>(
-                m_LogicalDevice, m_SwapChain, m_State->m_RenderPass, m_Camera, OffscreenBuf, GeomVert, GeomFrag));
+                m_LogicalDevice,
+                m_SwapChain,
+                m_State->m_RenderPass,
+                m_Camera,
+                Offscreen,
+                ShaderProgram::Create(Shaders::Deferred::deferred::Desc(), m_LogicalDevice)));
+
+            // Glow pass ------
+            // Over the lit picture and the skybox
+            m_GlowStrength = std::max(FlingConfig::GetFloat("Graphics", "GlowStrength", m_GlowStrength), 0.0f);
+            Subpasses.emplace_back(std::make_unique<GlowSubpass>(
+                m_LogicalDevice,
+                m_SwapChain,
+                m_State->m_RenderPass,
+                m_Camera,
+                Offscreen,
+                ShaderProgram::Create(Shaders::Glow::composite::Desc(), m_LogicalDevice)));
 
             // Debug line pass ------
             // Draws over the lit frame, and tests against the depth of the offscreen pass
             if (t_Conf & PipelineFlags::DEBUG)
             {
-                std::shared_ptr<Fling::Shader> DebugVert =
-                    Shader::Create(AssetPath("DebugDraw/debug_line.vert.spv"), m_LogicalDevice);
-                std::shared_ptr<Fling::Shader> DebugFrag =
-                    Shader::Create(AssetPath("DebugDraw/debug_line.frag.spv"), m_LogicalDevice);
                 Subpasses.emplace_back(std::make_unique<DebugLineSubpass>(
-                    m_LogicalDevice, m_SwapChain, m_State->m_RenderPass, m_Camera, OffscreenBuf, DebugVert, DebugFrag));
+                    m_LogicalDevice,
+                    m_SwapChain,
+                    m_State->m_RenderPass,
+                    m_Camera,
+                    Offscreen,
+                    ShaderProgram::Create(Shaders::DebugDraw::debug_line::Desc(), m_LogicalDevice)));
             }
 
             m_RenderPipelines.emplace_back(new Fling::RenderPipeline(m_LogicalDevice, m_SwapChain, Subpasses));
@@ -712,22 +757,62 @@ namespace Fling
 #if WITH_IMGUI
             F_LOG_TRACE("Bulid IMGUI render pipeline! ");
             std::vector<std::unique_ptr<Subpass>> Subpasses = {};
-            std::shared_ptr<Fling::Shader> ImGuiVert = Shader::Create(AssetPath("imgui/ui.vert.spv"), m_LogicalDevice);
-            std::shared_ptr<Fling::Shader> ImGuiFrag = Shader::Create(AssetPath("imgui/ui.frag.spv"), m_LogicalDevice);
-            Subpasses.emplace_back(std::make_unique<ImGuiSubpass>(m_LogicalDevice,
-                                                                  m_SwapChain,
-                                                                  t_Reg,
-                                                                  m_CurrentWindow,
-                                                                  m_State->m_RenderPass,
-                                                                  t_DebugUI,
-                                                                  ImGuiVert,
-                                                                  ImGuiFrag));
+            Subpasses.emplace_back(
+                std::make_unique<ImGuiSubpass>(m_LogicalDevice,
+                                               m_SwapChain,
+                                               t_Reg,
+                                               m_CurrentWindow,
+                                               m_State->m_RenderPass,
+                                               t_DebugUI,
+                                               ShaderProgram::Create(Shaders::imgui::ui::Desc(), m_LogicalDevice)));
 
             m_RenderPipelines.emplace_back(new Fling::RenderPipeline(m_LogicalDevice, m_SwapChain, Subpasses));
 #else
             F_LOG_ERROR("IMGUI requested but failed because the CMake flag is not set!");
 #endif
         }
+    }
+
+    void VulkanApp::ApplyShaderChanges()
+    {
+#if WITH_SHADER_RELOAD
+        if (!m_State->m_Reloader)
+        {
+            return;
+        }
+        const ShaderReloader::Changes Changes = m_State->m_Reloader->Take();
+        for (const String& File : Changes.Files)
+        {
+            const std::shared_ptr<Material> Changed =
+                ResourceManager::Get().GetResourceOfType<Material>(AssetPath(File).GetId());
+            if (Changed && Changed->Reload())
+            {
+                F_LOG_TRACE("Read {} again", File);
+            }
+        }
+        for (const ShaderReloader::Result& Each : Changes.Programs)
+        {
+            String Error = Each.Error;
+            for (const RenderPipeline* Pipeline : m_RenderPipelines)
+            {
+                for (const std::unique_ptr<Subpass>& Pass : Pipeline->GetSubpasses())
+                {
+                    if (Error.empty())
+                    {
+                        Pass->OnProgramCompiled(Each.Program, Error);
+                    }
+                }
+            }
+            if (Error.empty())
+            {
+                F_LOG_TRACE("Compiled {} again", Each.Name);
+            }
+            else
+            {
+                F_LOG_ERROR("{} keeps its last version:\n{}", Each.Name, Error);
+            }
+        }
+#endif
     }
 
     void VulkanApp::Update(float DeltaTime, const Fling::EntityStorage& t_Reg)
@@ -796,14 +881,11 @@ namespace Fling
                             std::numeric_limits<uint64>::max());
         }
         FrameSync::Begin(Frame);
+        ApplyShaderChanges();
         GpuProfiler::BeginFrame();
 
-        // A screenshot's copy was in the frame of this slot: it is done, so the writer thread takes it
-        if (m_State->m_CaptureFrame >= 0 && FrameSync::IsDone(static_cast<uint64>(m_State->m_CaptureFrame)))
-        {
-            m_Capturer->OnFrameDone();
-            m_State->m_CaptureFrame = -1;
-        }
+        // The writer thread takes the screenshot copies of the frames that are done
+        m_Capturer->TakeDoneFrames();
 
         // Aquire the active image index. With the present thread the image was acquired ahead of the frame
         VkResult iResult = VK_SUCCESS;
@@ -898,20 +980,15 @@ namespace Fling
             FLING_PROFILE_COUNTER("Render.MeshesDrawn", GetCullStats().Drawn);
             FLING_PROFILE_COUNTER("Render.MeshesOutsideView", GetCullStats().Culled);
             FLING_PROFILE_COUNTER("Render.MeshesOccluded", GetCullStats().Occluded);
+            FLING_PROFILE_COUNTER("Render.PlacedLights", Snapshot.PointLights.size());
+            FLING_PROFILE_COUNTER("Render.EmissiveLights",
+                                  m_MeshPass != nullptr ? m_MeshPass->GetEmissiveLights().size() : 0);
 
             CmdBuf->EndRenderPass();
 
             // A screenshot waits: the GPU copies this frame out in the same command buffer
-            // (nothing is recorded when none waits). One copy at a time: the capturer holds one until its frame is
-            // done.
-            if (m_State->m_CaptureFrame < 0)
-            {
-                m_Capturer->RecordCopy(CmdBuf->GetHandle(), *m_SwapChain, ImageIndex);
-                if (m_Capturer->HasRecorded())
-                {
-                    m_State->m_CaptureFrame = static_cast<int64>(Frame);
-                }
-            }
+            // (nothing is recorded when none waits)
+            m_Capturer->RecordCopy(CmdBuf->GetHandle(), *m_SwapChain, ImageIndex);
 
             // End command buffer recording
             CmdBuf->End();
@@ -1110,17 +1187,19 @@ namespace Fling
             m_LogicalDevice->SetBeforeIdle(nullptr);
         }
         m_State->m_PresentThread.reset();
+#if WITH_SHADER_RELOAD
+        m_State->m_Reloader.reset();
+#endif
         DestroyAcquireSemaphores();
-        if (m_State->m_CaptureFrame >= 0 && m_Capturer)
-        {
-            m_Capturer->OnFrameDone();
-            m_State->m_CaptureFrame = -1;
-        }
 
         Singleton<VulkanApp>::Shutdown();
 
         // Wait for the device to be ready before shutting down
         m_LogicalDevice->WaitForIdle();
+        if (m_Capturer)
+        {
+            m_Capturer->TakeAllFrames();
+        }
 
         // Cleanup render pipelines (created in BuildRenderPipelines) -----------------
         m_MeshPass = nullptr;

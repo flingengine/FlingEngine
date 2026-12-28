@@ -4,15 +4,11 @@
 #include "FlingMath.h"
 #include "FlingTypes.h"
 
-#include <cstddef>
 #include <vector>
 
 namespace Fling
 {
-    /**
-     * One wide line in world space. The GPU reads an array of these: the std430 layout of
-     * DebugLine in Assets/Shaders/DebugDraw/debug_line.vert.
-     */
+    /** One wide line in world space. */
     struct DebugLine
     {
         glm::vec3 From{0.0f};
@@ -28,9 +24,6 @@ namespace Fling
         /** The color on the screen (no lighting or tone mapping), and the opacity. */
         glm::vec4 Color{1.0f};
     };
-    static_assert(offsetof(DebugLine, Width) == 12 && offsetof(DebugLine, To) == 16 &&
-                  offsetof(DebugLine, HiddenOpacity) == 28 && offsetof(DebugLine, Color) == 32 &&
-                  sizeof(DebugLine) == 48);
 
     /**
      * Presentation singleton: the debug lines of this frame. Frame systems in Order::Presentation

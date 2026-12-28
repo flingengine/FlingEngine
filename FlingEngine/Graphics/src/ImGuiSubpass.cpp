@@ -16,25 +16,46 @@
 #include "LogicalDevice.h"
 #include "MeshRenderer.h"
 #include "PhyscialDevice.h"
+#include "Shaders/imgui/ui.h"
 #include "SwapChain.h"
-#include "UniformBufferObject.h"
 #include "VulkanApp.h"
 #include "VulkanAppState.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <imgui.h>
 
 namespace Fling
 {
+    namespace Ui = Shaders::imgui::ui;
+
+    namespace
+    {
+        PipelineState UiState()
+        {
+            // The color is 4 bytes in memory and a vec4 in the shader
+            static constexpr VertexField Fields[] = {
+                {0, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, pos)},
+                {1, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, uv)},
+                {2, VK_FORMAT_R8G8B8A8_UNORM, offsetof(ImDrawVert, col)},
+            };
+            static constexpr VertexLayout Vertices = {sizeof(ImDrawVert), Fields};
+            return {.Cull = VK_CULL_MODE_NONE,
+                    .DepthTest = false,
+                    .DepthWrite = false,
+                    .Blend = PipelineState::AlphaBlend(),
+                    .Vertices = &Vertices};
+        }
+    } // namespace
+
     ImGuiSubpass::ImGuiSubpass(const LogicalDevice* t_Dev,
                                const Swapchain* t_Swap,
                                Fling::EntityStorage& t_reg,
                                FlingWindow* t_Window,
                                VkRenderPass t_GlobalRenderPass,
                                std::shared_ptr<Fling::IDebugUI> t_DebugUI,
-                               std::shared_ptr<Fling::Shader> t_Vert,
-                               std::shared_ptr<Fling::Shader> t_Frag)
-        : Subpass(t_Dev, t_Swap, t_Vert, t_Frag),
+                               std::shared_ptr<ShaderProgram> t_Program)
+        : Subpass(t_Dev, t_Swap, std::move(t_Program)),
           m_EditorStorage(&t_reg),
           m_Window(t_Window),
           m_DebugUI(t_DebugUI),
@@ -59,8 +80,6 @@ namespace Fling
         PrepareResources();
 
         PrepImGuiStyleSettings();
-
-        PrepareAttachments();
     }
 
     ImGuiSubpass::~ImGuiSubpass()
@@ -73,11 +92,6 @@ namespace Fling
         vkDestroyImageView(logicalDevice, m_fontImageView, nullptr);
         vkFreeMemory(logicalDevice, m_fontMemory, nullptr);
         vkDestroySampler(logicalDevice, m_sampler, nullptr);
-        vkDestroyPipelineCache(logicalDevice, m_pipelineCache, nullptr);
-        vkDestroyPipeline(logicalDevice, m_pipeLine, nullptr);
-        vkDestroyPipelineLayout(logicalDevice, m_pipelineLayout, nullptr);
-        vkDestroyDescriptorPool(logicalDevice, m_descriptorPool, nullptr);
-        vkDestroyDescriptorSetLayout(logicalDevice, m_descriptorSetLayout, nullptr);
     }
 
     void ImGuiSubpass::Draw(CommandBuffer& t_CmdBuf,
@@ -108,9 +122,8 @@ namespace Fling
     {
         ImGuiIO& io = ImGui::GetIO();
 
-        vkCmdBindDescriptorSets(
-            t_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipelineLayout, 0, 1, &m_descriptorSet, 0, nullptr);
-        vkCmdBindPipeline(t_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeLine);
+        m_Program->BindSet(t_commandBuffer, m_descriptorSet);
+        m_GraphicsPipeline->Bind(t_commandBuffer);
 
         // The viewport is in framebuffer pixels. ImGui's coordinates are in screen coordinates,
         // which differ when the display is scaled.
@@ -125,10 +138,9 @@ namespace Fling
         vkCmdSetViewport(t_commandBuffer, 0, 1, &viewport);
 
         // UI scale and translate via push constants
-        pushConstBlock.scale = glm::vec2(2.0f / io.DisplaySize.x, 2.0f / io.DisplaySize.y);
-        pushConstBlock.translate = glm::vec2(-1.0f);
-        vkCmdPushConstants(
-            t_commandBuffer, m_pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(PushConstBlock), &pushConstBlock);
+        m_Program->Push(t_commandBuffer,
+                        Ui::PushConstants{.scale = glm::vec2(2.0f / io.DisplaySize.x, 2.0f / io.DisplaySize.y),
+                                          .translate = glm::vec2(-1.0f)});
 
         // Render commands
         ImDrawData* imDrawData = ImGui::GetDrawData();
@@ -173,15 +185,13 @@ namespace Fling
         }
     }
 
-    void ImGuiSubpass::CreateDescriptorSets(VkDescriptorPool t_Pool)
+    void ImGuiSubpass::CreateDescriptorSets()
     {
+        m_descriptorSet = AllocateSets(1)[0];
+        m_Program->Write(m_descriptorSet, Ui::Bindings{.fontSampler = {m_sampler, m_fontImageView}});
     }
 
-    void ImGuiSubpass::PrepareAttachments()
-    {
-    }
-
-    void ImGuiSubpass::CreateGraphicsPipeline()
+    void ImGuiSubpass::CreateFontImage()
     {
         ImGuiIO& io = ImGui::GetIO();
         unsigned char* fontData;
@@ -253,186 +263,18 @@ namespace Fling
                                                 VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
                                                 VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE,
                                                 m_sampler);
+    }
 
-        // Descriptor pool --------------------------------
-        std::vector<VkDescriptorPoolSize> poolSizes = {
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_SAMPLER, 1000),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1000),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1000),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1000),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, 1000),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, 1000),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1000),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1000),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC, 1000),
-            Initializers::DescriptorPoolSize(VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, 1000),
-        };
-
-        VkDescriptorPoolCreateInfo descriptorPoolInfo = Initializers::DescriptorPoolCreateInfo(poolSizes, 10);
-        VK_CHECK_RESULT(vkCreateDescriptorPool(logicalDevice, &descriptorPoolInfo, nullptr, &m_descriptorPool));
-
-        // Descriptor set layout ---------------------------------
-        std::vector<VkDescriptorSetLayoutBinding> setLayoutBindings = {
-            Initializers::DescriptorSetLayoutBindings(
-                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT, 0),
-        };
-
-        VkDescriptorSetLayoutCreateInfo descriptorLayout =
-            Initializers::DescriptorSetLayoutCreateInfo(setLayoutBindings);
-        VK_CHECK_RESULT(vkCreateDescriptorSetLayout(logicalDevice, &descriptorLayout, nullptr, &m_descriptorSetLayout));
-
-        // Descriptor set  --------------------------------
-        VkDescriptorSetAllocateInfo allocInfo =
-            Initializers::DescriptorSetAllocateInfo(m_descriptorPool, &m_descriptorSetLayout, 1);
-        if (vkAllocateDescriptorSets(logicalDevice, &allocInfo, &m_descriptorSet) != VK_SUCCESS)
-        {
-            F_LOG_ERROR("Could not allocate descriptor sets for imgui");
-        }
-
-        VkDescriptorImageInfo fontDescriptor =
-            Initializers::DescriptorImageInfo(m_sampler, m_fontImageView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-
-        std::vector<VkWriteDescriptorSet> writeDescriptorSet = {
-            Initializers::WriteDescriptorSet(
-                m_descriptorSet, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 0, &fontDescriptor),
-        };
-
-        vkUpdateDescriptorSets(
-            logicalDevice, static_cast<uint32>(writeDescriptorSet.size()), writeDescriptorSet.data(), 0, nullptr);
-
-        // Pipeline cache --------------------------------------------------------
-        VkPipelineCacheCreateInfo pipelineCacheCreateInfo = {};
-        pipelineCacheCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-        if (vkCreatePipelineCache(logicalDevice, &pipelineCacheCreateInfo, nullptr, &m_pipelineCache) != VK_SUCCESS)
-        {
-            F_LOG_ERROR("Could not create pipeline cache for imgui");
-        }
-
-        // Pipeline layout
-        // Push constants for UI rendering
-        VkPushConstantRange pushConstantRange =
-            Initializers::PushConstantRange(VK_SHADER_STAGE_VERTEX_BIT, sizeof(PushConstBlock), 0);
-        VkPipelineLayoutCreateInfo pipelineLayoutCreateInfo =
-            Initializers::PiplineLayoutCreateInfo(&m_descriptorSetLayout, 1);
-        pipelineLayoutCreateInfo.pushConstantRangeCount = 1;
-        pipelineLayoutCreateInfo.pPushConstantRanges = &pushConstantRange;
-
-        if (vkCreatePipelineLayout(logicalDevice, &pipelineLayoutCreateInfo, nullptr, &m_pipelineLayout) != VK_SUCCESS)
-        {
-            F_LOG_ERROR("Could not create pipline layout for imgui");
-        }
-
-        CreateUiPipeline();
+    void ImGuiSubpass::CreateGraphicsPipeline()
+    {
+        CreateFontImage();
+        SetPipeline(UiState(), m_GlobalRenderPass);
     }
 
     void ImGuiSubpass::OnSwapchainResized()
     {
         m_GlobalRenderPass = VulkanApp::Get().GetState().m_RenderPass;
-        if (m_pipeLine != VK_NULL_HANDLE)
-        {
-            vkDestroyPipeline(m_Device->GetVkDevice(), m_pipeLine, nullptr);
-            m_pipeLine = VK_NULL_HANDLE;
-        }
-
-        CreateUiPipeline();
-    }
-
-    void ImGuiSubpass::CreateUiPipeline()
-    {
-        VkDevice logicalDevice = m_Device->GetVkDevice();
-
-        // Setup graphics pipeline for UI rendering
-        VkPipelineInputAssemblyStateCreateInfo inputAssemblyState =
-            Initializers::PipelineInputAssemblyStateCreateInfo(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, 0, false);
-
-        VkPipelineRasterizationStateCreateInfo rasterizationState = Initializers::PipelineRasterizationStateCreateInfo(
-            VK_POLYGON_MODE_FILL, VK_CULL_MODE_NONE, VK_FRONT_FACE_COUNTER_CLOCKWISE);
-
-        // Enable Blending
-        VkPipelineColorBlendAttachmentState blendAttachmentState = {};
-        blendAttachmentState.blendEnable = VK_TRUE;
-        blendAttachmentState.colorWriteMask =
-            VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-        blendAttachmentState.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
-        blendAttachmentState.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-        blendAttachmentState.colorBlendOp = VK_BLEND_OP_ADD;
-        blendAttachmentState.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-        blendAttachmentState.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
-        blendAttachmentState.alphaBlendOp = VK_BLEND_OP_ADD;
-
-        VkPipelineColorBlendStateCreateInfo colorBlendState =
-            Initializers::PipelineColorBlendStateCreateInfo(1, &blendAttachmentState);
-
-        VkPipelineDepthStencilStateCreateInfo depthStencilState =
-            Initializers::DepthStencilState(VK_FALSE, VK_FALSE, VK_COMPARE_OP_LESS_OR_EQUAL);
-
-        VkPipelineViewportStateCreateInfo viewportState = Initializers::PipelineViewportStateCreateInfo(1, 1, 0);
-
-        VkPipelineMultisampleStateCreateInfo multisampleState =
-            Initializers::PipelineMultiSampleStateCreateInfo(VK_SAMPLE_COUNT_1_BIT);
-
-        std::vector<VkDynamicState> dynamicStateEnables = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-
-        VkPipelineDynamicStateCreateInfo dynamicState =
-            Initializers::PipelineDynamicStateCreateInfo(dynamicStateEnables);
-
-        std::array<VkPipelineShaderStageCreateInfo, 2> shaderStages{};
-
-        VkPipelineShaderStageCreateInfo vertShaderStageInfo = {};
-        vertShaderStageInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        vertShaderStageInfo.stage = VK_SHADER_STAGE_VERTEX_BIT;
-        vertShaderStageInfo.module = m_VertexShader->GetShaderModule();
-        vertShaderStageInfo.pName = "main";
-
-        VkPipelineShaderStageCreateInfo fragShaderStageInfo = {};
-        fragShaderStageInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-        fragShaderStageInfo.stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-        fragShaderStageInfo.module = m_FragShader->GetShaderModule();
-        fragShaderStageInfo.pName = "main";
-
-        shaderStages[0] = vertShaderStageInfo;
-        shaderStages[1] = fragShaderStageInfo;
-
-        VkGraphicsPipelineCreateInfo pipelineCreateInfo =
-            Initializers::PipelineCreateInfo(m_pipelineLayout, m_GlobalRenderPass);
-
-        pipelineCreateInfo.pInputAssemblyState = &inputAssemblyState;
-        pipelineCreateInfo.pRasterizationState = &rasterizationState;
-        pipelineCreateInfo.pColorBlendState = &colorBlendState;
-        pipelineCreateInfo.pMultisampleState = &multisampleState;
-        pipelineCreateInfo.pViewportState = &viewportState;
-        pipelineCreateInfo.pDepthStencilState = &depthStencilState;
-        pipelineCreateInfo.pDynamicState = &dynamicState;
-        pipelineCreateInfo.stageCount = static_cast<uint32>(shaderStages.size());
-        pipelineCreateInfo.pStages = shaderStages.data();
-
-        // Vertex bindings an attributes based on imgui vertex definitions
-        std::vector<VkVertexInputBindingDescription> vertexInputBindings = {
-            Initializers::VertexInputBindingDescription(0, sizeof(ImDrawVert), VK_VERTEX_INPUT_RATE_VERTEX),
-        };
-
-        std::vector<VkVertexInputAttributeDescription> vertexInputAttributes = {
-            Initializers::VertexInputAttributeDescription(
-                0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, pos)), // Location 0: Position
-            Initializers::VertexInputAttributeDescription(
-                0, 1, VK_FORMAT_R32G32_SFLOAT, offsetof(ImDrawVert, uv)), // Location 1: UV
-            Initializers::VertexInputAttributeDescription(
-                0, 2, VK_FORMAT_R8G8B8A8_UNORM, offsetof(ImDrawVert, col)), // Location 0: Color
-        };
-
-        VkPipelineVertexInputStateCreateInfo vertexInputState = Initializers::PiplineVertexInptStateCreateInfo();
-        vertexInputState.vertexBindingDescriptionCount = static_cast<uint32>(vertexInputBindings.size());
-        vertexInputState.pVertexBindingDescriptions = vertexInputBindings.data();
-        vertexInputState.vertexAttributeDescriptionCount = static_cast<uint32>(vertexInputAttributes.size());
-        vertexInputState.pVertexAttributeDescriptions = vertexInputAttributes.data();
-
-        pipelineCreateInfo.pVertexInputState = &vertexInputState;
-
-        if (vkCreateGraphicsPipelines(logicalDevice, m_pipelineCache, 1, &pipelineCreateInfo, nullptr, &m_pipeLine) !=
-            VK_SUCCESS)
-        {
-            F_LOG_ERROR("Could not create graphics pipeline for imgui");
-        }
+        SetPipeline(UiState(), m_GlobalRenderPass);
     }
 
     void ImGuiSubpass::CleanUp()

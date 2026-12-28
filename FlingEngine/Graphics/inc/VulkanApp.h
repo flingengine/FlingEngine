@@ -160,6 +160,13 @@ namespace Fling
         void SetOcclusionCulling(bool t_On);
 
         /**
+         * How bright the glow around emissive surfaces is ([Graphics] GlowStrength), from the next frame on. 0: there
+         * is none, and it costs nothing. Main (render) thread only.
+         */
+        void SetGlowStrength(const float t_Strength) { m_GlowStrength = t_Strength; }
+        float GetGlowStrength() const { return m_GlowStrength; }
+
+        /**
          * GPU blend on or off (RunSettings::GpuBlend) for the next frame. On: the matrix of a mesh that moves
          * between two ticks is made by the occlusion culling pass (so that needs to be on and supported); off:
          * the CPU makes it. The mesh pass holds the value; Engine::Present calls it before every frame.
@@ -177,6 +184,12 @@ namespace Fling
 
         /** What to draw to: a window or offscreen images, and the size. Call it before Init. */
         void SetRenderSurface(const RenderSurfaceDesc& t_Desc) { m_SurfaceDesc = t_Desc; }
+
+        /**
+         * Development builds: watch the shaders, surfaces and materials, and use a changed file while the game runs.
+         * Off by default. Call it before Init. Leave it off in a run that must give the same result each time.
+         */
+        void SetShaderReload(bool t_On) { m_ShaderReload = t_On; }
 
         /** True when the renderer draws offscreen (RenderSurfaceDesc::Offscreen): there is no window. */
         bool IsOffscreen() const { return m_SurfaceDesc.Offscreen; }
@@ -253,11 +266,20 @@ namespace Fling
          */
         bool bSwapchainOutOfDate = false;
 
+        /** Take what the shader reloader compiled, between two frames */
+        void ApplyShaderChanges();
+
+        /** @see SetShaderReload */
+        bool m_ShaderReload = false;
+
         /** @see SetVSync */
         bool m_VSync = true;
 
         /** The pass that draws the meshes, which culls them. Owned by m_RenderPipelines. */
         OffscreenSubpass* m_MeshPass = nullptr;
+
+        /** @see SetGlowStrength */
+        float m_GlowStrength = 0.3f;
 
         /** Keep a vector of command buffers that we want to use so that we can have one for each active frame */
         std::vector<CommandBuffer*> m_DrawCmdBuffers;

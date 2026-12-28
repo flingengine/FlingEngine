@@ -25,6 +25,8 @@ Shipping builds have no debug shapes.
 3. `Graphics.PublishSnapshot` moves the lines to `RenderSnapshot::DebugLines`. A shape lasts one frame.
 4. `DebugLineSubpass` draws each line as a quad (`Assets/Shaders/DebugDraw/`), with a width in pixels.
    The fragment shader compares its depth with the depth of the G-buffer.
+   It is an engine program ([`Skills/shaders.md`](../Skills/shaders.md)), so a saved change of its
+   shaders is used while the editor runs.
 
 Debug shapes are presentation, not simulation state: no tick can read them, and the state hash is
 the same with them on or off. The CTest `Sandbox: offscreen debug draw`

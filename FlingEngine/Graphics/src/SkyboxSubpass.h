@@ -1,6 +1,6 @@
 #pragma once
 
-#include "FlingMath.h"
+#include "Shaders/skybox/skybox.h"
 #include "Subpass.h"
 
 #include <memory>
@@ -8,7 +8,6 @@
 
 namespace Fling
 {
-    class Buffer;
     class CommandBuffer;
     class Cubemap;
     class FirstPersonCamera;
@@ -30,8 +29,7 @@ namespace Fling
                       VkRenderPass t_GlobalRenderPass,
                       FirstPersonCamera* t_Cam,
                       std::shared_ptr<Cubemap> t_Cubemap,
-                      std::shared_ptr<Fling::Shader> t_Vert,
-                      std::shared_ptr<Fling::Shader> t_Frag);
+                      std::shared_ptr<ShaderProgram> t_Program);
 
         virtual ~SkyboxSubpass();
 
@@ -40,7 +38,7 @@ namespace Fling
                   const RenderSnapshot& t_Snapshot,
                   float DeltaTime) override;
 
-        void CreateDescriptorSets(VkDescriptorPool t_Pool) override;
+        void CreateDescriptorSets() override;
 
         const char* DebugName() const override { return "Sky"; }
 
@@ -49,14 +47,6 @@ namespace Fling
         void OnSwapchainResized() override;
 
     private:
-        /** Matches the UBO at binding 0 of skybox.frag */
-        struct SkyboxUbo
-        {
-            /** Inverse of projection * view, with the camera translation removed */
-            glm::mat4 InvViewProjection;
-        };
-        static_assert(sizeof(SkyboxUbo) == 64);
-
         VkRenderPass m_GlobalRenderPass = VK_NULL_HANDLE;
 
         const FirstPersonCamera* m_Camera = nullptr;
@@ -64,10 +54,8 @@ namespace Fling
         std::shared_ptr<Cubemap> m_Cubemap;
 
         /** One UBO for each swap chain image */
-        std::vector<std::unique_ptr<Buffer>> m_UboBuffers;
+        std::vector<std::unique_ptr<TypedBuffer<Shaders::skybox::skybox::UBO>>> m_UboBuffers;
 
         std::vector<VkDescriptorSet> m_DescriptorSets;
-
-        VkDescriptorPool m_DescPool = VK_NULL_HANDLE;
     };
 } // namespace Fling

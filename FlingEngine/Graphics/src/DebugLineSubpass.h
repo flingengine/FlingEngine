@@ -1,20 +1,18 @@
 #pragma once
 
-#include "FlingMath.h"
 #include "FrameSync.h"
+#include "Shaders/DebugDraw/debug_line.h"
 #include "Subpass.h"
 
 #include <array>
-#include <cstddef>
 #include <memory>
 
 namespace Fling
 {
-    class Buffer;
     class CommandBuffer;
     class FirstPersonCamera;
-    class FrameBuffer;
     class LogicalDevice;
+    class OffscreenSubpass;
     class Swapchain;
 
     /**
@@ -25,22 +23,22 @@ namespace Fling
     class DebugLineSubpass : public Subpass
     {
     public:
+        /** @param t_Offscreen  Has the depth. It must be before this pass in the pipeline. */
         DebugLineSubpass(const LogicalDevice* t_Dev,
                          const Swapchain* t_Swap,
                          VkRenderPass t_GlobalRenderPass,
                          const FirstPersonCamera* t_Cam,
-                         FrameBuffer* t_OffscreenDep,
-                         std::shared_ptr<Fling::Shader> t_Vert,
-                         std::shared_ptr<Fling::Shader> t_Frag);
+                         const OffscreenSubpass* t_Offscreen,
+                         std::shared_ptr<ShaderProgram> t_Program);
 
-        virtual ~DebugLineSubpass();
+        ~DebugLineSubpass() override;
 
         void Draw(CommandBuffer& t_CmdBuf,
                   uint32 t_ActiveFrameInFlight,
                   const RenderSnapshot& t_Snapshot,
                   float DeltaTime) override;
 
-        void CreateDescriptorSets(VkDescriptorPool t_Pool) override;
+        void CreateDescriptorSets() override;
 
         const char* DebugName() const override { return "Debug lines"; }
 
@@ -49,39 +47,26 @@ namespace Fling
         void OnSwapchainResized() override;
 
     private:
-        /** The std140 layout of the UBO at binding 1 of debug_line.vert and debug_line.frag */
-        struct ViewUbo
-        {
-            glm::mat4 ViewProjection;
-            /** In pixels */
-            glm::vec2 Viewport;
-            /** The distance in front of the camera is y / (depth + x) */
-            glm::vec2 DepthToDistance;
-        };
-        static_assert(offsetof(ViewUbo, Viewport) == 64 && offsetof(ViewUbo, DepthToDistance) == 72 &&
-                      sizeof(ViewUbo) == 80);
-
         /** What one frame slot (FrameSync::Slot) writes. The GPU is done with it when the slot comes around again. */
         struct SlotResources
         {
-            std::unique_ptr<Buffer> Ubo;
-            std::unique_ptr<Buffer> Lines;
+            std::unique_ptr<TypedBuffer<Shaders::DebugDraw::debug_line::ViewUBO>> View;
+            std::unique_ptr<TypedBuffer<Shaders::DebugDraw::debug_line::DebugLine>> Lines;
             /** The number of lines that Lines holds */
             size_t Capacity = 0;
             VkDescriptorSet Set = VK_NULL_HANDLE;
         };
 
-        /** Make the line buffer of a slot hold t_Count lines, and point the slot's set at it */
-        void EnsureCapacity(SlotResources& t_Slot, size_t t_Count);
+        /** Make the line buffer of a slot hold t_Count lines. The slot's set must be written after a change. */
+        void MakeLineBuffer(SlotResources& t_Slot, size_t t_Count) const;
 
-        void WriteDescriptorSet(const SlotResources& t_Slot);
+        void WriteDescriptorSet(const SlotResources& t_Slot) const;
 
         VkRenderPass m_GlobalRenderPass = VK_NULL_HANDLE;
 
         const FirstPersonCamera* m_Camera = nullptr;
 
-        /** The frame buffer that has the G-buffer depth */
-        FrameBuffer* m_OffscreenFrameBuf = nullptr;
+        const OffscreenSubpass* m_Offscreen = nullptr;
 
         std::array<SlotResources, FrameSync::FramesInFlight> m_Slots;
     };

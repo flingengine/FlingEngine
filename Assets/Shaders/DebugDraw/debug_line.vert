@@ -3,7 +3,7 @@
 // Wide lines for DebugLineSubpass. Each line is a quad (two triangles, six vertices) that this
 // shader makes from gl_VertexIndex: a line primitive is one pixel wide on most GPUs.
 
-// @see DebugLine in DebugDraw.h
+// DebugLineSubpass fills these from the DebugLine of DebugDraw.h
 struct DebugLine
 {
 	vec3 from;
@@ -16,9 +16,8 @@ struct DebugLine
 layout (std430, binding = 0) readonly buffer Lines
 {
 	DebugLine lines[];
-} data;
+};
 
-// @see DebugLineSubpass::ViewUbo
 layout (binding = 1) uniform ViewUBO
 {
 	mat4 viewProjection;
@@ -44,7 +43,7 @@ const vec2 CORNERS[6] = vec2[](
 
 void main()
 {
-	const DebugLine line = data.lines[gl_VertexIndex / 6];
+	const DebugLine line = lines[gl_VertexIndex / 6];
 	const vec2 corner = CORNERS[gl_VertexIndex % 6];
 
 	outColor = line.color;

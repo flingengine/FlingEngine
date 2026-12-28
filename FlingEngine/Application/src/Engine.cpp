@@ -388,6 +388,8 @@ namespace Fling
                 Pipelines |= PipelineFlags::IMGUI;
             }
             VulkanApp::Get().SetVSync(m_Settings.VSync);
+            VulkanApp::Get().SetShaderReload(!m_Options.Unattended &&
+                                             FlingConfig::GetBool("Graphics", "ShaderReload", true));
             VulkanApp::Get().Init(static_cast<PipelineFlags>(Pipelines), Storage, m_DebugUI);
             F_LOG_TRACE("Render size: {}x{}", VulkanApp::Get().GetFrameWidth(), VulkanApp::Get().GetFrameHeight());
         }
@@ -644,7 +646,8 @@ namespace Fling
             // threaded play), the ticks' outbox, then the frame systems on what the world shows
             {
                 FLING_PROFILE_SCOPE("Frame.WorldUpdate");
-                // --screenshot-blend: the next blend point is drawn on the frame that holds its two ticks
+                // --screenshot-blend: the next blend point is drawn on the frame that holds its two ticks, and
+                // the ticks after it wait for that frame
                 m_World->SetExactBlendPoint(m_PendingBlendCaptures.empty()
                                                 ? std::nullopt
                                                 : std::optional<BlendPoint>(m_PendingBlendCaptures.front()));
@@ -1044,9 +1047,9 @@ namespace Fling
                 m_Options.ScreenshotBlend.size() > 1,
                 fmt::format("tick {} blended toward tick {} by {}", Point.Tick - 1, Point.Tick, Point.Factor));
         }
-        else if (Shown > Point.Tick)
+        else if (Shown >= Point.Tick)
         {
-            // Do not hold up the points after it
+            // It cannot be drawn any more. Do not hold up the ticks and the points after it
             m_PendingBlendCaptures.erase(m_PendingBlendCaptures.begin());
             F_LOG_ERROR("--screenshot-blend: no frame held ticks {} and {} (the frame side went to tick {})",
                         Point.Tick - 1,
