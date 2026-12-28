@@ -36,8 +36,8 @@ namespace Fling
         m_Subpasses.clear();
     }
 
-    void RenderPipeline::Draw(CommandBuffer& t_CmdBuf,
-                              VkFramebuffer t_PresentFrameBuf,
+    void RenderPipeline::Draw(const RenderStage t_Stage,
+                              CommandBuffer& t_CmdBuf,
                               uint32 t_ActiveFrameInFlight,
                               const RenderSnapshot& t_Snapshot,
                               float DeltaTime)
@@ -46,6 +46,10 @@ namespace Fling
 
         for (size_t i = 0; i < m_Subpasses.size(); ++i)
         {
+            if (m_Subpasses[i]->Stage() != t_Stage)
+            {
+                continue;
+            }
             // Build the subpasses for the active frame in flight
             // The label groups this pass's commands in a capture
             const bool bLabel = m_Subpasses[i]->DrawsInFrameCommands();

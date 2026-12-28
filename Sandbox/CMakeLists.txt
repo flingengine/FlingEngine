@@ -92,9 +92,9 @@ if( FLING_BUILD_TESTS )
     if( NOT FLING_PHYSICS_PROVIDER STREQUAL "None" )
         list( APPEND _LevelDumpLevels "PhysicsTest|Levels/PhysicsTest.json" )
     endif()
-    set( _LevelDumpSha256_Default "f0ac084fee2b20fec916bd839644407d8116aac0aba69cd44f401021c3d149dd" )
-    set( _LevelDumpSha256_Level_1 "f938f973a3053505f3bced9746eeec216febdbca8d14f8116d457c6c2c765601" )
-    set( _LevelDumpSha256_PhysicsTest "1dd37b2c3540524d014af7fcd4e160603c616e1c546c0554491c82d138311291" )
+    set( _LevelDumpSha256_Default "d7144a3285ab1afc7a4eb3d5c4d4a7e735278b43c1d6838ed920f04136f7084c" )
+    set( _LevelDumpSha256_Level_1 "94d131cd320c98fa990ef7a4a1cc25eb9b42f40232ff4a68f3d1aaee0db5240e" )
+    set( _LevelDumpSha256_PhysicsTest "9b5a2caac638a9a2dc09f449ca991b3f156bb5bd3d870d0bf3c3ca367349f3c5" )
     foreach( _case IN LISTS _LevelDumpLevels )
         string( REPLACE "|" ";" _parts "${_case}" )
         list( GET _parts 0 _level )
@@ -268,7 +268,7 @@ if( FLING_BUILD_TESTS )
             # The look camera replay's 600-tick dump is pinned, as the level dumps above
             set( _pin "" )
             if( _name STREQUAL "time" AND FLING_PHYSICS_PROVIDER STREQUAL "Jolt" )
-                set( _pin -DEXPECT_SHA256=126564541f04c075050d1b438d053bee8183ebb1327f42e539793ec8b2d6dab2 )
+                set( _pin -DEXPECT_SHA256=785b302e6c2a8bb3c2bee3abf0616a60e5546f8112ca96300a44216e499691e9 )
             endif()
             add_test( NAME "Sandbox: tick dump exec modes ${_name}"
                 COMMAND ${CMAKE_COMMAND}
@@ -398,6 +398,20 @@ if( FLING_BUILD_TESTS )
             set_tests_properties( "Sandbox: offscreen surfaces" PROPERTIES
                 PASS_REGULAR_EXPRESSION "Surfaces are the same with and without culling"
                 TIMEOUT 300
+            )
+
+            # Shadows, glass, particles and light clusters in Levels/RenderingTest.json
+            # (Sandbox/Tests/CheckRendering.cmake)
+            add_test( NAME "Sandbox: offscreen lighting"
+                COMMAND ${CMAKE_COMMAND}
+                    -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}>
+                    -DROOT=${FLING_ROOT_DIR}
+                    -DOUT=${CMAKE_BINARY_DIR}/TestOutput/Rendering
+                    -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckRendering.cmake"
+            )
+            set_tests_properties( "Sandbox: offscreen lighting" PROPERTIES
+                PASS_REGULAR_EXPRESSION "The lighting is the same with and without clusters"
+                TIMEOUT 600
             )
 
             # --screenshot-blend: one blend point gives the same pixels in every exec mode and

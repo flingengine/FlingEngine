@@ -258,7 +258,7 @@ TEST_CASE("Every surface has the engine data of the default surface", "[shaders]
     {
         INFO(Each.Desc.Name);
         String Error;
-        const bool bSame = SurfaceLibrary::CheckInterface(Default, Each.Desc, Error);
+        const bool bSame = SurfaceLibrary::CheckInterface(Default, Each.Desc, Error, Each.IsTransparent);
         INFO(Error);
         CHECK(bSame);
     }

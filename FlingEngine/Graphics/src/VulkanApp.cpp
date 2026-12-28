@@ -7,6 +7,7 @@
 #include "FlingConfig.h"
 #include "FlingIntegers.h"
 #include "FlingWindow.h"
+#include "ForwardPass.h"
 #include "FrameCapture.h"
 #include "FrameSync.h"
 #include "GeometrySubpass.h"
@@ -21,10 +22,12 @@
 #include "Material.h"
 #include "OffscreenSubpass.h"
 #include "PhyscialDevice.h"
+#include "PostPasses.h"
 #include "Profiler.h"
 #include "RenderPipeline.h"
 #include "RenderSnapshot.h"
 #include "ResourceManager.h"
+#include "SceneLighting.h"
 #include "Screenshot.h"
 #include "ShaderReloader.h"
 #include "Shaders/imgui/ui.h"
@@ -147,6 +150,13 @@ namespace Fling
             m_State->m_Reloader = std::make_unique<ShaderReloader>(ShaderReloader::Compiler());
         }
 #endif
+        m_RenderSettings = RenderSettings::FromConfig();
+        String SettingsError;
+        if (!m_RenderSettings.Apply(m_GraphicsOverrides, SettingsError))
+        {
+            F_LOG_FATAL("--graphics has a wrong item: see Docs/rendering.md");
+        }
+
         BuildRenderPipelines(t_Conf, t_Reg, t_DebugUI);
 #if WITH_SHADER_RELOAD
         if (m_State->m_Reloader)
@@ -684,46 +694,84 @@ namespace Fling
             assert(Offscreen);
             m_MeshPass = Offscreen;
 
-            // Skybox pass ------
-            // Draws before the geometry pass, which discards the pixels that have no geometry
+            std::shared_ptr<Cubemap> Sky;
             if (t_Conf & PipelineFlags::CUBEMAP)
             {
                 const String SkyboxPath = FlingConfig::GetString("Graphics", "Skybox", "Textures/Skybox/Garden");
-                std::shared_ptr<Cubemap> Sky = SkyboxPath.empty() ? nullptr : Cubemap::Create(AssetPath(SkyboxPath));
-                if (Sky && Sky->IsValid())
+                Sky = SkyboxPath.empty() ? nullptr : Cubemap::Create(AssetPath(SkyboxPath));
+                if (Sky && !Sky->IsValid())
                 {
-                    F_LOG_TRACE("Add skybox {} to the DEFERRED render pipeline", SkyboxPath);
-                    Subpasses.emplace_back(std::make_unique<SkyboxSubpass>(
-                        m_LogicalDevice,
-                        m_SwapChain,
-                        m_State->m_RenderPass,
-                        m_Camera,
-                        Sky,
-                        ShaderProgram::Create(Shaders::skybox::skybox::Desc(), m_LogicalDevice)));
+                    Sky.reset();
                 }
-                else if (!SkyboxPath.empty())
+                if (!Sky && !SkyboxPath.empty())
                 {
                     F_LOG_ERROR("Skybox {} did not load, so the DEFERRED render pipeline has no skybox", SkyboxPath);
                 }
             }
+
+            // The lights of the frame: their buffers, the clusters and the light of the sky
+            auto Lights = std::make_unique<SceneLighting>(
+                m_LogicalDevice,
+                m_SwapChain,
+                m_Camera,
+                Offscreen,
+                Sky.get(),
+                ShaderProgram::Create(Shaders::Lighting::cluster::Desc(), m_LogicalDevice));
+            SceneLighting* Lighting = Lights.get();
+            Subpasses.emplace_back(std::move(Lights));
+
+            // Draws before the lighting, which discards the pixels that have no geometry
+            if (Sky)
+            {
+                F_LOG_TRACE("Add the skybox to the DEFERRED render pipeline");
+                Subpasses.emplace_back(std::make_unique<SkyboxSubpass>(
+                    m_LogicalDevice,
+                    m_SwapChain,
+                    Offscreen->GetTargets().GetScenePass(),
+                    m_Camera,
+                    Sky,
+                    ShaderProgram::Create(Shaders::skybox::skybox::Desc(), m_LogicalDevice)));
+            }
             Subpasses.emplace_back(std::make_unique<GeometrySubpass>(
                 m_LogicalDevice,
                 m_SwapChain,
-                m_State->m_RenderPass,
-                m_Camera,
                 Offscreen,
+                Lighting,
                 ShaderProgram::Create(Shaders::Deferred::deferred::Desc(), m_LogicalDevice)));
 
-            // Glow pass ------
-            // Over the lit picture and the skybox
-            m_GlowStrength = std::max(FlingConfig::GetFloat("Graphics", "GlowStrength", m_GlowStrength), 0.0f);
-            Subpasses.emplace_back(std::make_unique<GlowSubpass>(
+            // Glass, smoke and particles, over the lit meshes
+            auto Transparent = std::make_unique<ForwardPass>(
                 m_LogicalDevice,
                 m_SwapChain,
-                m_State->m_RenderPass,
                 m_Camera,
                 Offscreen,
-                ShaderProgram::Create(Shaders::Glow::composite::Desc(), m_LogicalDevice)));
+                Lighting,
+                ShaderProgram::Create(Shaders::Particles::particle::Desc(), m_LogicalDevice));
+            ForwardPass* Forward = Transparent.get();
+            Subpasses.emplace_back(std::move(Transparent));
+
+            m_GlowStrength = std::max(FlingConfig::GetFloat("Graphics", "GlowStrength", m_GlowStrength), 0.0f);
+            auto Bloom =
+                std::make_unique<GlowSubpass>(m_LogicalDevice,
+                                              m_SwapChain,
+                                              Offscreen,
+                                              Forward,
+                                              ShaderProgram::Create(Shaders::Glow::glow_down::Desc(), m_LogicalDevice));
+            GlowSubpass* Glow = Bloom.get();
+            Subpasses.emplace_back(std::move(Bloom));
+
+            Subpasses.emplace_back(
+                std::make_unique<TonemapPass>(m_LogicalDevice,
+                                              m_SwapChain,
+                                              m_Camera,
+                                              Offscreen,
+                                              Glow,
+                                              ShaderProgram::Create(Shaders::Post::tonemap::Desc(), m_LogicalDevice)));
+            Subpasses.emplace_back(
+                std::make_unique<FxaaPass>(m_LogicalDevice,
+                                           m_SwapChain,
+                                           Offscreen,
+                                           ShaderProgram::Create(Shaders::Post::fxaa::Desc(), m_LogicalDevice)));
 
             m_RenderPipelines.emplace_back(new Fling::RenderPipeline(m_LogicalDevice, m_SwapChain, Subpasses));
         }
@@ -944,6 +992,25 @@ namespace Fling
             renderPassBeginInfo.clearValueCount = m_State->m_SwapChainClearVals.size();
             renderPassBeginInfo.pClearValues = m_State->m_SwapChainClearVals.data();
 
+            // The passes before the picture of the swap chain: the G-buffer, shadow maps and lights, then the lit
+            // picture in linear light, then what reads it
+            FLING_PROFILE_SCOPE("Vk.RecordPipelines");
+            auto DrawStage = [&](const RenderStage t_Stage)
+            {
+                for (RenderPipeline* Pipeline : m_RenderPipelines)
+                {
+                    Pipeline->Draw(t_Stage, *CmdBuf, ImageIndex, Snapshot, DeltaTime);
+                }
+            };
+            DrawStage(RenderStage::Prepare);
+            if (m_MeshPass != nullptr)
+            {
+                m_MeshPass->GetTargets().BeginScene(CmdBuf->GetHandle());
+                DrawStage(RenderStage::Scene);
+                vkCmdEndRenderPass(CmdBuf->GetHandle());
+                DrawStage(RenderStage::Post);
+            }
+
             vkCmdBeginRenderPass(CmdBuf->GetHandle(), &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
 
             VkExtent2D swapExtents = m_SwapChain->GetExtents();
@@ -957,12 +1024,7 @@ namespace Fling
             CmdBuf->SetViewport(0, {viewport});
             CmdBuf->SetScissor(0, {scissor});
 
-            // Build the command buffers of the render pipelines
-            FLING_PROFILE_SCOPE("Vk.RecordPipelines");
-            for (RenderPipeline* Pipeline : m_RenderPipelines)
-            {
-                Pipeline->Draw(*CmdBuf, FrameBuf, ImageIndex, Snapshot, DeltaTime);
-            }
+            DrawStage(RenderStage::Screen);
             FLING_PROFILE_COUNTER("Render.MeshesDrawn", GetCullStats().Drawn);
             FLING_PROFILE_COUNTER("Render.MeshesOutsideView", GetCullStats().Culled);
             FLING_PROFILE_COUNTER("Render.MeshesOccluded", GetCullStats().Occluded);

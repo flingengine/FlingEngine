@@ -110,6 +110,8 @@ namespace Fling
                          String& t_InOutText,
                          bool& t_OutHasOffset,
                          float& t_OutOffset,
+                         bool& t_OutTransparent,
+                         float& t_OutCutoff,
                          String& t_OutError)
         {
             size_t LineNumber = 0;
@@ -132,18 +134,33 @@ namespace Fling
                     continue;
                 }
                 const StringView Option = Next();
+                if (Option == "transparent" && Next().empty())
+                {
+                    t_OutTransparent = true;
+                    Blank(t_InOutText, Begin, End);
+                    continue;
+                }
                 const StringView Value = Next();
-                float Offset = 0.0f;
-                const auto [Last, Code] = std::from_chars(Value.data(), Value.data() + Value.size(), Offset);
-                if (Option != "max_offset" || !Next().empty() || Code != std::errc() ||
-                    Last != Value.data() + Value.size() || !std::isfinite(Offset) || Offset < 0.0f)
+                float Number = 0.0f;
+                const auto [Last, Code] = std::from_chars(Value.data(), Value.data() + Value.size(), Number);
+                const bool bNumber = Next().empty() && Code == std::errc() && Last == Value.data() + Value.size() &&
+                                     std::isfinite(Number) && Number >= 0.0f;
+                if (bNumber && Option == "max_offset")
+                {
+                    t_OutHasOffset = true;
+                    t_OutOffset = Number;
+                }
+                else if (bNumber && Option == "alpha_cutoff" && Number <= 1.0f)
+                {
+                    t_OutCutoff = Number;
+                }
+                else
                 {
                     t_OutError = String(t_File) + ":" + std::to_string(LineNumber + 1) +
-                                 ": the only fling pragma is: #pragma fling max_offset <world units, 0 or more>";
+                                 ": the fling pragmas are: #pragma fling max_offset <world units, 0 or more>, "
+                                 "#pragma fling transparent, #pragma fling alpha_cutoff <0 to 1>";
                     return false;
                 }
-                t_OutHasOffset = true;
-                t_OutOffset = Offset;
                 Blank(t_InOutText, Begin, End);
             }
             return true;
@@ -196,7 +213,8 @@ namespace Fling
                                  const StringView t_VertexTemplate,
                                  const StringView t_FragmentTemplate,
                                  SurfaceSource& t_Out,
-                                 String& t_OutError)
+                                 String& t_OutError,
+                                 const StringView t_ForwardTemplate)
     {
         t_Out = SurfaceSource{};
         // The same text on a machine where Git writes CRLF
@@ -204,8 +222,14 @@ namespace Fling
         std::erase(Text, '\r');
         const String Code = WithoutComments(Text);
         bool bHasOffset = false;
-        if (!ReadPragmas(t_File, Code, Text, bHasOffset, t_Out.MaxOffset, t_OutError))
+        if (!ReadPragmas(
+                t_File, Code, Text, bHasOffset, t_Out.MaxOffset, t_Out.IsTransparent, t_Out.AlphaCutoff, t_OutError))
         {
+            return false;
+        }
+        if (t_Out.IsTransparent && t_Out.AlphaCutoff >= 0.0f)
+        {
+            t_OutError = String(t_File) + ": a surface is transparent or has an alpha cutoff, not both";
             return false;
         }
         Range Surface;
@@ -244,7 +268,7 @@ namespace Fling
         }
         String VertexTemplate(t_VertexTemplate);
         std::erase(VertexTemplate, '\r');
-        String FragmentTemplate(t_FragmentTemplate);
+        String FragmentTemplate(t_Out.IsTransparent ? t_ForwardTemplate : t_FragmentTemplate);
         std::erase(FragmentTemplate, '\r');
         const String Prefix = String("#define FLING_VERTEX_STAGE 1\n#define FLING_HAS_VERTEX ") +
                               (t_Out.HasVertex ? "1" : "0") + "\n#define FLING_MAX_OFFSET " +
@@ -252,8 +276,10 @@ namespace Fling
         return Insert(
                    VertexTemplate, "Surface/Surface.vert", Prefix, t_File, VertexCode, t_Out.VertexText, t_OutError) &&
                Insert(FragmentTemplate,
-                      "Surface/Surface.frag",
-                      "#define FLING_FRAGMENT_STAGE 1\n",
+                      t_Out.IsTransparent ? "Surface/Forward.frag" : "Surface/Surface.frag",
+                      t_Out.AlphaCutoff >= 0.0f ? "#define FLING_FRAGMENT_STAGE 1\n#define FLING_ALPHA_CUTOFF " +
+                                                      FloatLiteral(t_Out.AlphaCutoff) + "\n"
+                                                : String("#define FLING_FRAGMENT_STAGE 1\n"),
                       t_File,
                       FragmentCode,
                       t_Out.FragmentText,
@@ -269,9 +295,11 @@ namespace Fling
         String Text;
         String Vertex;
         String Fragment;
+        String Forward;
         return ReadTextFile(t_Path, Text, t_OutError) &&
                ReadTextFile(String(t_TemplateDir) + "/Surface.vert", Vertex, t_OutError) &&
                ReadTextFile(String(t_TemplateDir) + "/Surface.frag", Fragment, t_OutError) &&
-               Assemble(t_File, Text, Vertex, Fragment, t_Out, t_OutError);
+               ReadTextFile(String(t_TemplateDir) + "/Forward.frag", Forward, t_OutError) &&
+               Assemble(t_File, Text, Vertex, Fragment, t_Out, t_OutError, Forward);
     }
 } // namespace Fling

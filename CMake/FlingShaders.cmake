@@ -34,7 +34,7 @@
 #
 # A shader recompiles when its source or a file it includes changes
 # (glslangValidator --depfile). The engine shader folder (Assets/Shaders) is
-# always on the include path, so any shader can #include "utils/Lights.h".
+# always on the include path, so any shader can #include "Lighting/Brdf.h".
 #
 # The compiled shaders are a dependency of <target>, and are also built by the
 # default "all" build. glslangValidator comes from the Vulkan SDK (or the
@@ -215,7 +215,8 @@ function(fling_add_surfaces TARGET)
 	_fling_find_glslang()
 	_fling_find_shader_gen(_gen _gen_depends)
 	get_filename_component(_base_dir "${SURFACES_BASE_DIR}" ABSOLUTE)
-	set(_templates "${FLING_ENGINE_SHADER_DIR}/Surface/Surface.vert" "${FLING_ENGINE_SHADER_DIR}/Surface/Surface.frag")
+	set(_templates "${FLING_ENGINE_SHADER_DIR}/Surface/Surface.vert" "${FLING_ENGINE_SHADER_DIR}/Surface/Surface.frag"
+		"${FLING_ENGINE_SHADER_DIR}/Surface/Forward.frag")
 	set(_header_dir "${FLING_SHADER_HEADER_DIR}/${TARGET}")
 
 	set(_sources)

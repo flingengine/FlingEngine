@@ -1,0 +1,17 @@
+// Tinted glass. An example of a transparent surface (Skills/shaders.md).
+#pragma fling transparent
+
+layout(set = 1, binding = 0) uniform Params
+{
+    vec3 color;
+    // How much of what is behind the glass covers: 0 none, 1 all
+    float alpha;
+    float roughness;
+} params;
+
+void Surface(in SurfaceInput i, inout SurfaceOutput o)
+{
+    o.Albedo = params.color;
+    o.Alpha = params.alpha;
+    o.Roughness = params.roughness;
+}

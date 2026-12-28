@@ -16,7 +16,7 @@ namespace Fling
 {
     namespace
     {
-        constexpr VkFormat CubemapFormat = VK_FORMAT_R8G8B8A8_UNORM;
+        constexpr VkFormat CubemapFormat = VK_FORMAT_R8G8B8A8_SRGB;
         constexpr uint32 CubemapFaceCount = 6;
 
         /** Face file names in Vulkan cube layer order: +X, -X, +Y, -Y, +Z, -Z */
@@ -127,18 +127,23 @@ namespace Fling
             std::memcpy(static_cast<uint8*>(StagingBuffer.m_MappedMem) + FaceBytes * Face, Pixels[Face], FaceBytes);
         }
         StagingBuffer.UnmapMemory();
+        m_Irradiance = SphericalHarmonics::FromCubemap(
+            {Pixels[0], Pixels[1], Pixels[2], Pixels[3], Pixels[4], Pixels[5]}, m_FaceSize);
         FreePixels();
+        // Mips, so that the blur of the reflection map reads the sky without speckles (Ibl/prefilter.comp)
+        m_MipLevels = static_cast<uint32>(std::floor(std::log2(m_FaceSize))) + 1;
 
         VkDevice Device = VulkanApp::Get().GetLogicalDevice()->GetVkDevice();
         GraphicsHelpers::CreateVkImage(Device,
                                        m_FaceSize,
                                        m_FaceSize,
-                                       /* Mip levels */ 1,
+                                       m_MipLevels,
                                        /* Depth */ 1,
                                        /* Array layers */ CubemapFaceCount,
                                        CubemapFormat,
                                        VK_IMAGE_TILING_OPTIMAL,
-                                       VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                       VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                           VK_IMAGE_USAGE_SAMPLED_BIT,
                                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                        VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT,
                                        m_Image,
@@ -159,7 +164,7 @@ namespace Fling
         VkImageSubresourceRange Range = {};
         Range.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         Range.baseMipLevel = 0;
-        Range.levelCount = 1;
+        Range.levelCount = m_MipLevels;
         Range.baseArrayLayer = 0;
         Range.layerCount = CubemapFaceCount;
 
@@ -180,13 +185,50 @@ namespace Fling
                                static_cast<uint32>(Regions.size()),
                                Regions.data());
 
+        // Each mip from the one above, six faces at once
+        VkImageSubresourceRange One = Range;
+        One.levelCount = 1;
+        for (uint32 Level = 1; Level < m_MipLevels; ++Level)
+        {
+            One.baseMipLevel = Level - 1;
+            GraphicsHelpers::SetImageLayout(CmdBuf,
+                                            m_Image,
+                                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                            One,
+                                            VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                            VK_PIPELINE_STAGE_TRANSFER_BIT);
+            VkImageBlit Blit = {};
+            Blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, Level - 1, 0, CubemapFaceCount};
+            const int32 From = static_cast<int32>(std::max(m_FaceSize >> (Level - 1), 1u));
+            const int32 To = static_cast<int32>(std::max(m_FaceSize >> Level, 1u));
+            Blit.srcOffsets[1] = {From, From, 1};
+            Blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, Level, 0, CubemapFaceCount};
+            Blit.dstOffsets[1] = {To, To, 1};
+            vkCmdBlitImage(CmdBuf,
+                           m_Image,
+                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           m_Image,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           1,
+                           &Blit,
+                           VK_FILTER_LINEAR);
+            GraphicsHelpers::SetImageLayout(CmdBuf,
+                                            m_Image,
+                                            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                            One,
+                                            VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                            VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+        }
+        One.baseMipLevel = m_MipLevels - 1;
         GraphicsHelpers::SetImageLayout(CmdBuf,
                                         m_Image,
                                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                        Range,
+                                        One,
                                         VK_PIPELINE_STAGE_TRANSFER_BIT,
-                                        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+                                        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
 
         GraphicsHelpers::EndSingleTimeCommands(CmdBuf);
     }
@@ -199,7 +241,7 @@ namespace Fling
         ViewInfo.format = CubemapFormat;
         ViewInfo.components = {
             VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_B, VK_COMPONENT_SWIZZLE_A};
-        ViewInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, CubemapFaceCount};
+        ViewInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, m_MipLevels, 0, CubemapFaceCount};
 
         VK_CHECK_RESULT(
             vkCreateImageView(VulkanApp::Get().GetLogicalDevice()->GetVkDevice(), &ViewInfo, nullptr, &m_ImageView));
@@ -217,7 +259,7 @@ namespace Fling
         SamplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         SamplerInfo.compareOp = VK_COMPARE_OP_NEVER;
         SamplerInfo.minLod = 0.0f;
-        SamplerInfo.maxLod = 0.0f;
+        SamplerInfo.maxLod = static_cast<float>(m_MipLevels);
         SamplerInfo.maxAnisotropy = 1.0f;
         SamplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
 

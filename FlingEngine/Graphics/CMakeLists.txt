@@ -28,12 +28,13 @@ endif()
 fling_add_shaders(Graphics
 	BASE_DIR "${FLING_ENGINE_SHADER_DIR}"
 	SOURCES
-		"${FLING_ENGINE_SHADER_DIR}/CubeMapReflections.vert"
-		"${FLING_ENGINE_SHADER_DIR}/CubeMapReflections.frag"
-		"${FLING_ENGINE_SHADER_DIR}/PBRDefault.vert"
-		"${FLING_ENGINE_SHADER_DIR}/PBRDefault.frag"
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.vert"
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.frag"
+		"${FLING_ENGINE_SHADER_DIR}/Ibl/brdf.comp"
+		"${FLING_ENGINE_SHADER_DIR}/Ibl/prefilter.comp"
+		"${FLING_ENGINE_SHADER_DIR}/Lighting/cluster.comp"
+		"${FLING_ENGINE_SHADER_DIR}/Particles/particle.vert"
+		"${FLING_ENGINE_SHADER_DIR}/Particles/particle.frag"
 		"${FLING_ENGINE_SHADER_DIR}/Glow/glow_down.comp"
 		"${FLING_ENGINE_SHADER_DIR}/Glow/glow_up.comp"
 		"${FLING_ENGINE_SHADER_DIR}/Occlusion/cull.comp"
@@ -44,13 +45,20 @@ fling_add_shaders(Graphics
 		"${FLING_ENGINE_SHADER_DIR}/skybox/skybox.frag"
 )
 
-# The full screen triangle of the deferred pass, with the glow
+# The passes that draw one full screen triangle with the vertex shader of the deferred pass
 fling_add_shaders(Graphics
 	BASE_DIR "${FLING_ENGINE_SHADER_DIR}"
-	PROGRAM Glow/composite
+	PROGRAM Post/tonemap
 	SOURCES
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.vert"
-		"${FLING_ENGINE_SHADER_DIR}/Glow/composite.frag"
+		"${FLING_ENGINE_SHADER_DIR}/Post/tonemap.frag"
+)
+fling_add_shaders(Graphics
+	BASE_DIR "${FLING_ENGINE_SHADER_DIR}"
+	PROGRAM Post/fxaa
+	SOURCES
+		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.vert"
+		"${FLING_ENGINE_SHADER_DIR}/Post/fxaa.frag"
 )
 
 # The surface of a material that names none, and the one that is drawn when a surface does not compile.

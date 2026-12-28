@@ -1,0 +1,4 @@
+{
+    "surface": "Materials/Lattice.surface",
+    "params": { "color": [0.5, 0.5, 0.55], "bars": 6.0, "width": 0.18 }
+}

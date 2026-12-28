@@ -246,7 +246,9 @@ TEST_CASE("Engine programs use set 0, and surfaces use set 1", "[shaders]")
         CHECK_FALSE(ShaderReflect::CheckSurfaceSets(R.Desc, Out));
         return Out;
     };
-    CHECK(Has(SurfaceError("layout(set = 2, binding = 0) uniform sampler2D t;"), "A surface uses set 1"));
+    CHECK(Has(SurfaceError("layout(set = 3, binding = 0) uniform sampler2D t;"), "A surface uses set 1"));
+    // Set 2 has the lights of a transparent surface, under names of the engine
+    CHECK(Has(SurfaceError("layout(set = 2, binding = 0) uniform sampler2D t;"), "a descriptor set of the engine"));
     CHECK(Has(SurfaceError("layout(set = 1, binding = 0) uniform A { vec4 a; }; layout(set = 1, binding = 1) uniform B "
                            "{ vec4 b; };"),
               "second uniform block"));

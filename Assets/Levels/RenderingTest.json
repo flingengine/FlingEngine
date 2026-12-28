@@ -1,0 +1,2492 @@
+{
+    "version": 1,
+    "title": "Rendering Test",
+    "entities": [
+        {
+            "name": "Floor",
+            "Transform": {
+                "position": [
+                    0,
+                    -1.55,
+                    -9
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    30,
+                    0.1,
+                    30
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/MatteFloor.mat"
+            }
+        },
+        {
+            "name": "Sun",
+            "Transform": {
+                "position": [
+                    0,
+                    10,
+                    0
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "DirectionalLight": {
+                "color": [
+                    1,
+                    0.95,
+                    0.88,
+                    1
+                ],
+                "direction": [
+                    0.7,
+                    -0.75,
+                    -0.45,
+                    1
+                ],
+                "intensity": 0.55
+            }
+        },
+        {
+            "name": "Red sphere",
+            "Transform": {
+                "position": [
+                    -3.4,
+                    -0.8,
+                    -7.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1.4,
+                    1.4,
+                    1.4
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/MatteRed.mat"
+            }
+        },
+        {
+            "name": "White sphere",
+            "Transform": {
+                "position": [
+                    -1.9,
+                    -1.05,
+                    -5.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    0.9,
+                    0.9,
+                    0.9
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/MatteWhite.mat"
+            }
+        },
+        {
+            "name": "Gold sphere",
+            "Transform": {
+                "position": [
+                    3.3,
+                    -0.8,
+                    -7.2
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1.4,
+                    1.4,
+                    1.4
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/Gold.mat"
+            }
+        },
+        {
+            "name": "Chrome sphere",
+            "Transform": {
+                "position": [
+                    1.9,
+                    -1.05,
+                    -5.6
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    0.9,
+                    0.9,
+                    0.9
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/Chrome.mat"
+            }
+        },
+        {
+            "name": "Glass sphere",
+            "Transform": {
+                "position": [
+                    0.9,
+                    -0.75,
+                    -4.6
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1.2,
+                    1.2,
+                    1.2
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/Glass.mat"
+            }
+        },
+        {
+            "name": "Glass pane",
+            "Transform": {
+                "position": [
+                    -4.2,
+                    -0.3999999999999999,
+                    -5.6
+                ],
+                "rotation": [
+                    0,
+                    0.55,
+                    0
+                ],
+                "scale": [
+                    1.6,
+                    2.2,
+                    0.08
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Glass.mat"
+            }
+        },
+        {
+            "name": "Lattice",
+            "Transform": {
+                "position": [
+                    4.6,
+                    -0.3999999999999999,
+                    -5.8
+                ],
+                "rotation": [
+                    0,
+                    -0.6,
+                    0
+                ],
+                "scale": [
+                    2.0,
+                    2.2,
+                    0.06
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Lattice.mat"
+            }
+        },
+        {
+            "name": "Log 0",
+            "Transform": {
+                "position": [
+                    -0.31999999999999995,
+                    -1.41,
+                    -7.6
+                ],
+                "rotation": [
+                    0,
+                    -0.0,
+                    0.25
+                ],
+                "scale": [
+                    0.7,
+                    0.14,
+                    0.14
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Charcoal.mat",
+                "castShadows": false
+            }
+        },
+        {
+            "name": "Log 1",
+            "Transform": {
+                "position": [
+                    -0.5134752415750147,
+                    -1.41,
+                    -7.333704175437356
+                ],
+                "rotation": [
+                    0,
+                    -1.2566370614359172,
+                    0.25
+                ],
+                "scale": [
+                    0.7,
+                    0.14,
+                    0.14
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Charcoal.mat",
+                "castShadows": false
+            }
+        },
+        {
+            "name": "Log 2",
+            "Transform": {
+                "position": [
+                    -0.8265247584249853,
+                    -1.41,
+                    -7.435420129358107
+                ],
+                "rotation": [
+                    0,
+                    -2.5132741228718345,
+                    0.25
+                ],
+                "scale": [
+                    0.7,
+                    0.14,
+                    0.14
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Charcoal.mat",
+                "castShadows": false
+            }
+        },
+        {
+            "name": "Log 3",
+            "Transform": {
+                "position": [
+                    -0.8265247584249853,
+                    -1.41,
+                    -7.764579870641892
+                ],
+                "rotation": [
+                    0,
+                    -3.7699111843077517,
+                    0.25
+                ],
+                "scale": [
+                    0.7,
+                    0.14,
+                    0.14
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Charcoal.mat",
+                "castShadows": false
+            }
+        },
+        {
+            "name": "Log 4",
+            "Transform": {
+                "position": [
+                    -0.5134752415750148,
+                    -1.41,
+                    -7.866295824562643
+                ],
+                "rotation": [
+                    0,
+                    -5.026548245743669,
+                    0.25
+                ],
+                "scale": [
+                    0.7,
+                    0.14,
+                    0.14
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Charcoal.mat",
+                "castShadows": false
+            }
+        },
+        {
+            "name": "Flames",
+            "Transform": {
+                "position": [
+                    -0.6,
+                    -1.3,
+                    -7.6
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "ParticleEmitter": {
+                "rate": 70,
+                "lifetime": 0.8,
+                "speed": 1.1,
+                "spread": 0.18,
+                "radius": 0.22,
+                "gravity": 0.3,
+                "startSize": 0.36,
+                "endSize": 0.08,
+                "startColor": [
+                    1,
+                    0.4,
+                    0.05,
+                    0.0
+                ],
+                "endColor": [
+                    0.3,
+                    0.05,
+                    0.0,
+                    0.0
+                ],
+                "startEmissive": [
+                    0.8,
+                    0.3,
+                    0.04
+                ],
+                "endEmissive": [
+                    0.25,
+                    0.02,
+                    0.0
+                ],
+                "softness": 0.25,
+                "seed": 1
+            }
+        },
+        {
+            "name": "Smoke",
+            "Transform": {
+                "position": [
+                    -0.6,
+                    -0.6,
+                    -7.6
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "ParticleEmitter": {
+                "rate": 18,
+                "lifetime": 4.0,
+                "speed": 0.75,
+                "spread": 0.22,
+                "radius": 0.1,
+                "gravity": 0.02,
+                "startSize": 0.15,
+                "endSize": 0.75,
+                "startColor": [
+                    0.09,
+                    0.085,
+                    0.08,
+                    0.5
+                ],
+                "endColor": [
+                    0.2,
+                    0.2,
+                    0.2,
+                    0.0
+                ],
+                "softness": 0.5,
+                "seed": 2
+            }
+        },
+        {
+            "name": "Sparks",
+            "Transform": {
+                "position": [
+                    -0.6,
+                    -1.1,
+                    -7.6
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "ParticleEmitter": {
+                "rate": 25,
+                "lifetime": 1.6,
+                "speed": 2.0,
+                "spread": 0.35,
+                "radius": 0.15,
+                "gravity": -0.6,
+                "startSize": 0.022,
+                "endSize": 0.012,
+                "startColor": [
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+                "endColor": [
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+                "startEmissive": [
+                    2.5,
+                    1.0,
+                    0.2
+                ],
+                "endEmissive": [
+                    0.6,
+                    0.1,
+                    0.0
+                ],
+                "softness": 0.05,
+                "seed": 3
+            }
+        },
+        {
+            "name": "Fire light",
+            "Transform": {
+                "position": [
+                    -0.6,
+                    -0.65,
+                    -7.6
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1.0,
+                    0.45,
+                    0.12,
+                    1
+                ],
+                "intensity": 14.0,
+                "range": 8.0,
+                "castShadows": true
+            }
+        },
+        {
+            "name": "Blue light",
+            "Transform": {
+                "position": [
+                    3.0,
+                    0.7000000000000002,
+                    -4.6
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.25,
+                    0.45,
+                    1.0,
+                    1
+                ],
+                "intensity": 7.0,
+                "range": 7.0,
+                "castShadows": true
+            }
+        },
+        {
+            "name": "Small light 0-0",
+            "Transform": {
+                "position": [
+                    -9.0,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.2,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-1",
+            "Transform": {
+                "position": [
+                    -7.8,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    1,
+                    0.3,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-2",
+            "Transform": {
+                "position": [
+                    -6.6,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.3,
+                    0.4,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-3",
+            "Transform": {
+                "position": [
+                    -5.4,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.8,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-4",
+            "Transform": {
+                "position": [
+                    -4.2,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.3,
+                    0.9,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-5",
+            "Transform": {
+                "position": [
+                    -3.0,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    0.9,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-6",
+            "Transform": {
+                "position": [
+                    -1.8000000000000007,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.2,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-7",
+            "Transform": {
+                "position": [
+                    -0.5999999999999996,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    1,
+                    0.3,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-8",
+            "Transform": {
+                "position": [
+                    0.5999999999999996,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.3,
+                    0.4,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-9",
+            "Transform": {
+                "position": [
+                    1.799999999999999,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.8,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-10",
+            "Transform": {
+                "position": [
+                    3.0,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.3,
+                    0.9,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-11",
+            "Transform": {
+                "position": [
+                    4.199999999999999,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    0.9,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-12",
+            "Transform": {
+                "position": [
+                    5.399999999999999,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.2,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-13",
+            "Transform": {
+                "position": [
+                    6.6,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    1,
+                    0.3,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-14",
+            "Transform": {
+                "position": [
+                    7.800000000000001,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.3,
+                    0.4,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 0-15",
+            "Transform": {
+                "position": [
+                    9.0,
+                    -1.25,
+                    -10.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.8,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-0",
+            "Transform": {
+                "position": [
+                    -8.7,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    1,
+                    0.3,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-1",
+            "Transform": {
+                "position": [
+                    -7.5,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.3,
+                    0.4,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-2",
+            "Transform": {
+                "position": [
+                    -6.3,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.8,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-3",
+            "Transform": {
+                "position": [
+                    -5.1000000000000005,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.3,
+                    0.9,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-4",
+            "Transform": {
+                "position": [
+                    -3.9000000000000004,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    0.9,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-5",
+            "Transform": {
+                "position": [
+                    -2.7,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.2,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-6",
+            "Transform": {
+                "position": [
+                    -1.5000000000000007,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    1,
+                    0.3,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-7",
+            "Transform": {
+                "position": [
+                    -0.29999999999999966,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.3,
+                    0.4,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-8",
+            "Transform": {
+                "position": [
+                    0.8999999999999997,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.8,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-9",
+            "Transform": {
+                "position": [
+                    2.0999999999999988,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.3,
+                    0.9,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-10",
+            "Transform": {
+                "position": [
+                    3.3,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    0.9,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-11",
+            "Transform": {
+                "position": [
+                    4.499999999999999,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.2,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-12",
+            "Transform": {
+                "position": [
+                    5.699999999999998,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    1,
+                    0.3,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-13",
+            "Transform": {
+                "position": [
+                    6.8999999999999995,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.3,
+                    0.4,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-14",
+            "Transform": {
+                "position": [
+                    8.100000000000001,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.8,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 1-15",
+            "Transform": {
+                "position": [
+                    9.3,
+                    -1.25,
+                    -11.8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.3,
+                    0.9,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-0",
+            "Transform": {
+                "position": [
+                    -9.0,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.3,
+                    0.4,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-1",
+            "Transform": {
+                "position": [
+                    -7.8,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.8,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-2",
+            "Transform": {
+                "position": [
+                    -6.6,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.3,
+                    0.9,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-3",
+            "Transform": {
+                "position": [
+                    -5.4,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    0.9,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-4",
+            "Transform": {
+                "position": [
+                    -4.2,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.2,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-5",
+            "Transform": {
+                "position": [
+                    -3.0,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    1,
+                    0.3,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-6",
+            "Transform": {
+                "position": [
+                    -1.8000000000000007,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.3,
+                    0.4,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-7",
+            "Transform": {
+                "position": [
+                    -0.5999999999999996,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.8,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-8",
+            "Transform": {
+                "position": [
+                    0.5999999999999996,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.3,
+                    0.9,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-9",
+            "Transform": {
+                "position": [
+                    1.799999999999999,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    0.9,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-10",
+            "Transform": {
+                "position": [
+                    3.0,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.2,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-11",
+            "Transform": {
+                "position": [
+                    4.199999999999999,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    1,
+                    0.3,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-12",
+            "Transform": {
+                "position": [
+                    5.399999999999999,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.3,
+                    0.4,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-13",
+            "Transform": {
+                "position": [
+                    6.6,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.8,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-14",
+            "Transform": {
+                "position": [
+                    7.800000000000001,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.3,
+                    0.9,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 2-15",
+            "Transform": {
+                "position": [
+                    9.0,
+                    -1.25,
+                    -13.1
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    0.9,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-0",
+            "Transform": {
+                "position": [
+                    -8.7,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.8,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-1",
+            "Transform": {
+                "position": [
+                    -7.5,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.3,
+                    0.9,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-2",
+            "Transform": {
+                "position": [
+                    -6.3,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    0.9,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-3",
+            "Transform": {
+                "position": [
+                    -5.1000000000000005,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.2,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-4",
+            "Transform": {
+                "position": [
+                    -3.9000000000000004,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    1,
+                    0.3,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-5",
+            "Transform": {
+                "position": [
+                    -2.7,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.3,
+                    0.4,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-6",
+            "Transform": {
+                "position": [
+                    -1.5000000000000007,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.8,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-7",
+            "Transform": {
+                "position": [
+                    -0.29999999999999966,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.3,
+                    0.9,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-8",
+            "Transform": {
+                "position": [
+                    0.8999999999999997,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    0.9,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-9",
+            "Transform": {
+                "position": [
+                    2.0999999999999988,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.2,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-10",
+            "Transform": {
+                "position": [
+                    3.3,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    1,
+                    0.3,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-11",
+            "Transform": {
+                "position": [
+                    4.499999999999999,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.3,
+                    0.4,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-12",
+            "Transform": {
+                "position": [
+                    5.699999999999998,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.8,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-13",
+            "Transform": {
+                "position": [
+                    6.8999999999999995,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.3,
+                    0.9,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-14",
+            "Transform": {
+                "position": [
+                    8.100000000000001,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    0.2,
+                    0.9,
+                    1,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        },
+        {
+            "name": "Small light 3-15",
+            "Transform": {
+                "position": [
+                    9.3,
+                    -1.25,
+                    -14.4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.2,
+                    0.2,
+                    1
+                ],
+                "intensity": 1.2,
+                "range": 1.1
+            }
+        }
+    ]
+}

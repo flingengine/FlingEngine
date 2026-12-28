@@ -46,12 +46,22 @@ namespace Fling
         /** The blend of every color output. The default writes the color with no blend. */
         VkPipelineColorBlendAttachmentState Blend = Opaque();
 
+        /** False: only the vertex stage, for a pass that writes depth alone */
+        bool FragmentStage = true;
+        /** The render pass has no color attachment */
+        bool DepthOnly = false;
+        /** Pushes the depth away from the camera, more on a slope (a shadow map). 0 and 0: no bias */
+        float DepthBiasConstant = 0.0f;
+        float DepthBiasSlope = 0.0f;
+
         /** Needed only when the vertex shader has inputs. It must live as long as the pipeline (a static table). */
         const VertexLayout* Vertices = nullptr;
 
         static VkPipelineColorBlendAttachmentState Opaque();
         /** The new color over the old one, by its alpha */
         static VkPipelineColorBlendAttachmentState AlphaBlend();
+        /** The new color, already multiplied by its alpha, over the old one */
+        static VkPipelineColorBlendAttachmentState PremultipliedBlend();
         /** Brighter by the new color, and never over 1: black changes nothing */
         static VkPipelineColorBlendAttachmentState ScreenBlend();
     };

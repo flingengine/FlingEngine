@@ -4,6 +4,7 @@
 #include "FlingTypes.h"
 #include "MeshCuller.h"
 #include "PresentMode.h"
+#include "RenderSettings.h"
 #include "Singleton.hpp"
 #include "Strings/String.h"
 
@@ -162,6 +163,16 @@ namespace Fling
          * How bright the glow around emissive surfaces is ([Graphics] GlowStrength), from the next frame on. 0: there
          * is none, and it costs nothing. Main (render) thread only.
          */
+        /**
+         * How the next frame is lit and filtered. The sizes of the shadow maps and the light of a level with no sky
+         * are read once, when the renderer starts.
+         */
+        const RenderSettings& GetRenderSettings() const { return m_RenderSettings; }
+        RenderSettings& GetRenderSettings() { return m_RenderSettings; }
+
+        /** Settings that replace those of the config for this run (--graphics). Call it before Init */
+        void SetGraphicsOverrides(const StringView t_List) { m_GraphicsOverrides = t_List; }
+
         void SetGlowStrength(const float t_Strength) { m_GlowStrength = t_Strength; }
         float GetGlowStrength() const { return m_GlowStrength; }
 
@@ -276,6 +287,10 @@ namespace Fling
 
         /** The pass that draws the meshes, which culls them. Owned by m_RenderPipelines. */
         OffscreenSubpass* m_MeshPass = nullptr;
+
+        /** @see GetRenderSettings */
+        RenderSettings m_RenderSettings;
+        String m_GraphicsOverrides;
 
         /** @see SetGlowStrength */
         float m_GlowStrength = 0.3f;

@@ -1,72 +1,23 @@
 #include "CommandBuffer.h"
-#include "FirstPersonCamera.h"
 #include "FrameBuffer.h"
+#include "FrameSync.h"
 #include "GeometrySubpass.h"
-#include "GraphicsHelpers.h"
-#include "Lighting/DeferredLightSettings.h"
-#include "Lighting/DirectionalLight.hpp"
-#include "Lighting/PointLight.hpp"
 #include "LogicalDevice.h"
 #include "OffscreenSubpass.h"
 #include "PhyscialDevice.h"
-#include "SwapChain.h"
-#include "VulkanApp.h"
-#include "VulkanAppState.h"
-
-#include <cstddef>
-#include <cstring>
+#include "SceneLighting.h"
 
 namespace Fling
 {
     namespace Lit = Shaders::Deferred::deferred;
 
-    // The light components are public and have no Vulkan or shader types, so they are written by hand. Their bytes are
-    // copied into the uniform buffer: these checks fail when deferred.frag changes and they do not
-    static_assert(sizeof(DirectionalLight) == sizeof(Lit::DirLight) &&
-                  offsetof(DirectionalLight, DiffuseColor) == offsetof(Lit::DirLight, DiffuseColor) &&
-                  offsetof(DirectionalLight, Direction) == offsetof(Lit::DirLight, Direction) &&
-                  offsetof(DirectionalLight, Intensity) == offsetof(Lit::DirLight, Intensity));
-    static_assert(sizeof(PointLight) == sizeof(Lit::PointLight) &&
-                  offsetof(PointLight, DiffuseColor) == offsetof(Lit::PointLight, Color) &&
-                  offsetof(PointLight, Pos) == offsetof(Lit::PointLight, Pos) &&
-                  offsetof(PointLight, Intensity) == offsetof(Lit::PointLight, Intensity) &&
-                  offsetof(PointLight, Range) == offsetof(Lit::PointLight, Range));
-    static_assert(sizeof(Lit::LightingData::DirLights) / sizeof(Lit::DirLight) ==
-                      DeferredLightSettings::MaxDirectionalLights &&
-                  sizeof(Lit::LightingData::PointLights) / sizeof(Lit::PointLight) ==
-                      DeferredLightSettings::MaxPointLights);
-    static_assert(sizeof(Lit::LightingData) < VULKAN_MAX_UBO_SIZE, "UBO size must be within the Vulkan Spec!");
-
     GeometrySubpass::GeometrySubpass(const LogicalDevice* t_Dev,
                                      const Swapchain* t_Swap,
-                                     VkRenderPass t_GlobalRenderPass,
-                                     FirstPersonCamera* t_Cam,
                                      const OffscreenSubpass* t_Offscreen,
+                                     const SceneLighting* t_Lighting,
                                      std::shared_ptr<ShaderProgram> t_Program)
-        : Subpass(t_Dev, t_Swap, std::move(t_Program)),
-          m_GlobalRenderPass(t_GlobalRenderPass),
-          m_Camera(t_Cam),
-          m_Offscreen(t_Offscreen),
-          m_OffscreenFrameBuf(t_Offscreen->GetOffscreenFrameBuffer())
+        : Subpass(t_Dev, t_Swap, std::move(t_Program)), m_Offscreen(t_Offscreen), m_Lighting(t_Lighting)
     {
-        assert(m_GlobalRenderPass != VK_NULL_HANDLE);
-
-        // Set clear values
-        m_ClearValues.resize(2);
-        m_ClearValues[0].color = {0.0f, 0.0f, 0.0f, 0.2F};
-        m_ClearValues[1].depthStencil = {1.0f, ~0U};
-
-        constexpr VkMemoryPropertyFlags HostVisible =
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-        for (size_t i = 0; i < m_SwapChain->GetImageCount(); ++i)
-        {
-            m_LightingUboBuffers.push_back(
-                std::make_unique<TypedBuffer<Lit::LightingData>>(1, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, HostVisible));
-            m_LightingUboBuffers.back()->MapMemory();
-            m_CameraUboBuffers.push_back(
-                std::make_unique<TypedBuffer<Lit::UBO>>(1, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, HostVisible));
-            m_CameraUboBuffers.back()->MapMemory();
-        }
     }
 
     GeometrySubpass::~GeometrySubpass() = default;
@@ -76,46 +27,34 @@ namespace Fling
                                const RenderSnapshot& t_Snapshot,
                                float DeltaTime)
     {
-        UpdateLightingUBO(t_Snapshot, t_ActiveFrameInFlight);
-
-        Lit::UBO Camera;
-        Camera.projection = m_Camera->GetProjectionMatrix();
-        Camera.modelview = m_Camera->GetViewMatrix();
-        Camera.camPos = glm::vec4(m_Camera->GetPosition(), 1.0f);
-        Camera.gamma = m_Camera->GetGamma();
-        Camera.exposure = m_Camera->GetExposure();
-        *m_CameraUboBuffers[t_ActiveFrameInFlight]->Mapped() = Camera;
-
-        // Final composition as one full screen triangle, which the vertex shader makes from gl_VertexIndex
-        m_Program->BindSet(t_CmdBuf.GetHandle(), m_DescriptorSets[t_ActiveFrameInFlight]);
+        // One full screen triangle, which the vertex shader makes from gl_VertexIndex
+        m_Program->BindSet(t_CmdBuf.GetHandle(), m_DescriptorSets[FrameSync::Slot()]);
         m_GraphicsPipeline->Bind(t_CmdBuf.GetHandle());
         vkCmdDraw(t_CmdBuf.GetHandle(), 3, 1, 0, 0);
     }
 
     void GeometrySubpass::CreateDescriptorSets()
     {
-        assert(m_OffscreenFrameBuf);
         if (m_DescriptorSets.empty())
         {
-            m_DescriptorSets = AllocateSets(static_cast<uint32>(m_SwapChain->GetImageCount()));
+            m_DescriptorSets = AllocateSets(FrameSync::FramesInFlight);
         }
 
         // The G-buffer images that the offscreen pass wrote
+        FrameBuffer* GBuffer = m_Offscreen->GetOffscreenFrameBuffer();
         auto Attachment = [&](const uint32 t_Index)
         {
-            return SampledRef(m_OffscreenFrameBuf->GetSamplerHandle(),
-                              m_OffscreenFrameBuf->GetAttachmentAtIndex(t_Index)->GetViewHandle());
+            return SampledRef(GBuffer->GetSamplerHandle(), GBuffer->GetAttachmentAtIndex(t_Index)->GetViewHandle());
         };
         for (size_t i = 0; i < m_DescriptorSets.size(); ++i)
         {
-            m_Program->Write(m_DescriptorSets[i],
-                             Lit::Bindings{.samplerposition = Attachment(0),
-                                           .samplerNormal = Attachment(1),
-                                           .samplerAlbedo = Attachment(2),
-                                           .samplerMetalRoughness = Attachment(3),
-                                           .samplerEmissive = Attachment(OffscreenSubpass::EmissiveAttachment),
-                                           .lights = *m_LightingUboBuffers[i],
-                                           .ubo = *m_CameraUboBuffers[i]});
+            const VkDescriptorSet Set = m_DescriptorSets[i];
+            m_Program->WriteOne(Set, Lit::Ids::samplerposition, Attachment(0));
+            m_Program->WriteOne(Set, Lit::Ids::samplerNormal, Attachment(1));
+            m_Program->WriteOne(Set, Lit::Ids::samplerAlbedo, Attachment(2));
+            m_Program->WriteOne(Set, Lit::Ids::samplerMetalRoughness, Attachment(3));
+            m_Program->WriteOne(Set, Lit::Ids::samplerEmissive, Attachment(OffscreenSubpass::EmissiveAttachment));
+            m_Lighting->Write(*m_Program, Set, 0, i);
         }
     }
 
@@ -123,52 +62,17 @@ namespace Fling
     {
         // deferred.frag's CPU_DRIVER: its llvmpipe workaround runs on a CPU driver only
         const bool bCpuDriver =
-            VulkanApp::Get().GetPhysicalDevice()->GetDeviceProps().deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
+            m_Device->GetPhysicalDevice()->GetDeviceProps().deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
         const auto Constants = Lit::Constants{.CPU_DRIVER = bCpuDriver}.Bits();
 
         // The full screen triangle is wound the other way around
-        SetPipeline({.Cull = VK_CULL_MODE_FRONT_BIT}, m_GlobalRenderPass, {Constants.begin(), Constants.end()});
+        SetPipeline({.Cull = VK_CULL_MODE_FRONT_BIT, .DepthTest = false, .DepthWrite = false},
+                    m_Offscreen->GetTargets().GetScenePass(),
+                    {Constants.begin(), Constants.end()});
     }
 
     void GeometrySubpass::OnSwapchainResized()
     {
-        m_GlobalRenderPass = VulkanApp::Get().GetState().m_RenderPass;
-        CreateGraphicsPipeline();
         CreateDescriptorSets();
-    }
-
-    void GeometrySubpass::UpdateLightingUBO(const RenderSnapshot& t_Snapshot, uint32 t_ActiveFrame)
-    {
-        uint32 CurLightCount = 0;
-        // Directional Lights ----------------
-        for (const DirectionalLight& Light : t_Snapshot.DirectionalLights)
-        {
-            if (CurLightCount < DeferredLightSettings::MaxDirectionalLights)
-            {
-                std::memcpy((m_LightingUBO.DirLights + (CurLightCount++)), &Light, sizeof(DirectionalLight));
-            }
-        }
-
-        m_LightingUBO.DirLightCount = CurLightCount;
-
-        CurLightCount = 0;
-
-        // Point lights, with their world position already set by Graphics.PublishSnapshot
-        // Then the lights of the emissive meshes: when there are too many, a light that somebody placed stays
-        for (const std::vector<PointLight>* Lights : {&t_Snapshot.PointLights, &m_Offscreen->GetEmissiveLights()})
-        {
-            for (const PointLight& Light : *Lights)
-            {
-                if (CurLightCount < DeferredLightSettings::MaxPointLights)
-                {
-                    std::memcpy((m_LightingUBO.PointLights + (CurLightCount++)), &Light, sizeof(PointLight));
-                }
-            }
-        }
-
-        // Memcpy to the buffer
-        m_LightingUBO.PointLightCount = CurLightCount;
-
-        *m_LightingUboBuffers[t_ActiveFrame]->Mapped() = m_LightingUBO;
     }
 } // namespace Fling

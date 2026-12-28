@@ -26,8 +26,9 @@ namespace Fling
         RenderPipeline(LogicalDevice* t_dev, Swapchain* t_Swap, std::vector<std::unique_ptr<Subpass>>& t_Subpasses);
         ~RenderPipeline();
 
-        void Draw(CommandBuffer& t_CmdBuf,
-                  VkFramebuffer t_PresentFrameBuf,
+        /** Record the passes of one stage */
+        void Draw(RenderStage t_Stage,
+                  CommandBuffer& t_CmdBuf,
                   uint32 t_ActiveFrameInFlight,
                   const RenderSnapshot& t_Snapshot,
                   float DeltaTime);

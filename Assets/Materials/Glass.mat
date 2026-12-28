@@ -1,0 +1,4 @@
+{
+    "surface": "Materials/Glass.surface",
+    "params": { "color": [0.2, 0.55, 0.8], "alpha": 0.3, "roughness": 0.05 }
+}

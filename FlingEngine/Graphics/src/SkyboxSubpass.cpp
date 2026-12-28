@@ -1,11 +1,10 @@
 #include "CommandBuffer.h"
 #include "Cubemap.h"
 #include "FirstPersonCamera.h"
+#include "FrameSync.h"
 #include "LogicalDevice.h"
 #include "SkyboxSubpass.h"
 #include "SwapChain.h"
-#include "VulkanApp.h"
-#include "VulkanAppState.h"
 
 namespace Fling
 {
@@ -13,18 +12,18 @@ namespace Fling
 
     SkyboxSubpass::SkyboxSubpass(const LogicalDevice* t_Dev,
                                  const Swapchain* t_Swap,
-                                 VkRenderPass t_GlobalRenderPass,
+                                 VkRenderPass t_ScenePass,
                                  FirstPersonCamera* t_Cam,
                                  std::shared_ptr<Cubemap> t_Cubemap,
                                  std::shared_ptr<ShaderProgram> t_Program)
         : Subpass(t_Dev, t_Swap, std::move(t_Program)),
-          m_GlobalRenderPass(t_GlobalRenderPass),
+          m_ScenePass(t_ScenePass),
           m_Camera(t_Cam),
           m_Cubemap(std::move(t_Cubemap))
     {
-        assert(m_GlobalRenderPass != VK_NULL_HANDLE && m_Camera && m_Cubemap && m_Cubemap->IsValid());
+        assert(m_ScenePass != VK_NULL_HANDLE && m_Camera && m_Cubemap && m_Cubemap->IsValid());
 
-        m_UboBuffers.resize(m_SwapChain->GetImageCount());
+        m_UboBuffers.resize(FrameSync::FramesInFlight);
         for (auto& Buf : m_UboBuffers)
         {
             Buf = std::make_unique<TypedBuffer<Sky::UBO>>(1,
@@ -50,9 +49,9 @@ namespace Fling
         const glm::mat4 ViewRotation = glm::mat4(glm::mat3(m_Camera->GetViewMatrix()));
 
         // The inverse of projection * view, with the camera translation removed
-        m_UboBuffers[t_ActiveFrameInFlight]->Mapped()->invViewProjection = glm::inverse(Projection * ViewRotation);
+        m_UboBuffers[FrameSync::Slot()]->Mapped()->invViewProjection = glm::inverse(Projection * ViewRotation);
 
-        m_Program->BindSet(t_CmdBuf.GetHandle(), m_DescriptorSets[t_ActiveFrameInFlight]);
+        m_Program->BindSet(t_CmdBuf.GetHandle(), m_DescriptorSets[FrameSync::Slot()]);
         m_GraphicsPipeline->Bind(t_CmdBuf.GetHandle());
 
         // One full screen triangle. The vertex shader makes the positions from gl_VertexIndex.
@@ -63,7 +62,7 @@ namespace Fling
     {
         if (m_DescriptorSets.empty())
         {
-            m_DescriptorSets = AllocateSets(static_cast<uint32>(m_SwapChain->GetImageCount()));
+            m_DescriptorSets = AllocateSets(FrameSync::FramesInFlight);
         }
         for (size_t i = 0; i < m_DescriptorSets.size(); ++i)
         {
@@ -76,13 +75,6 @@ namespace Fling
     void SkyboxSubpass::CreateGraphicsPipeline()
     {
         // The full screen triangle covers every pixel, so cull nothing and ignore depth
-        SetPipeline({.Cull = VK_CULL_MODE_NONE, .DepthTest = false, .DepthWrite = false}, m_GlobalRenderPass);
-    }
-
-    void SkyboxSubpass::OnSwapchainResized()
-    {
-        m_GlobalRenderPass = VulkanApp::Get().GetState().m_RenderPass;
-        CreateGraphicsPipeline();
-        CreateDescriptorSets();
+        SetPipeline({.Cull = VK_CULL_MODE_NONE, .DepthTest = false, .DepthWrite = false}, m_ScenePass);
     }
 } // namespace Fling

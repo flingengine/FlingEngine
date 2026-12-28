@@ -1,0 +1,15 @@
+// One color, with no textures.
+
+layout(set = 1, binding = 0) uniform Params
+{
+    vec3 color;
+    float metal;
+    float roughness;
+} params;
+
+void Surface(in SurfaceInput i, inout SurfaceOutput o)
+{
+    o.Albedo = params.color;
+    o.Metal = params.metal;
+    o.Roughness = params.roughness;
+}

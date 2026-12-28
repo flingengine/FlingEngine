@@ -5,13 +5,10 @@
 #include "FlingMath.h"
 #include "Platform.h"
 
-#include <cstddef>
-
 namespace Fling
 {
     /**
-     * Simple representation of a point light in Light Vox. The colors and position have
-     *          to be glm::vec4's because of shader alignment things
+     * Simple representation of a point light in Light Vox
      */
     struct alignas(16) PointLight
     {
@@ -35,9 +32,9 @@ namespace Fling
         alignas(4) float Intensity = 10.0f;
         alignas(4) float Range = 5.0f;
 
+        /** Meshes block this light. Only RenderSettings::PointShadows lights can have shadows in one frame */
+        bool CastShadows = false;
+
         FORCEINLINE void SetPos(const glm::vec4& t_Pos) { Pos = t_Pos; }
     };
-    // The std140 layout of the shaders' PointLight: the same bytes are copied into LightingUbo
-    static_assert(offsetof(PointLight, Pos) == 16 && offsetof(PointLight, Intensity) == 32 &&
-                  offsetof(PointLight, Range) == 36 && sizeof(PointLight) == 48);
 } // namespace Fling

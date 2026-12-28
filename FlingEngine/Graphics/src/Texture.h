@@ -28,6 +28,13 @@ namespace Fling
         FORCEINLINE const VkImageView& GetVkImageView() const { return m_ImageView; }
         FORCEINLINE const VkSampler& GetSampler() const { return m_TextureSampler; }
         FORCEINLINE VkDescriptorImageInfo* GetDescriptorInfo() { return &m_ImageInfo; }
+        /** The same pixels read as sRGB colors: the shader gets linear light (Material::IsColorTexture) */
+        VkDescriptorImageInfo GetColorDescriptorInfo() const
+        {
+            VkDescriptorImageInfo Out = m_ImageInfo;
+            Out.imageView = m_ColorView;
+            return Out;
+        }
         FORCEINLINE const VkFormat& GetVkImageFormat() const { return m_Format; }
         /**
          * Get the Image Size object (width * height * 4)
@@ -74,6 +81,9 @@ namespace Fling
 
         /** The view of this image for the swap chain */
         VkImageView m_ImageView = VK_NULL_HANDLE;
+
+        /** m_ImageView with the sRGB format */
+        VkImageView m_ColorView = VK_NULL_HANDLE;
 
         VkSampler m_TextureSampler = VK_NULL_HANDLE;
 
