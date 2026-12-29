@@ -90,8 +90,15 @@ namespace Fling
         // the number has a fraction. Rules are for whole numbers; a fraction is Other
         // unless the language says more.
         const double Absolute = std::fabs(t_Number);
-        const int64 I = static_cast<int64>(Absolute);
-        const bool V = Absolute != static_cast<double>(I);
+        if (!std::isfinite(Absolute))
+        {
+            return PluralCategory::Other;
+        }
+        // Too large for int64 (a cast is undefined): a whole number. The rules read only its last two digits, and that
+        // it is not 0, 1 or 2
+        const bool bLarge = Absolute >= 0x1p63;
+        const int64 I = bLarge ? 100 + static_cast<int64>(std::fmod(Absolute, 100.0)) : static_cast<int64>(Absolute);
+        const bool V = !bLarge && Absolute != static_cast<double>(I);
         const int64 Mod10 = I % 10;
         const int64 Mod100 = I % 100;
         const StringView Code = BaseLanguage(t_Language);

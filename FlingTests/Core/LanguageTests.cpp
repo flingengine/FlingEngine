@@ -3,6 +3,7 @@
 #include "Strings/Language.h"
 
 #include <catch2/catch_all.hpp>
+#include <limits>
 
 using namespace Fling;
 
@@ -190,4 +191,16 @@ TEST_CASE("DisplayText keeps text it cannot read as a form", "[Strings][Language
     CHECK(DisplayText::Format(DisplayText::AsInvariant("{Count, plural, one {x}}"), {{"Count"_name, 2}}).Resolve() ==
           "{Count, plural, one {x}}");
     CHECK(DisplayText::Format(DisplayText::AsInvariant("a } b"), {}).Resolve() == "a } b");
+}
+
+TEST_CASE("Plural categories of numbers too large for an integer", "[Strings][Language]")
+{
+    constexpr double Infinity = std::numeric_limits<double>::infinity();
+    // 10^19 ends in 00, and is above the range of int64
+    CHECK(Category("ru", 1e19) == "many");
+    CHECK(Category("ar", 1e19) == "other");
+    CHECK(Category("pl", static_cast<double>(std::numeric_limits<int64>::max())) == "many");
+    CHECK(Category("en", Infinity) == "other");
+    CHECK(Category("en", std::numeric_limits<double>::quiet_NaN()) == "other");
+    CHECK(Category("fr", -Infinity) == "other");
 }
