@@ -725,6 +725,21 @@ TEST_CASE("Tick time: RealFrameTime has the frame time, the ticks held and the b
     REQUIRE(Rig.Storage.Singleton<SimTime>().DeltaSeconds() == 0.01f);
 }
 
+TEST_CASE("Tick time: restarted ticks start with the time and input of tick 0", "[time]")
+{
+    // What OnPlayBegin reads in a play session that starts after Edit ticks
+    TimeRig Rig(SystemRunnerConfig{.SimHz = 100});
+    Rig.Frame(10 * Ms);
+    Rig.Runner->RunTick(WorldRole::Edit);
+    Rig.Runner->RunTick(WorldRole::Edit);
+    Rig.Storage.Singleton<InputState>().Tick.Slice.Cut = InputCut{3, 7};
+
+    Rig.Runner->RestartTicks(20 * Ms);
+
+    REQUIRE(Rig.Storage.Singleton<SimTime>() == SimTime{.Tick = 0, .FixedDeltaNs = 10 * Ms, .ElapsedNs = 0});
+    REQUIRE(Rig.Storage.Singleton<InputState>().Tick.Slice.Cut == InputCut{});
+}
+
 TEST_CASE("Tick time: the ledger keeps the last 256 ticks", "[time]")
 {
     TimeRig Rig(SystemRunnerConfig{.SimHz = 100});

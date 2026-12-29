@@ -330,6 +330,12 @@ namespace Fling
         m_Timeline = TickTimeline(m_Config.FixedStep().count());
         m_Timeline.Start(t_StartNs);
         m_Ledger = TickLedger{};
+        if (m_Created)
+        {
+            // OnPlayBegin reads these before the first tick: not the last tick before the restart
+            m_Storage.Singleton<SimTime>() = SimTime{.Tick = 0, .FixedDeltaNs = m_Config.FixedStep().count()};
+            m_Storage.Singleton<InputState>().Tick.Clear();
+        }
     }
 
     bool SystemRunner::SetSimHz(const uint32 t_Hz)
