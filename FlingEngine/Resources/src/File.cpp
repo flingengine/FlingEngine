@@ -19,7 +19,7 @@ namespace Fling
     {
         const String FilePath = GetFilepathReleativeToAssets();
 
-        std::ifstream File(FilePath, std::ios::ate | std::ios::binary);
+        std::ifstream File(PathFromUtf8(FilePath), std::ios::ate | std::ios::binary);
 
         if (!File.is_open())
         {
