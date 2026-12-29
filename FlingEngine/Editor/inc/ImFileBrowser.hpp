@@ -387,7 +387,7 @@ inline void ImGui::FileBrowser::Display()
                 continue;
 
             const bool selected = selectedFilename_ == rsc.name;
-            if (Selectable(rsc.showName.c_str(), selected, ImGuiSelectableFlags_DontClosePopups))
+            if (Selectable(rsc.showName.c_str(), selected, ImGuiSelectableFlags_NoAutoClosePopups))
             {
                 if (selected)
                 {

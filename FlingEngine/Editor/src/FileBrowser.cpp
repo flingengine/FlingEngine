@@ -42,7 +42,7 @@ namespace Fling
                 String FilePath = entry.path().generic_string();
                 const bool IsSelected = m_SelectedFile == FilePath;
                 String DisplayName = (entry.is_directory() ? "[D] " : "[F] ") + FilePath;
-                if (ImGui::Selectable(DisplayName.c_str(), IsSelected, ImGuiSelectableFlags_DontClosePopups))
+                if (ImGui::Selectable(DisplayName.c_str(), IsSelected, ImGuiSelectableFlags_NoAutoClosePopups))
                 {
                     if (entry.is_directory())
                     {
@@ -57,7 +57,7 @@ namespace Fling
                 }
             }
 
-            if (ImGui::Selectable("..", false, ImGuiSelectableFlags_DontClosePopups))
+            if (ImGui::Selectable("..", false, ImGuiSelectableFlags_NoAutoClosePopups))
             {
                 // Go back a directory
             }
