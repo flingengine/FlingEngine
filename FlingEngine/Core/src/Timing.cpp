@@ -13,11 +13,13 @@ namespace Fling
         return Instance;
     }
 
-    std::chrono::high_resolution_clock::time_point sStartTime;
+    // The steady clock: high_resolution_clock is the wall clock in libstdc++, and a change of
+    // the system time would then give a negative frame delta
+    std::chrono::steady_clock::time_point sStartTime;
 
     void Timing::Init()
     {
-        sStartTime = std::chrono::high_resolution_clock::now();
+        sStartTime = std::chrono::steady_clock::now();
     }
 
     void Timing::Update()
@@ -65,7 +67,7 @@ namespace Fling
     double Timing::GetTime() const
     {
         FLING_SIMULATION_FORBID("Simulation code must not read the wall clock. Use the SimTime singleton.");
-        auto now = std::chrono::high_resolution_clock::now();
+        auto now = std::chrono::steady_clock::now();
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - sStartTime).count();
         // a little uncool to then convert into a double just to go back, but oh well.
         return static_cast<double>(ms) / 1000;
