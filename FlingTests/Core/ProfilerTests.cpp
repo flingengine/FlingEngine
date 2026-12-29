@@ -32,7 +32,12 @@ TEST_CASE("Profiler calls compile in every build", "[Profiler]")
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <latch>
 #include <thread>
+
+#if defined(__linux__)
+#include <sys/stat.h>
+#endif
 
 namespace
 {
@@ -622,6 +627,47 @@ TEST_CASE("The worst frames with one duration are listed in file order", "[Profi
     }
     CHECK(Worst == std::vector<uint64>{100, 1, 2, 3, 4});
 }
+
+#if defined(__linux__)
+// The capture goes to a pipe that nobody reads, so the writer stops in its last step, before it writes the threads.
+// A thread that starts then must not take the track, and the name, of the thread that recorded
+TEST_CASE("A new thread does not take the track of a capture that is being written", "[Profiler]")
+{
+    const TempCapture File("reuse");
+    REQUIRE(mkfifo(File.Path().c_str(), 0600) == 0);
+    std::latch Read(1);
+    String Bytes;
+    std::thread Reader(
+        [&]()
+        {
+            std::ifstream Pipe(PathFromUtf8(File.Path()), std::ios::binary);
+            Read.wait();
+            Bytes.assign(std::istreambuf_iterator<char>(Pipe), std::istreambuf_iterator<char>());
+        });
+    REQUIRE_FALSE(Profiler::StartCapture(File.Path()).empty());
+    // More than a pipe holds. The writer writes it again at the end
+    ProfilerBackend::SetMetadata("test.big", String(1 << 20, 'x'));
+    const auto Work = []() { FLING_PROFILE_SCOPE("ProfilerTest.Reuse"); };
+    Thread::Create({.Name = "First"}, Work)->Join();
+    Profiler::StopCapture();
+
+    ProfilerBackend::SetTotalsEnabled(true);
+    Thread::Create({.Name = "Second"}, Work)->Join();
+    ProfilerBackend::SetTotalsEnabled(false);
+
+    Read.count_down();
+    String Error;
+    CHECK(ProfilerBackend::WaitForCapture(Error));
+    // The value stays for the next captures of this process, and another test reads its file once for each byte
+    ProfilerBackend::SetMetadata("test.big", "");
+    Reader.join();
+    ProfileCapture Capture;
+    REQUIRE(ProfileCapture::Parse(Bytes, Capture, Error));
+    const ProfileCapture::ThreadData* const First = ThreadNamed(Capture, "First");
+    REQUIRE(First != nullptr);
+    CHECK(First->Scopes.size() == 1);
+}
+#endif
 
 TEST_CASE("Percentiles are times that happened", "[Profiler]")
 {

@@ -137,6 +137,8 @@ namespace Fling
         constinit std::atomic<ThreadTrack*> g_Tracks{nullptr};
         constinit std::atomic<uint32> g_TrackCount{0};
         constinit std::atomic<uint64> g_CurrentFrame{0};
+        /** The newest capture that the writer has finished: it reads no track of that capture or an older one. */
+        constinit std::atomic<uint32> g_WrittenSession{0};
 
         // Trivial types: they can be used at any time, also while the thread ends
         constinit thread_local ThreadTrack* t_Track = nullptr;
@@ -192,14 +194,15 @@ namespace Fling
             thread_local TrackReturner Returner;
             (void)Returner;
 
-            // The track of a thread that ended. Not one of this capture: the file would mix two threads
-            const uint32 Session = SessionOf(Detail::g_ProfilerMode.load(std::memory_order_relaxed));
+            // The track of a thread that ended. Not one of a capture whose file is not done: the writer reads the name
+            // of the track, and the file would mix two threads
             ThreadTrack* Track = nullptr;
             for (ThreadTrack* Each = g_Tracks.load(std::memory_order_acquire); Each != nullptr; Each = Each->Next)
             {
                 bool Expected = false;
-                if (!Each->InUse.load(std::memory_order_relaxed) &&
-                    (Session == 0 || Each->Session.load(std::memory_order_relaxed) != Session) &&
+                // Acquire, so that Session is the last value that the ended thread stored
+                if (!Each->InUse.load(std::memory_order_acquire) &&
+                    Each->Session.load(std::memory_order_relaxed) <= g_WrittenSession.load(std::memory_order_acquire) &&
                     Each->InUse.compare_exchange_strong(Expected, true, std::memory_order_acquire))
                 {
                     Track = Each;
@@ -335,6 +338,12 @@ namespace Fling
             }
         }
 
+        String TrackName(const ThreadTrack& t_Track)
+        {
+            return t_Track.HasName.load(std::memory_order_acquire) ? String(t_Track.Name)
+                                                                   : "Thread #" + std::to_string(t_Track.Index);
+        }
+
         /** The thread that moves events from the rings to the file, and closes it at the end. */
         class CaptureWriter final : public Runnable
         {
@@ -396,12 +405,6 @@ namespace Fling
                 {
                     m_Seen.resize(t_Track.Index + 1, false);
                 }
-                if (!m_Seen[t_Track.Index])
-                {
-                    // Now, not only at the end, so a capture that a crash cuts off has the names
-                    m_Seen[t_Track.Index] = true;
-                    WriteThread(t_Track);
-                }
                 const RecordedEvent* Ring = t_Track.Ring.load(std::memory_order_acquire);
                 m_Events.Clear();
                 uint64 Count = 0;
@@ -412,6 +415,13 @@ namespace Fling
                     // A thread that was late: the event is of the capture before
                     if (Each.Session == m_Session)
                     {
+                        if (!m_Seen[t_Track.Index])
+                        {
+                            // Now, not only at the end, so a capture that a crash cuts off has the names. Only for a
+                            // track of this capture: another one can go to a new thread while this runs
+                            m_Seen[t_Track.Index] = true;
+                            WriteThread(t_Track);
+                        }
                         WriteEvent(Each, PreviousNs);
                         PreviousNs = Each.StartNs;
                         ++Count;
@@ -478,9 +488,7 @@ namespace Fling
             {
                 m_Out.Clear();
                 m_Out.Var(t_Track.Index);
-                m_Out.Text(t_Track.HasName.load(std::memory_order_acquire)
-                               ? String(t_Track.Name)
-                               : "Thread #" + std::to_string(t_Track.Index));
+                m_Out.Text(TrackName(t_Track));
                 m_Out.Var(t_Track.Allocations.load(std::memory_order_relaxed));
                 m_Out.Var(t_Track.Frees.load(std::memory_order_relaxed));
                 m_Out.Var(t_Track.AllocatedBytes.load(std::memory_order_relaxed));
@@ -538,7 +546,7 @@ namespace Fling
                     if (Each->Session.load(std::memory_order_acquire) == m_Session)
                     {
                         WriteThread(*Each);
-                        Recorded.push_back(Each->Name);
+                        Recorded.push_back(TrackName(*Each));
                     }
                 }
                 // The other threads of the engine, which recorded nothing
@@ -565,6 +573,8 @@ namespace Fling
                     m_Out.Var(Table.Refused);
                 }
                 WriteBlock(CaptureFormat::BlockType::End);
+                // Every read of a track is done
+                g_WrittenSession.store(m_Session, std::memory_order_release);
                 m_File.close();
                 if (m_File.fail())
                 {
