@@ -122,6 +122,13 @@ namespace Fling
         }
 
         ofs << Text << std::endl;
+        // Close here: a full disk can show only when the last bytes are written
+        ofs.close();
+        if (!ofs)
+        {
+            F_LOG_ERROR("Failed to write JSON file {}", path);
+            return false;
+        }
         return true;
     }
 

@@ -178,3 +178,14 @@ TEST_CASE("Fling::Json does not damage a file when the text is not UTF-8", "[jso
     CHECK(Loaded.GetString("name") == "kept");
     std::filesystem::remove(Path);
 }
+
+#if defined(__linux__)
+TEST_CASE("Fling::Json reports a file that could not be written", "[json]")
+{
+    InitLogger();
+    Fling::Json Doc = Fling::Json::Object();
+    Doc.Set("name", "hero");
+    // Every write to /dev/full fails as on a full disk
+    CHECK_FALSE(Doc.SaveToFile("/dev/full"));
+}
+#endif
