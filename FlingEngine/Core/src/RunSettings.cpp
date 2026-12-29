@@ -1,6 +1,7 @@
 #include "LaunchOptions.h"
 #include "RunSettings.h"
 #include "Strings/StringUtils.h"
+#include "WithDebugDraw.h"
 
 namespace Fling
 {
@@ -239,7 +240,13 @@ namespace Fling
                               t_Config.AntiAliasing,
                               t_Out.AntiAliasing,
                               t_Out.AntiAliasingSource,
-                              t_OutError))
+                              t_OutError) ||
+            !PickOnOff(t_Options.DrawColliders,
+                       t_Config.DrawColliders,
+                       Keys::DrawCollidersKey,
+                       t_Out.DrawColliders,
+                       t_Out.DrawCollidersSource,
+                       t_OutError))
         {
             return false;
         }
@@ -271,6 +278,17 @@ namespace Fling
         {
             t_Out.Ignored.push_back("--anti-aliasing does nothing with --null-render: nothing is drawn");
         }
+        if (t_Options.NullRender && t_Options.DrawColliders)
+        {
+            t_Out.Ignored.push_back("--draw-colliders does nothing with --null-render: nothing is drawn");
+        }
+#if !WITH_DEBUG_DRAW
+        else if (t_Options.DrawColliders)
+        {
+            t_Out.Ignored.push_back(
+                "--draw-colliders does nothing: this build has no debug shapes (WITH_DEBUG_DRAW is 0)");
+        }
+#endif
         return true;
     }
 
@@ -331,7 +349,8 @@ namespace Fling
                OnOffName(FrustumCulling) + " (" + SettingSourceName(FrustumCullingSource) + "), occlusion culling " +
                OnOffName(OcclusionCulling) + " (" + SettingSourceName(OcclusionCullingSource) + "), gpu blend " +
                OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + "), anti-aliasing " +
-               AntiAliasingMethodName(AntiAliasing) + " (" + SettingSourceName(AntiAliasingSource) + ")";
+               AntiAliasingMethodName(AntiAliasing) + " (" + SettingSourceName(AntiAliasingSource) + "), draw colliders " +
+               OnOffName(DrawColliders) + " (" + SettingSourceName(DrawCollidersSource) + ")";
     }
 
     uint32 LimiterFps(const uint32 t_MaxFps,

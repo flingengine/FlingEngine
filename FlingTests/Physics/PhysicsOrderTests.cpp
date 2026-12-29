@@ -8,6 +8,7 @@
 #include "PhysicsSystemsFwd.h"
 #include "Strings/String.h"
 #include "Systems/PhysicsStepSystem.h"
+#include "WithDebugDraw.h"
 
 #include <catch2/catch_all.hpp>
 #include <filesystem>
@@ -158,6 +159,9 @@ TEST_CASE("A game group runs inside Physics, before the physics step", "[ecs][sc
 
 TEST_CASE("The engine and physics schedule matches the checked-in file", "[ecs][schedule][physics]")
 {
+#if !WITH_DEBUG_DRAW
+    SKIP("The checked-in file has Physics.DrawColliders, which this build does not");
+#endif
     SystemRegistry systems;
     ModuleRegistration modules(systems);
     RegisterEngine(modules);
@@ -199,9 +203,15 @@ TEST_CASE("The engine and physics systems publish what the frame reads", "[ecs][
         published.emplace_back(type.Name);
     }
     // The frame side's input cut comes with the packet's TickStamp, not as a published component
+#if WITH_DEBUG_DRAW
+    REQUIRE(published == std::vector<String>{"Collider", "LocalToWorld", "Parent", "Transform"});
+    const std::vector<String> readers{"Physics.DrawColliders", "Test.Snapshot"};
+#else
     REQUIRE(published == std::vector<String>{"LocalToWorld", "Transform"});
-    REQUIRE(Names(schedule, schedule.Published[1].Readers) == std::vector<String>{"Test.Snapshot"});
-    REQUIRE(schedule.Published[1].Hash == TypeHashOf<Transform>);
+    const std::vector<String> readers{"Test.Snapshot"};
+#endif
+    REQUIRE(Names(schedule, schedule.Published.back().Readers) == readers);
+    REQUIRE(schedule.Published.back().Hash == TypeHashOf<Transform>);
 
     // The physics step makes again in a resimulation everything that it reads, except the
     // tick's time, which the runner writes before each tick

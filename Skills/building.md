@@ -190,6 +190,12 @@ and `--record-input` / `--replay-input` exit with code 3. A shipped game cannot 
 driven by an input file. Guard code that uses them with `#if WITH_INPUT_RECORDING`.
 `VirtualInputDeviceInterface` stays, because only code can make one.
 
+## `WITH_DEBUG_DRAW`
+
+Debug shapes are compiled into Debug builds and not into Release builds. A project changes that with
+`target_compile_definitions(Core PUBLIC WITH_DEBUG_DRAW=1)` in its `CMakeLists.txt`.
+See [`Docs/debug-draw.md`](../Docs/debug-draw.md).
+
 ## `FLING_PROFILER`
 
 `-DFLING_PROFILER=AUTO|ON|OFF` (default `AUTO`) decides whether the instrumented

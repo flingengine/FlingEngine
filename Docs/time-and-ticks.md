@@ -77,6 +77,7 @@ outside `--exec threaded` is an error.
 | Frustum culling | `--frustum-culling on\|off` | `FrustumCulling` | on | GPU Options, from the next frame |
 | Occlusion culling | `--occlusion-culling on\|off` | `OcclusionCulling` | on | GPU Options, from the next frame |
 | Anti-aliasing | `--anti-aliasing off\|fxaa\|fxaa-fast` | `[Graphics] AntiAliasing` | fxaa | GPU Options, from the next frame |
+| Draw colliders ([debug-draw.md](debug-draw.md)) | `--draw-colliders on\|off` | `DrawColliders` | off | menu Debug Draw, from the next frame |
 | Thread jitter (tests) | `--thread-jitter S:U` (`--exec threaded` only) | none | off | no |
 
 `RunSettings` does not change after startup. The live values are in

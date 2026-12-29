@@ -121,6 +121,6 @@ test can see. `--exec direct` runs everything on one thread, so its numbers move
 - A GPU pass is a label: `CommandBuffer::BeginLabel` and `EndLabel` (`GpuProfiler`). A pass that keeps its recorded
   command buffer for many frames records it again when `GpuProfiler::IsOn` changes, as `OffscreenSubpass` does.
 - A build with the profiler compiled out checks its binary for profiler symbols after the link
-  (`fling_check_no_profiler`), and fails if there are any.
+  (`fling_check_compiled_out`), and fails if there are any.
 - The file has a version. `CaptureFormat.h` says how to change the format so that old files still load, and
   `FlingTests/Core/Data` has a capture of each version, which a test loads.

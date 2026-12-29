@@ -29,6 +29,7 @@ TEST_CASE("Run settings: the [Engine] and [Graphics] keys of an ini file reach t
     REQUIRE(RunSettings::Resolve(LaunchOptions{}, Config, Settings, Error));
     REQUIRE(Settings.Describe() == "tick rate 60 Hz (config), exec inline (config), frame cap 90 fps (config), vsync "
                                    "off (config), interpolation off (config), frustum culling off (config), occlusion "
-                                   "culling off (config), gpu blend on (default), anti-aliasing off (config)");
+                                   "culling off (config), gpu blend on (default), anti-aliasing off (config), draw colliders "
+                                   "off (default)");
     std::filesystem::remove(Path);
 }

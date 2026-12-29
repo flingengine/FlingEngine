@@ -127,7 +127,8 @@ The `DEFERRED` pipeline draws one frame in this order:
 
 1. The G-buffer (`OffscreenSubpass`), and the blur of the glow in compute (`GlowSubpass`).
 2. The skybox, the deferred lighting and the glow. The lighting and the glow do their own tone mapping and gamma, so
-   the picture is in display colors from here on.
+   the picture is in display colors from here on. In a build with debug shapes (Docs/debug-draw.md), their lines are
+   drawn here too, so anti-aliasing smooths them.
 3. Anti-aliasing (`AntiAliasingSubpass`, `Assets/Shaders/PostProcess/fxaa.frag`): a post-process.
 4. The editor UI (ImGui), so its text stays sharp.
 

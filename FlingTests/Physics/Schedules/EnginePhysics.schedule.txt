@@ -12,5 +12,18 @@ Fixed (once per tick)
   flush: end of tick
   resim runs: Physics.Step
   resim reads from outside: SimTime (from the runner)
+Variable (once per frame)
+  the runner writes first: RealFrameTime, PendingInput
+  groups:
+    Engine.Frame
+      Engine.Presentation
+      Engine.Render
+      Engine.Editor
+  stage 0  Physics.DrawColliders        [Engine.Presentation]      writes DebugLines
+Singletons that no system writes (the runner makes each with its default values, unless it is External)
+  DebugDrawSettings (singleton), read by Physics.DrawColliders
 Published each tick, for Order::Frame
-  nothing
+  Collider (table), read by Physics.DrawColliders
+  LocalToWorld (table), read by Physics.DrawColliders
+  Parent (table), read by Physics.DrawColliders
+  Transform (table), read by Physics.DrawColliders; held for the blend of Physics.DrawColliders

@@ -2,6 +2,7 @@
 #include "Physics.h"
 #include "PhysicsComponents.h"
 #include "PhysicsTypes.h"
+#include "Systems/DrawCollidersSystem.h"
 #include "Systems/PhysicsStepSystem.h"
 
 #include <cstddef>
@@ -87,5 +88,8 @@ namespace Fling
         t_Modules.Component<PhysicsWorld>();
 
         t_Modules.System<PhysicsStepSystem>();
+#if WITH_DEBUG_DRAW
+        t_Modules.System<DrawCollidersSystem>();
+#endif
     }
 } // namespace Fling

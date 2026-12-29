@@ -25,6 +25,7 @@
 #include "Threading/Lane.h"
 #include "Threading/Thread.h"
 #include "VulkanApp.h"
+#include "WithDebugDraw.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -373,6 +374,9 @@ namespace Fling
             VulkanApp::Get().SetRenderSurface(Surface);
 
             uint32 Pipelines = PipelineFlags::DEFERRED | PipelineFlags::CUBEMAP;
+#if WITH_DEBUG_DRAW
+            Pipelines |= PipelineFlags::DEBUG;
+#endif
             if (m_Options.Offscreen)
             {
                 // The developer UI is ImGui, which reads its input from a window: offscreen there
@@ -436,6 +440,9 @@ namespace Fling
         m_World->SetStateHashEnabled(m_Options.IsHeadless() || !m_Options.DumpTicks.empty() ||
                                      !m_Options.DumpState.empty());
         m_World->SetInterpolation(m_Settings.Interpolation);
+#if WITH_DEBUG_DRAW
+        m_World->SetDebugDraw(DebugDrawSettings{.Colliders = m_Settings.DrawColliders});
+#endif
         m_Controls = std::make_unique<RunControls>(m_Settings, *m_World);
         UpdateFrameLimiter();
         if (m_Options.IsHeadless())

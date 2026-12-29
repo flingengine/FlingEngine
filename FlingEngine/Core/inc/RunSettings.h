@@ -50,6 +50,7 @@ namespace Fling
         static constexpr const char* GpuBlendKey = "GpuBlend";
         /** In [Graphics], not [Engine]. */
         static constexpr const char* AntiAliasingKey = "AntiAliasing";
+        static constexpr const char* DrawCollidersKey = "DrawColliders";
 
         String Exec;
         String SimHz;
@@ -60,6 +61,7 @@ namespace Fling
         String OcclusionCulling;
         String GpuBlend;
         String AntiAliasing;
+        String DrawColliders;
 
         /**
          * Each key's text from t_GetKey(Section, Key), which returns the text of one key of the config file, or
@@ -76,7 +78,8 @@ namespace Fling
                                      .FrustumCulling = t_GetKey("Engine", FrustumCullingKey),
                                      .OcclusionCulling = t_GetKey("Engine", OcclusionCullingKey),
                                      .GpuBlend = t_GetKey("Engine", GpuBlendKey),
-                                     .AntiAliasing = t_GetKey("Graphics", AntiAliasingKey)};
+                                     .AntiAliasing = t_GetKey("Graphics", AntiAliasingKey),
+                                     .DrawColliders = t_GetKey("Engine", DrawCollidersKey)};
         }
     };
 
@@ -97,6 +100,7 @@ namespace Fling
      * | OcclusionCulling | [Engine] OcclusionCulling | --occlusion-culling | on |
      * | GpuBlend | [Engine] GpuBlend | --gpu-blend | on |
      * | AntiAliasing | [Graphics] AntiAliasing | --anti-aliasing | fxaa; off, fxaa or fxaa-fast |
+     * | DrawColliders | [Engine] DrawColliders | --draw-colliders | off |
      *
      * The values here do not change after startup. The GPU Options window changes VSync, the
      * frame cap, the simulation rate, interpolation, frustum culling, occlusion culling and anti-aliasing while the
@@ -160,6 +164,13 @@ namespace Fling
         /** How the renderer softens the edges of the scene (AntiAliasingMethod). Presentation only. */
         AntiAliasingMethod AntiAliasing = AntiAliasingMethod::Fxaa;
         SettingSource AntiAliasingSource = SettingSource::Default;
+
+        /**
+         * Draw the wireframe of each physics collider (DebugDrawSettings::Colliders). Presentation
+         * only: the simulation never reads it. Does nothing when WITH_DEBUG_DRAW is 0.
+         */
+        bool DrawColliders = false;
+        SettingSource DrawCollidersSource = SettingSource::Default;
 
         /** The refresh rate of the window's monitor at startup (ResolveFrameCap). Empty when not known, and headless.
          */
