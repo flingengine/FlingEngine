@@ -1,266 +1,441 @@
-# Audio system plan
+# Audio system plan (v1)
 
-Status: not started. Phase 1 starts with [`sync-primitives.md`](sync-primitives.md).
+Status: not started, except the Core sync types, which are done. Issue: #264.
+Checked against `main` at `5592e39` (2026-12-28). This version replaces the plan that
+predates the native ECS, the game thread and the published mirror.
 
-## Context
-Fling has no audio. We use the Godot model: the engine owns the mixer and talks to
-each platform's own audio API. No miniaudio, FMOD, OpenAL, or Wwise. v1 scope:
-- sound effects
-- spatial (3D) sound
-- background music
+## 1. Scope
 
-Anything more complex comes later. The work also needs:
-- a Fling audio asset type that reads WAV, MP3, and Ogg
-- the Core primitives Fling lacks. Today only the threading files use `std::mutex`,
-  `std::condition_variable`, and `std::atomic`, directly. There are no engine sync types.
+In v1:
+- Sound effects, 3D or not, from an entity or as a one-shot.
+- Music, streamed, with a crossfade.
+- A blend from 2D to 3D for each sound.
+- Four buses: Master, Music, Effects, Ui.
+- Pause and resume for one source, for a bus, and for the music under a pause menu.
+- WASAPI on Windows. PulseAudio, then ALSA, on Linux. A null device everywhere.
+- One audio thread. A no-thread mode for tests and headless runs.
 
-Decisions:
-- **Decoders:** dr_wav and dr_mp3 from github.com/mackron/dr_libs (public domain or MIT-0),
-  through a `flingengine/` fork submodule. Ogg uses the stb_vorbis that is already vendored.
-- **Linux:** PulseAudio (`libpulse-simple.so.0`) first, then ALSA (`libasound.so.2`), then the
-  null device. Both libraries load at runtime through `Fling::DynamicLibrary`.
-- **Sync types:** thin Core wrappers over std types, with Clang thread-safety annotations.
-- **Windows:** WASAPI.
-- **macOS:** not in v1. `Core/inc/Platform.h` stops the build with `#error` on Apple.
+Not in v1: reverb and other effects, Doppler, HRTF, occlusion, surround, microphone input,
+sound graphs, macOS (`Platform.h` stops the build on Apple).
 
-This file is the design. The phases are in the order of the PRs.
-Code comments must not mention other engines.
+The engine owns the mixer. No FMOD, Wwise, OpenAL, miniaudio or SDL. Each platform backend
+only moves finished samples to the OS.
 
-## Existing code to reuse
-- Threads: `Core/inc/Threading/Thread.h`, `Runnable.h`, `ThreadTypes.h` (`ThreadPriority::TimeCritical`).
-- Queues: `ThreadQueue.h` (many producers, one consumer).
-- Fixed-rate pacing: `TickLimiter.h`. The null device uses it.
-- Threading rules: `Skills/threading.md`.
-  - Requests are data, not lambdas.
-  - Gameplay appends to a queue singleton, and one resolver drains it.
-  - No-thread mode for tests.
-- Runtime library loading:
-  - `Core/inc/DynamicLibrary.h`: `OpenFirst` and `SymbolAs<Fn>`.
-  - The X-macro function table pattern in `Graphics/src/VulkanFunctions.inl` and `Graphics/src/VulkanLoader.cpp:90-115`.
-- Assets: the `Resource` base (`Resources/inc/Resource.h`) and `ResourceManager::LoadResource<T>`.
-  Also the `Create(Guid)` plus constructor pattern in `Resources/inc/File.h` and `src/File.cpp`.
-- Third-party libraries: one `#define ..._IMPLEMENTATION` per library, in one `.cpp`
-  (see `Graphics/src/Texture.cpp:3`). Externals are declared in `CMake/FlingExternals.cmake:8-32`.
-- Spatial data:
-  - `Engine/inc/Components/Transform.h` (`m_Pos`, `GetWorldMat()`).
-  - `Engine/inc/Camera.h` (`GetPosition`, `GetRotation`) as the fallback listener.
-- Engine startup and loop: `Application/src/Engine.cpp`.
-  - `ResourceManager::Init` at :73.
-  - `m_World->Update` at :211.
-  - Shutdown at :247-305.
-  - The `--null-render` branches.
+Code comments must not mention other engines. This plan does, to explain the choices.
 
-## Phase 1: Core primitives (CoreTests)
-1. **Sync types** (Mutex, ScopedLock, SharedMutex, SpinLock, ConditionVariable,
-   Semaphore, Event, with Clang thread-safety annotations): see
-   [`sync-primitives.md`](sync-primitives.md). It is a separate brief, so another agent can do it.
-2. `Core/inc/FileSystem.h`: `ReadFileBytes(path) -> std::optional<std::vector<std::byte>>`.
-   The decoders read from memory. Moving `File` and `Shader::LoadRawBytes` onto it can be a later cleanup.
-   Test it in CoreTests with a missing file and with `Assets/TestFile.txt`.
+## 2. What the other engines do
 
-Not added now, with reasons:
-- SPSC ring buffer: the push-model backends below do not need it. Add it with a callback
-  backend such as CoreAudio.
-- `PlatformTime`: this is phase T1 of [`improve-time.md`](improve-time.md). The null device uses `TickLimiter`.
-- Atomic wrappers: `std::atomic` is enough.
+| | Unreal | Godot 4 | Fling v1 |
+| --- | --- | --- | --- |
+| Mixer | Its own (Audio Mixer) | Its own (`AudioServer`) | Its own (`AudioMixer`) |
+| Windows | XAudio2 by default | WASAPI | WASAPI |
+| Linux | SDL (`AudioMixerSDL`), which picks Pulse, ALSA and others | PulseAudio, then ALSA | PulseAudio, then ALSA |
+| Threads | Game thread → audio thread (sound logic) → audio render thread (mix) | Main thread → driver thread (mix) | Frame side → audio thread (mix) |
+| 2D and 3D | One audio component, with attenuation and spatialization settings | Separate 2D, 3D and plain player nodes | One component, with `SpatialBlend` |
+| Volume groups | Submixes and sound classes | Buses | Four fixed buses |
+| Pause | Per audio component. UI sounds can play while the game is paused | Per player (`stream_paused`), and with the node's process mode | Per emitter, per bus, and a music overlay |
 
-## Phase 2: dr_libs and the AudioClip asset (ResourcesTests)
-- Submodule: `external/dr_libs` → `flingengine/dr_libs` fork.
-  - `fling_add_external(dr_libs ...)` in `FlingExternals.cmake`.
-  - An entry in `THIRD_PARTY_NOTICES.md`.
-  - Note it in `Plans/submodule-bumps.md` if that doc lists submodules.
-- `Resources/CMakeLists.txt`: add `FlingExt::dr_libs` and `FlingExt::stb` as **PRIVATE_LIBS**.
-  Public headers include no decoder headers.
-- `Resources/src/AudioDecoders.cpp` is the only file that defines
-  `DR_WAV_IMPLEMENTATION` and `DR_MP3_IMPLEMENTATION` and includes `stb_vorbis.c`.
-  - Graphics defines only `STB_IMAGE_IMPLEMENTATION`, so there is no clash.
-  - Do not define `STB_VORBIS_HEADER_ONLY` here.
-- `Resources/inc/AudioClip.h`: `class AudioClip : public Resource`, immutable after load.
-  - `static std::shared_ptr<AudioClip> Create(Guid, AudioLoadMode = AudioLoadMode::Decode)`.
-  - `AudioFormat { uint32 SampleRate; uint16 Channels; uint64 FrameCount; }` (Channels is 1 or 2 in v1).
-  - The format is chosen from the file extension (.wav, .mp3, .ogg). An unknown type or a
-    failed decode logs `F_LOG_ERROR` and leaves `IsLoaded()` false.
-  - `Decode` mode: the whole file becomes `std::vector<float>` (interleaved float32), for sound effects.
-  - `Stream` mode: keeps the encoded bytes from `ReadFileBytes`, for music.
-  - `std::unique_ptr<AudioDecoder> CreateDecoder() const`. `AudioDecoder` is an abstract class
-    with `Read(float* Out, uint64 Frames) -> uint64`, `Seek(uint64 Frame)`, and `GetFormat()`.
-    Its concrete wav, mp3, and vorbis classes are private in `src/`. They decode from the clip's memory.
-  - Why it is safe on the audio thread: the clip does not change after construction, and the
-    audio thread never calls `ResourceManager`. `ResourceManager` is not thread-safe.
-- Test assets in `Assets/Audio/Test/`: a short mono WAV, a stereo WAV, an MP3, and an Ogg, each a
-  few KB of a known sine wave. Commit small binaries only.
-- Tests in `FlingTests/Resources/AudioClipTests.cpp`:
-  - each format: sample rate, channel count, and frame count
-  - Decode mode and the streamed decoder give the same samples
-  - `Seek`
-  - a missing file and a bad file fail without a crash
+We take the Godot shape: one small driver for each OS, and the mix on the driver's thread.
+We take the Unreal idea of one emitter type for 2D and 3D, because it makes the blend easy.
 
-## Phase 3: The Audio module, mixer, and null device (new AudioTests)
+We do not copy Unreal's middle audio thread. It exists to move heavy sound logic (cues,
+concurrency, thousands of active sounds) off its game thread. In Fling that logic is a loop
+over a few emitters, and it is already off the simulation thread, on the frame side.
+
+## 3. How audio fits the engine
+
+The simulation goes one way, to the presentation. Audio is presentation, like rendering, so
+it uses the same path as the renderer. Nothing about a sound ever goes back to the tick.
+
+```
+ Game thread (tick)             Main thread (frame)                Audio thread
+ ------------------             -------------------                ------------
+ AudioEmitter  ---published---> Audio.PublishSnapshot
+ MusicState       (mirror)            |
+ MusicOverlay                         |
+ AudioPause                           |
+ AudioListener                        v
+                                AudioSnapshot (singleton)
+                                      |
+ AudioCues (queue)                    v
+   | Audio.SendCues             AudioScene::Update  --requests-->  AudioMixer::Render
+   +-------cue link-----------> (voices, clips)     <-ended voices-      |
+                                                                         v
+                                                                   AudioDevice::Write
+```
+
+Two kinds of sound need two paths:
+
+- **State** (an engine loop, music): a component. The mailbox to the frame side keeps only the
+  newest tick, and that is correct for state, because each packet is the full state.
+- **Events** (a gunshot): a queue. An event in a component is lost when the frame side skips a
+  packet, so events go through a `ThreadQueue`, which loses nothing.
+
+### 3.1 Types that gameplay uses
+
+In `Audio/inc/AudioComponents.h`, registered in `Audio/src/RegisterAudio.cpp`:
+
+```cpp
+/** A sound at an entity. Saved in level files. */
+struct AudioEmitter
+{
+    static constexpr ComponentInfo Component{.Name = "AudioEmitter"};
+    using Requires = TypeList<Transform>;
+
+    String Clip;                       // relative to the assets folder, as in MeshRenderer
+    AudioBus Bus = AudioBus::Effects;
+    float Volume = 1.0f;
+    float Pitch = 1.0f;
+    float SpatialBlend = 1.0f;         // 0: plain 2D. 1: full 3D
+    float MinDistance = 1.0f;          // full volume, and centered pan, inside this
+    float MaxDistance = 50.0f;         // silent at and past this
+    bool Loop = false;
+    bool Playing = true;               // false stops it: the next play is from the start
+    bool Paused = false;               // true holds it: it goes on from the same point
+    uint32 PlayCount = 0;              // add 1 to play again from the start
+};
+
+/** Tag: the ears are at this entity's Transform. */
+struct AudioListener;
+
+/** Singleton: the music that should play now. Empty Clip: none. A change crossfades. */
+struct MusicState { String Clip; float Volume = 1.0f; float FadeSeconds = 1.0f; };
+
+/**
+ * Singleton: music on top, for example of a pause menu. While Clip is set, the music of
+ * MusicState fades out and holds its place. When Clip is empty again, that music goes on.
+ */
+struct MusicOverlay { String Clip; float Volume = 1.0f; float FadeSeconds = 0.3f; };
+
+/** Singleton: the buses that are paused. */
+struct AudioPause { bool Effects = false; bool Ui = false; bool Music = false; };
+
+/** Queue: one-shot sounds. */
+struct SoundCue
+{
+    String Clip;
+    AudioBus Bus = AudioBus::Effects;
+    float Volume = 1.0f, Pitch = 1.0f, SpatialBlend = 1.0f;
+    float MinDistance = 1.0f, MaxDistance = 50.0f;
+    glm::vec3 Position{0.0f};
+};
+struct AudioCues { std::vector<SoundCue> Requests; };
+```
+
+Use:
+
+```cpp
+// A gunshot. The system declares Append<AudioCues>
+ctx.Queue<AudioCues>().Push({.Clip = "Audio/Shot.wav", .Position = muzzle});
+
+// A menu click: the same, not in the world
+ctx.Queue<AudioCues>().Push({.Clip = "Audio/Click.wav", .Bus = AudioBus::Ui, .SpatialBlend = 0.0f});
+
+// Music. The system declares Write<MusicState>
+ctx.Singleton<MusicState>() = {.Clip = "Audio/Battle.ogg", .FadeSeconds = 2.0f};
+```
+
+- There is no `VoiceHandle` in `AudioEmitter`. A frame system cannot write a Simulation
+  component, so the frame side keeps the voices in its own table, as the renderer keeps mesh proxies.
+- `MusicState` is state, not Play and Stop commands. So it survives a skipped packet, a level
+  load and a rollback with no special code.
+- **The simulation cannot ask if a sound has finished.** That would be a back channel, and the
+  answer would depend on the sound card. Gameplay that must wait for a sound counts ticks.
+- `PlayCount` is a counter and not a flag, so a skipped packet cannot lose a restart.
+
+#### Pause
+
+```cpp
+// Open the pause menu: world sounds hold, menu music plays, UI clicks still work
+ctx.Singleton<AudioPause>().Effects = true;
+ctx.Singleton<MusicOverlay>() = {.Clip = "Audio/PauseMenu.ogg"};
+
+// Close it: every sound goes on from where it was, the battle music too
+ctx.Singleton<AudioPause>().Effects = false;
+ctx.Singleton<MusicOverlay>() = {};
+
+// Hold only one source
+ctx.Get<AudioEmitter>(generator).Paused = true;
+```
+
+- A sound is paused when its emitter **or** its bus is paused. So closing the menu does not
+  start a source that gameplay paused by itself.
+- Pause is state, so a skipped packet, a rollback or a level load cannot leave it wrong.
+- A one-shot has no entity, so only its bus can pause it. A one-shot that needs its own pause is
+  an `AudioEmitter` with `Loop = false`.
+- A cue sent to a paused bus starts when the bus resumes. For example, a shot in the same tick as
+  the pause is heard after it.
+- `AudioPause::Music` holds the overlay too. For a menu with music, set the overlay and leave
+  `Music` false.
+- `MusicOverlay` is its own singleton, so the menu system and the gameplay music system do not
+  write the same type.
+- `AudioPause` and `MusicOverlay` are transient (not saved in a level) and are restored by a
+  rollback, so they reflect all their fields.
+
+**A pause menu needs the ticks to run.** `World::PauseTicks` stops every fixed system. While it
+holds, no gameplay code can start menu music, read a click, or end the pause. So a game's
+pause is gameplay state: the ticks go on, and the gameplay systems do nothing while it is set.
+`PauseTicks` is for tools. Code that calls it can also call `AudioScene::SetHeld(true)`, on the same
+main thread, which holds every voice.
+
+### 3.2 Systems
+
+| System | Group | Access | Work |
+| --- | --- | --- | --- |
+| `Audio.SendCues` | `Order::ResolveDeferred` | `Read<SimTime>`, `Consume<AudioCues>`, `Write<AudioCueLink>` | Stamps each cue with its tick and pushes it to the link |
+| `Audio.PublishSnapshot` | `Order::Render`, all world roles | `Read<RealFrameTime>`, `Read`/`ReadBlend<Transform>`, `Read<Parent>`, `Read<LocalToWorld>`, `Read<AudioEmitter>`, `Read<AudioListener>`, `Read<MusicState>`, `Read<MusicOverlay>`, `Read<AudioPause>`, `Write<AudioSnapshot>` | Copies emitters, listener, music and pause state, with blended positions |
+
+- `AudioCueLink` is a transient `.External` singleton in the simulation storage. It holds a
+  `std::shared_ptr` to the `ThreadQueue` of cues, and the last tick sent. The application makes
+  it before `World::Init`, as `Physics::InitWorld` does for `PhysicsWorld`.
+- **Rollback:** the resolver runs again in a resimulation, so it drops a cue whose tick is not
+  newer than the last tick sent (`Skills/threading.md`, ECS rule 2). It must be in a resimulated
+  group: consuming the queue anywhere else is the schedule error `ResimAppendsOutput`.
+- **Ticks start again at 1 in each play session.** The resolver sets the last tick sent to 0,
+  and empties the link, in `OnPlayBegin`. Without this, the second Play in the editor is silent.
+- `Audio.PublishSnapshot` gets positions from `Interpolate::BlendedWorld`, so a sound moves with
+  the picture. `Transform` is already published and blended for the renderer, so that adds nothing
+  to the packet. The published emitters do.
+
+### 3.3 AudioScene: the main-thread half
+
+`AudioScene` is a plain class, not a component. `Application::Engine` owns it and calls
+`Update(const AudioSnapshot&, const ListenerPose& Fallback)` once each frame, right after
+`World::Update`. It is to `AudioSnapshot` what `VulkanApp` is to `RenderSnapshot`.
+
+Each update:
+1. Drain ended voices from the mixer, and free their slots.
+2. Take new cues from the link. Hold a cue until the snapshot shows its tick, because the cue
+   can arrive before its packet. Then start a voice for it.
+3. Compare the emitters with its `Entity` → voice table. Start, stop, or update voices.
+   An entity that is gone stops its voice with a 10 ms fade.
+4. Compare `MusicState` and `MusicOverlay` with the current music. Crossfade if a clip changed.
+   Pause or resume the music under the overlay.
+5. Send a pause or a resume for each voice whose state changed: emitter, bus, or `SetHeld`.
+6. Compute the gains of each voice (section 4) and send them.
+
+At play start and play stop it stops every voice and drops the cues it holds. In Edit mode,
+emitters are silent.
+
+**Listener.** The first `AudioListener` entity in storage order, with the rotation of
+`CameraView` when that is active. If there is none, the renderer's camera. That camera is only final
+later in the frame, in `VulkanApp::Update`, so the fallback is one frame old. That is not audible.
+
+**Clips** load here, because `ResourceManager` is for the main thread only. The first use of a
+clip can cause a hitch, so clips named by a level's emitters load with the level, and
+`AudioScene::Preload(path)` loads the clips that only cues use. A cue whose clip is not preloaded
+still plays, and logs one warning.
+
+## 4. Mixing and the 2D to 3D blend
+
+`AudioMixer` is pure DSP with no OS calls. Output is float32 stereo at the device rate (48 kHz
+preferred). It has 64 voices, plus four reserved for music (a crossfade of the
+music and one of the overlay), so that effects cannot stop a crossfade.
+
+`AudioScene` turns each sound into a gain for each output channel, with a pure function in
+`Audio/inc/SpatialMath.h`:
+
+```
+t        = clamp((distance - Min) / (Max - Min), 0, 1)
+falloff  = (1 - t)^2                       // 1 at Min, exactly 0 at Max
+side     = dot(listenerRight, direction)   // -1 left, +1 right
+side    *= clamp(distance / Min, 0, 1)     // no jump when you walk through the source
+pan      = equal power(side)
+gains    = lerp(2D gains, falloff * pan, SpatialBlend)
+```
+
+- **`SpatialBlend = 0`:** a stereo clip keeps its two channels, with no falloff.
+- **`SpatialBlend = 1`:** the clip is mixed to mono, then panned.
+- **Between:** gameplay can change it over time. Example: a car radio is 3D from the street, and
+  fades to 2D when the player gets in.
+- The mixer takes a 2×2 gain matrix for each voice (source channel to output channel). The matrix
+  covers all three cases, so the mixer has no 2D or 3D branch.
+- `falloff` replaces the inverse-distance curve of the old plan. That curve is not 0 at
+  `MaxDistance`, so a sound would cut in and out at the edge.
+- A 3D sound past `MaxDistance` gets no voice. A loop starts again when it comes back in range.
+  A paused voice keeps its slot at any distance, so that it keeps its place.
+
+In the mixer:
+- Every gain change ramps over one period, so nothing clicks. This also smooths updates that
+  arrive at the frame rate.
+- Pause fades the voice out in 10 ms, then stops reading the clip. Resume fades it in from the same
+  place. A paused voice costs a slot and no mixing. It never ends while it is paused.
+- Linear resampling covers the clip rate and `Pitch`.
+- Order: voice, bus gain, Master gain, clamp to -1…1.
+- Voice slots are given out on the main thread (index and generation). When none is free, the new
+  sound is dropped there, with a warning at most once each second.
+
+## 5. Threading
+
+**One audio thread. It is always on with a real device, and it is not a user setting.**
+
+A device needs new samples about every 10 ms, and a frame can take longer than that. Mixing on the
+main thread gives gaps in the sound on every hitch, so a switch to do that would only be a way to
+break audio. The off mode has a real use only where there is no device:
+
+| Run | Thread | Device |
+| --- | --- | --- |
+| Normal | Audio thread | WASAPI, PulseAudio or ALSA |
+| `--null-audio`, or no device found | Audio thread | Null, paced by `TickLimiter` |
+| Headless (`--null-render`, `--offscreen`), tests | None: `AudioEngine::RenderOffline(frames)` on the caller | None |
+
+Headless runs use a virtual clock, so each frame renders exactly that frame's time.
+
+`AudioThread` is a `Runnable` with `ThreadPriority::TimeCritical`. Its loop:
+
+```
+Requests.Drain(apply)  →  Mixer.Render(period)  →  Device->Write(period)   // blocks
+```
+
+Rules for the audio thread:
+- It never touches the world, a component or `ResourceManager`.
+- Requests are data (`std::variant`), not lambdas.
+- **It never frees a clip.** An ended voice moves its `shared_ptr` into the result queue, and the
+  main thread drops it. A request that the mixer rejects goes back the same way.
+- It takes no lock except the short one in `ThreadQueue` (a `push_back` or a swap). When
+  `Plans/lockless-threading.md` is done, that lock goes away with no change here.
+- It allocates nothing in a steady state. Streams are opened on the main thread, before the request.
+- `Device->Write` has a timeout, so `Stop` always works.
+- While a lost device reopens, the loop still drains and mixes at the period rate. So the queue
+  does not grow, and voices still end on time.
+
+Latency: the period is 10 ms, with about two periods in the device buffer.
+
+## 6. Modules and files
+
 New module `FlingEngine/Audio`: `fling_add_module(Audio PUBLIC_DEPS Core Resources Engine)`.
-- Follow `Skills/adding-modules.md`.
-- It depends on Engine for Transform and the registry, as Graphics does.
-- Add it to `Fling::GameStack`, to Application's PUBLIC_DEPS, and to the isolation tests in
-  `FlingTests/CMakeLists.txt`. Engine must not see Audio headers.
+Application adds it to its `PUBLIC_DEPS`. Engine and Graphics never include Audio headers. Add it
+to the isolation tests. Follow `Skills/adding-modules.md`.
 
-Files under `Audio/inc`:
-- **`AudioTypes.h`**:
-  - `VoiceHandle { uint16 Index; uint16 Generation; }`
-  - `AudioBus { Master, Music, Effects }`
-  - `SpatialParams { vec3 Position; float MinDistance, MaxDistance, Rolloff; }`
-  - `ListenerState { vec3 Position, Forward, Up; }`
-- **`AudioRequest.h`**: data requests only. Each one copies values, and none captures World or
-  a component (threading rule).
-  - `PlayVoice { VoiceHandle; shared_ptr<const AudioClip>; AudioBus; float Volume, Pitch; bool Loop; std::optional<SpatialParams>; float FadeInSec; }`
-  - `StopVoice { VoiceHandle; float FadeOutSec; }`
-  - `SetVoiceParams`
-  - `SetListener`
-  - `SetBusVolume`
-  - The type is a `std::variant`, so a later recorder can record and replay it.
-- **`AudioMixer.h`**: pure DSP with no OS calls. It is the core you can test.
-  - Output: float32 interleaved stereo at the device rate. 48 kHz is preferred; the device's rate is accepted.
-  - A fixed pool of 64 voices. A handle is an index plus a generation. When the pool is full,
-    the play request is dropped and a warning is logged once each second.
-  - Each voice keeps a frame position as a fixed-point or double value. It resamples with
-    linear interpolation to cover clip rate → device rate and pitch.
-  - A decoded clip is read from memory. A streamed clip has its own `AudioDecoder`, which
-    fills a small ring of about 4096 frames on the mixer thread.
-  - Each bus applies a gain, and Master is applied last.
-  - Gain changes ramp over one period, so a change does not click.
-  - **Spatial:**
-    - Volume: clamped inverse-distance attenuation, `Min / (Min + Rolloff * (d - Min))` for d between Min and Max.
-    - Pan: equal-power, from `dot(ListenerRight, normalize(Pos - ListenerPos))`.
-    - A stereo clip is mixed to mono first.
-    - Not in v1: Doppler and HRTF.
-  - `Render(float* Out, uint32 Frames)` runs one period:
-    1. Apply the pending requests.
-    2. Mix.
-    3. Clamp to -1…1.
-  - When a voice ends, the mixer pushes `VoiceEnded{ VoiceHandle, shared_ptr<const AudioClip> }`
-    to a result `ThreadQueue`. The main thread drains that queue, so the last reference to a clip
-    is released on the main thread and the audio thread never frees memory. This takes the place
-    of a command fence.
-- **`AudioDevice.h`**: the backend interface. These are private headers in `Audio/src/Backends/`,
-  in the same pattern as `src/Threading/NativeThread.h`.
-  - `Open(const AudioDeviceDesc&) -> bool`
-  - `GetFormat()`
-  - `GetPeriodFrames()`
-  - `Write(const float*, Frames)`: blocks until the device has room. This is the push model,
-    as in Godot's drivers.
-  - `Close()`
-  - `NullAudioDevice`: `Write` waits on a `TickLimiter` at the period rate and drops the samples.
-- **`AudioEngine.h`**: the subsystem object. `Application::Engine` keeps it in a `std::shared_ptr`.
-  It is not a singleton.
-  - `Init(const AudioSettings&)` picks the backend and starts `AudioThread`.
-  - `AudioThread : Runnable` is created with `{.Name = "Audio Thread", .Priority = TimeCritical}`.
-    `Run` repeats: `Requests.Drain` → `Mixer.Render(period)` → `Device->Write` (blocks).
-  - Main-thread API: `Push(AudioRequest)`, `AllocateVoice() -> VoiceHandle`, `DrainResults()`, and `Shutdown()`.
-  - The handle counter lives on the main thread, so the main thread can return handles before the mixer runs.
-  - Shutdown: stop the thread, close the device, and drain the results.
-  - **No-thread mode** (threading rule 5): `AudioSettings::Threaded = false`. Tests then call
-    `AudioEngine::RenderOffline(Frames, Out)`, which renders exactly the same samples on every run.
-- Settings:
-  - `EngineConf.ini` `[Audio]`: `Backend=auto|wasapi|pulse|alsa|null`, `MasterVolume`, `MusicVolume`, `EffectsVolume`.
-  - New `--null-audio` launch option in `Core/inc/LaunchOptions.h`.
-  - `--null-render` also turns on null audio, so headless runs and CI need no sound device.
-- Tests in `FlingTests/Audio/`, all offline, with a generated sine-wave `AudioClip`:
-  - gain and bus volume
-  - pan law: left, right, and center
-  - attenuation at Min, at Max, and between them
-  - loop wraparound
-  - resample length: a 44.1 kHz clip played at 48 kHz has the right number of output frames
-  - pool exhaustion
-  - stop with a fade
-  - streamed music gives the same output as the decoded clip
-  - `VoiceEnded` returns the clip
-  - an engine with the threaded null device starts and shuts down cleanly
+| File | Content |
+| --- | --- |
+| `Resources/inc/AudioClip.h` | `AudioClip : Resource`, `AudioFormat`, `AudioDecoder` |
+| `Resources/src/AudioDecoders.cpp` | The only file with the decoder implementations |
+| `Audio/inc/AudioTypes.h` | `AudioBus`, `VoiceHandle`, `ListenerPose` |
+| `Audio/inc/AudioComponents.h` | Section 3.1, `AudioCueLink`, `AudioSnapshot` |
+| `Audio/inc/AudioSystemsFwd.h`, `inc/Systems/`, `src/Systems/` | Section 3.2 |
+| `Audio/inc/SpatialMath.h` | Falloff, pan and blend. Pure functions |
+| `Audio/inc/AudioRequest.h` | `PlayVoice`, `StopVoice`, `SetVoicePaused`, `SetVoiceGains`, `SetBusVolume` |
+| `Audio/inc/AudioMixer.h` | Voices and buses |
+| `Audio/inc/AudioEngine.h` | Owns the mixer, the device and the thread. Not a singleton |
+| `Audio/inc/AudioScene.h` | Section 3.3 |
+| `Audio/src/Backends/` | `AudioDevice.h` (private) and one `.cpp` for each backend |
 
-## Phase 4: Platform backends
-All backends are in `Audio/src/Backends/`. Each `.cpp` is wrapped in a `#if FLING_WINDOWS` or
-`#if FLING_LINUX` guard, because the module globs all its sources. `auto` tries them in this order:
-- Windows: WASAPI → Null
-- Linux: Pulse → ALSA → Null
+The platform abstraction is one small interface:
 
-A failed open logs a warning and tries the next backend.
+```cpp
+class AudioDevice
+{
+public:
+    virtual ~AudioDevice() = default;
+    virtual bool Open(const AudioDeviceDesc& t_Desc) = 0;
+    virtual AudioDeviceFormat GetFormat() const = 0;
+    /** Blocks until the device has room, or the timeout ends. */
+    virtual AudioWriteResult Write(const float* t_Samples, uint32 t_Frames) = 0; // Ok, Timeout, Lost
+    virtual void Close() = 0;
+};
+```
 
-- **WASAPI** (`WasapiAudioDevice.cpp`):
-  - The audio thread calls `CoInitializeEx` (MTA).
-  - `IMMDeviceEnumerator` → default render endpoint → `IAudioClient` in shared mode,
-    event-driven, with a 10 ms buffer. `Write` waits on the event, then calls
-    `GetCurrentPadding` and `IAudioRenderClient` `GetBuffer`/`ReleaseBuffer`.
-  - Ask for float32 through `AUTOCONVERTPCM`. Otherwise use the mix format, and convert if it is int16.
-  - MMCSS: `AvSetMmThreadCharacteristicsW(L"Pro Audio")`.
-  - When the default device is lost or changes (`AUDCLNT_E_DEVICE_INVALIDATED`), reopen the default device.
-  - Link `ole32` and `avrt` PRIVATE on WIN32.
-  - Check that it builds with MinGW: the `KSDATAFORMAT_SUBTYPE_IEEE_FLOAT` GUID may need a local definition.
-- **PulseAudio** (`PulseAudioDevice.cpp`):
-  - Open `libpulse-simple.so.0` with `DynamicLibrary::OpenFirst`.
-  - The function table is an X-macro `PulseFunctions.inl`: `pa_simple_new`, `pa_simple_write`,
-    `pa_simple_drain`, `pa_simple_free`, `pa_simple_get_latency`, `pa_strerror`. `pa_strerror` is
-    found through the dependency of the same handle.
-  - Declare the few stable ABI types locally (opaque `pa_simple`, `pa_sample_spec`, `pa_buffer_attr`,
-    and the enums). The build then needs no Pulse headers or `-dev` package, as with Vulkan.
-  - Use `PA_SAMPLE_FLOAT32LE`, stereo, and `tlength` set to about 2 periods. `pa_simple_write` blocks.
-- **ALSA** (`AlsaAudioDevice.cpp`):
-  - Open `libasound.so.2` with the same pattern.
-  - Functions: `snd_pcm_open("default")`, `snd_pcm_set_params(FLOAT_LE, RW_INTERLEAVED, 2, 48000, soft_resample=1, 20000us)`,
-    `snd_pcm_writei`, `snd_pcm_recover`, `snd_pcm_close`, `snd_strerror`.
-- Tests: the backends need hardware, so CI does not test them. Test the selection logic with a
-  fake device factory: a failed open falls back to the next backend, and `Backend=null` is respected.
-  Check by hand on Linux, and on Windows if one is available.
+All its calls are on the audio thread. `AudioThread::Init` opens the device, so the choice of
+backend happens there too. A new platform is one new file. A callback API such as CoreAudio also
+needs a ring buffer behind `Write`.
 
-## Phase 5: Engine integration (ECS-ready, before ECS stages exist)
-`ResolveDeferred` and `SimTick` do not exist yet. The engine still runs `World::Update`.
-- Components in `Audio/inc/Components/` are registered with the component type registry and
-  serialized with cereal, like Transform:
-  - `AudioEmitter { Guid Clip; AudioBus Bus; float Volume, Pitch; bool Loop, Spatial, PlayOnStart; float MinDistance, MaxDistance; }`
-    has a transient `VoiceHandle` proxy. The proxy is not serialized.
-  - `AudioListener {}` is a tag on an entity that has a Transform. With no listener entity, the Camera is the listener.
-- `AudioCommands` is a queue singleton in `registry.ctx()`. Gameplay appends to it:
-  - `SoundCue { Guid Clip; AudioBus; float Volume, Pitch; std::optional<vec3> Position; }`
-  - `MusicCommand { Play(Guid, FadeSec) | Stop(FadeSec) }`
-  - Gameplay code never talks to `AudioEngine` directly (threading rule 2).
-- `AudioSync::Update(entt::registry&, AudioEngine&)` is called from `Engine.cpp` right after `m_World->Update`:
-  1. Drain `AudioCommands`. Load clips with `AudioClip::Create`; they are cached.
-  2. Start or stop `AudioEmitter` voices.
-  3. Push emitter positions from `Transform` and the listener state.
-  4. Drain results.
+Settings, in `EngineConf.ini`: `[Audio]` with `Backend=auto|wasapi|pulse|alsa|null`,
+`MasterVolume`, `MusicVolume`, `EffectsVolume` and `UiVolume`. Launch flags, in `LaunchOptions`:
+- `--null-audio`
+- `--dump-audio F`: a headless run writes the mix to WAV file F. This is `--screenshot` for sound:
+  CI and agents can check the output with no sound card.
 
-  When the ECS stages arrive, this becomes the `ResolveDeferred` resolver plus an `Extract` step.
-  Audio is presentation only, and nothing feeds back into the sim.
-- Music: `AudioEngine` keeps the current music voice. `Play` with a fade starts the new voice
-  fading in and fades the old one out. The music clip uses `AudioLoadMode::Stream`.
-  Do not use the name "Player" (memory rule).
-- Sandbox demo:
-  - Looping music.
-  - An `AudioEmitter` on a moving or placed entity, so you hear the pan and attenuation.
-  - A key that plays a one-shot `SoundCue`.
-  - Assets in `Assets/Audio/`, with a license that lets them be redistributed, recorded in `THIRD_PARTY_NOTICES.md` if needed.
+## 7. Work, in PR order
 
-## Later (not v1)
-- tick-scheduled `AudioEvent`s (`improve-time.md`), resim dedupe, a CoreAudio callback backend with an SPSC ring, HRTF, and effects buses.
+### PR 1: `ReadFileBytes` and `AudioClip`
+- `Core/inc/FileSystem.h`: `ReadFileBytes(path) -> std::optional<std::vector<std::byte>>`.
+- Submodule `external/dr_libs`, as a `flingengine/` fork (dr_wav, dr_mp3). Ogg uses the vendored
+  `stb_vorbis.c`. Declare it in `FlingExternals.cmake`, link both as `PRIVATE_LIBS`, and add it to
+  `THIRD_PARTY_NOTICES.md`.
+- `AudioClip`: `explicit AudioClip(AssetPath, AudioLoadMode)`, loaded with
+  `ResourceManager::LoadResource`. It does not change after load, so the audio thread can read it.
+  - `Decode`: the whole file as float32, for effects.
+  - `Stream`: the encoded bytes, for music. `CreateDecoder()` gives a decoder that reads them.
+  - Mono or stereo only. A bad or missing file logs an error, and `IsLoaded()` is false.
+  - The manager keys by path only, so one path has one mode. The second mode asked for is an error in the log.
+- Tests: rate, channels and length for each format; streamed equals decoded; seek; missing and bad files.
 
-## Docs to update when phases are done
-- `Skills/architecture.md`: the Audio module and the Core additions.
-- Move the rules that hold (backend order, threading, asset type) into a new `Skills/audio.md`.
+### PR 2: The `Audio` module: mixer, null device, thread
+- `SpatialMath`, `AudioMixer`, `AudioEngine`, `NullAudioDevice`, `RenderOffline`.
+- A stream decodes on the audio thread into a ring of about 4096 frames. If a profile shows a
+  problem, move it to a worker later.
+- Tests, offline, with a generated sine:
+  - pan left, right and center; falloff at `Min`, at `Max` and between
+  - blend at 0, 0.5 and 1; a stereo clip stays stereo at 0
+  - loop wrap, resample length, bus gain, fade
+  - pause and resume: no click, silent while paused, and no sample of the clip lost or repeated,
+    for a decoded clip and a stream
+  - a gain change has no step larger than the ramp allows
+  - no free slot; the clip comes back when its voice ends
+  - no heap allocation in a steady `Render`
+  - the threaded null device starts and stops cleanly, also under TSan
 
-## Suggested PR order
-1. Phase 1 (`sync-primitives.md`, then `ReadFileBytes`)
-2. Phase 2
-3. Phase 3
-4. Phase 4
-5. Phase 5
+### PR 3: Linux and Windows backends
+Each file has an `#if FLING_WINDOWS` or `#if FLING_LINUX` guard. `auto` is WASAPI → null, or
+Pulse → ALSA → null. A failed open logs a warning and tries the next one.
 
-Each PR: build Debug and Release, run `ctest --test-dir build`,
-`python3 scripts/check_comment_style.py`, and clang-format on the changed files.
+- **WASAPI:** shared mode, event driven, float32 with `AUTOCONVERTPCM`, `CoInitializeEx` (MTA) and
+  MMCSS "Pro Audio" on the audio thread. Link `ole32` and `avrt`. Check the MinGW build: some GUIDs
+  can be missing.
+  - A **lost** device gives `AUDCLNT_E_DEVICE_INVALIDATED`: reopen.
+  - A **changed default** device gives no error, because the old device still works. Register an
+    `IMMNotificationClient` that sets an atomic flag, and reopen on the audio thread. (The old plan
+    treated the two cases as one, so plugging in headphones could leave the sound on the speakers.)
+- **PulseAudio:** `libpulse-simple.so.0` through `DynamicLibrary`, with the X-macro table pattern of
+  `VulkanFunctions.inl`. The few ABI types are declared locally, so the build needs no `-dev` package.
+  This also covers PipeWire, through its Pulse server.
+- **ALSA:** `libasound.so.2`, the same pattern. `snd_pcm_set_params`, `snd_pcm_writei`,
+  `snd_pcm_recover`.
+- Tests: the choice of backend, with a fake device factory. The real devices are checked by hand.
 
-## Verification
-- `ctest --test-dir build`: CoreTests (sync, ReadFileBytes), ResourcesTests (AudioClip decode),
-  AudioTests (offline mixer), and the isolation tests all pass.
-- Clang build with `-Wthread-safety` has no warnings.
-- `./build/Sandbox --null-render --unattended --frames 120 --seed 1` exits `0` and logs `Audio backend: null`.
-- With `--null-audio` and no `--null-render`, the window opens and there is no sound.
-- By hand on Linux: Sandbox plays the music and the one-shot. The emitter pans as the camera turns.
-  - `Backend=alsa` in `EngineConf.ini` uses ALSA.
-  - Renaming `libpulse-simple` away, or running in a container without it, falls back to ALSA, then to null, with a warning and no crash.
-- By hand on Windows: the same, through WASAPI. Changing the default output device mid-run reopens the device.
-- A TSan build (`Skills/threading.md`) runs AudioTests and the threaded null-device test with no races.
+### PR 4: ECS integration and the Sandbox demo
+- The components, the two systems, `RegisterAudio`, `AudioScene`, and the calls in `Engine.cpp`.
+- Startup: make `AudioEngine` and the cue link before `World::Init`. Shutdown: after
+  `World::Shutdown` (the game thread has joined) and before `ResourceManager::Shutdown`.
+- `--null-audio`, `--dump-audio`, and the `[Audio]` settings.
+- Sandbox: looping music, an emitter on a moving entity, a key that plays a cue, and a key
+  for a pause menu (effects held, overlay music, a UI click). Test assets must have a license that allows redistribution.
+- Tests:
+  - a cue pushed in a tick plays once, in `direct`, `inline` and `threaded`
+  - no cue is lost when the frame side skips packets
+  - a cue is held until its tick is shown
+  - a second play session plays cues from its first tick
+  - a repeated tick does not send its cues again
+  - destroying an emitter stops its voice; a music change crossfades
+  - a paused emitter stays paused when its bus resumes; the Ui bus plays while Effects is paused
+  - the music goes on from its place when the overlay ends
+  - a cue sent to a paused bus plays when the bus resumes
+  - the tick ledger is the same with audio and with `--null-audio`
+- Update the checked-in schedule dump if it changes.
+
+PR 3 and PR 4 both need only PR 2, so they can go in parallel.
+
+### Docs, with PR 4
+- New `Skills/audio.md`. Add the module to `Skills/architecture.md`.
+- `Skills/threading.md`, ECS rule 3, says that results such as "a voice ended" go back to the tick's
+  thread. Correct it: audio results stop at the frame side.
+- `Skills/threading.md`: the audio example sends a lambda. Change it to a data request.
+
+## 8. Done when
+
+- `ctest` passes, with the offline mixer giving the same samples on every run of a build.
+- `./build/Sandbox --null-render --unattended --exec direct --frames 120 --seed 1 --dump-audio out.wav`
+  exits with 0 on a machine with no sound device. Two runs give the same file, and it is not silent.
+- Sandbox plays music, a moving 3D emitter and a one-shot, on Linux and on Windows. Its pause key
+  holds the world sounds and plays menu music, and a second press resumes both from their place.
+- On Windows, a change of the default output device moves the sound to the new device.
+- On Linux, `Backend=alsa` works, and with no Pulse library the engine falls back with a warning.
+- A TSan build of AudioTests has no reports.
+
+## 9. Later
+
+Effects on buses (reverb, low-pass), Doppler, voice priority, ducking, named pause groups
+(for finer control than a bus), preview in the editor,
+exact start times inside a period, a rollback that cancels a sound that did
+not happen (`improve-time.md`, "Audio"), CoreAudio, HRTF.

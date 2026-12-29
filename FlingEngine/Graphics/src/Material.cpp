@@ -64,6 +64,20 @@ namespace Fling
                 m_Textures[Key] = m_JsonData.GetString(Key);
             }
         }
+        m_ColorSpaces.clear();
+        const Json Spaces = m_JsonData.Get("colorSpace");
+        for (const String& Key : Spaces.Keys())
+        {
+            const String Space = Spaces.GetString(Key);
+            if (Space == "srgb" || Space == "linear")
+            {
+                m_ColorSpaces[Key] = Space == "srgb";
+            }
+            else
+            {
+                F_LOG_ERROR("{}: the color space of {} is \"srgb\" or \"linear\"", GetAssetPath(), Key);
+            }
+        }
         const Json Files = m_JsonData.Get("textures");
         for (const String& Key : Files.Keys())
         {
@@ -88,6 +102,27 @@ namespace Fling
                 F_LOG_ERROR("{}: parameter {} is not a number or a list of numbers", GetAssetPath(), Key);
             }
         }
+    }
+
+    bool Material::IsColorTexture(const StringView t_Name) const
+    {
+        if (const auto Said = m_ColorSpaces.find(t_Name); Said != m_ColorSpaces.end())
+        {
+            return Said->second;
+        }
+        String Lower(t_Name);
+        std::ranges::transform(Lower,
+                               Lower.begin(),
+                               [](const char t_C)
+                               { return t_C >= 'A' && t_C <= 'Z' ? static_cast<char>(t_C - 'A' + 'a') : t_C; });
+        for (const StringView Data : {"normal", "metal", "rough", "height", "mask", "occlusion"})
+        {
+            if (Lower.find(Data) != String::npos)
+            {
+                return false;
+            }
+        }
+        return Lower != "ao";
     }
 
     void Material::ReadLight()

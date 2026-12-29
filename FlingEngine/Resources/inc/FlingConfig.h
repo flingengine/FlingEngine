@@ -1,7 +1,7 @@
 #pragma once
 
 #include "FlingWarnings.h"
-#include "Singleton.hpp"
+#include "ResourcesAPI.h"
 #include "Strings/String.h"
 
 // inih's header-only parser uses a deliberately bounded strncpy. SYSTEM includes
@@ -16,12 +16,20 @@ namespace Fling
     /**
      * Provide simple access to engine configuration options from an INI file.
      */
-    class FlingConfig : public Singleton<FlingConfig>
+    class FlingConfig
     {
     public:
-        virtual void Init() override;
+        /** The one FlingConfig. */
+        RESOURCES_API static FlingConfig& Get();
 
-        virtual void Shutdown() override;
+        FlingConfig(const FlingConfig&) = delete;
+        FlingConfig& operator=(const FlingConfig&) = delete;
+        FlingConfig(FlingConfig&&) = delete;
+        FlingConfig& operator=(FlingConfig&&) = delete;
+
+        void Init();
+
+        void Shutdown();
 
         /**
          * Attempt to load a config file (.ini) for the engine
@@ -70,6 +78,9 @@ namespace Fling
         float GetFloatImpl(StringView t_Section, StringView t_Key, const float t_DefaultVal = 0.0f) const;
 
         double GetDoubleImpl(StringView t_Section, StringView t_Key, const double t_DefaultVal = 0.0) const;
+
+    private:
+        FlingConfig() = default;
     };
 
 } // namespace Fling

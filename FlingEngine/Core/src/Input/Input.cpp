@@ -3,6 +3,12 @@
 
 namespace Fling
 {
+    Input& Input::Get()
+    {
+        static Input Instance;
+        return Instance;
+    }
+
     void Input::Init()
     {
         m_Handler = InputMessageHandler::Create();
