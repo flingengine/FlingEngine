@@ -7,13 +7,13 @@
 
 // A sleeping body must fall when the body that holds it goes away
 
-TEST_CASE("Physics: Jolt wakes a sleeping body when its support is destroyed", "[Physics]")
+TEST_CASE("Physics: a provider wakes a sleeping body when its support is destroyed", "[Physics]")
 {
     using namespace Fling;
 
-    if (String(DefaultPhysicsProviderName) != "Jolt")
+    if (String(DefaultPhysicsProviderName) == "None")
     {
-        SKIP("Tests the Jolt provider");
+        SKIP("FLING_PHYSICS_PROVIDER is None");
     }
 
     constexpr float Dt = 1.0f / 60.0f;
@@ -52,13 +52,13 @@ TEST_CASE("Physics: Jolt wakes a sleeping body when its support is destroyed", "
     Physics::ShutdownWorld(Reg);
 }
 
-TEST_CASE("Physics: Jolt wakes sleeping bodies when gravity changes", "[Physics]")
+TEST_CASE("Physics: a provider wakes sleeping bodies when gravity changes", "[Physics]")
 {
     using namespace Fling;
 
-    if (String(DefaultPhysicsProviderName) != "Jolt")
+    if (String(DefaultPhysicsProviderName) == "None")
     {
-        SKIP("Tests the Jolt provider");
+        SKIP("FLING_PHYSICS_PROVIDER is None");
     }
 
     constexpr float Dt = 1.0f / 60.0f;
