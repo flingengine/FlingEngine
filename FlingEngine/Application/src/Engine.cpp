@@ -33,6 +33,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 
 namespace Fling
 {
@@ -110,7 +111,9 @@ namespace Fling
         {
             const String Folder = FlingPaths::ResolveProjectPath(m_Options.LocGather);
             std::error_code Error;
-            std::vector<GatheredEntry> Entries;
+            // The directory order differs between machines, and the first use of a key gives its source text.
+            // Keyed by the path with '/', so that Windows has the same order
+            std::map<std::u8string, std::filesystem::path> Sources;
             for (auto It = std::filesystem::recursive_directory_iterator(PathFromUtf8(Folder), Error);
                  !Error && It != std::filesystem::recursive_directory_iterator();
                  It.increment(Error))
@@ -121,9 +124,15 @@ namespace Fling
                 {
                     continue;
                 }
-                std::ifstream File(It->path(), std::ios::binary);
+                Sources.emplace(It->path().lexically_relative(PathFromUtf8(Folder)).generic_u8string(), It->path());
+            }
+
+            std::vector<GatheredEntry> Entries;
+            for (const auto& [Relative, Path] : Sources)
+            {
+                const String Location = PathToUtf8(Path.lexically_relative(PathFromUtf8(Folder)));
+                std::ifstream File(Path, std::ios::binary);
                 const String Code((std::istreambuf_iterator<char>(File)), std::istreambuf_iterator<char>());
-                const String Location = PathToUtf8(std::filesystem::relative(It->path(), PathFromUtf8(Folder), Error));
                 for (GatheredEntry& Entry : Localization::GatherFromCode(Code, Location))
                 {
                     Entries.push_back(std::move(Entry));
