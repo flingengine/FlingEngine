@@ -1,3 +1,4 @@
+#include "Misc/CrashHandler.h"
 #include "Profiling/ProfilerBackend.h"
 #include "Strings/String.h"
 #include "Threading/CommandRunnable.h"
@@ -134,6 +135,7 @@ namespace Fling
             NativeThread::SetCurrentPriority(Self.m_Desc.Priority);
         }
         NativeThread::SetCurrentAffinity(Self.m_Desc.AffinityMask);
+        CrashHandler::PrepareThread();
         ThreadManager::Register(Self.m_Id, Self.m_Desc.Name, Self.m_NativeId);
 
         const bool InitOk = Self.m_Runnable->Init();

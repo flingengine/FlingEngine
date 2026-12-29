@@ -1,7 +1,7 @@
 # Run CrashProbe in one mode, and pass only if it exits with code 2
 # (ExitCode::Crash) and prints a stack trace.
 #
-#   cmake -DPROBE=<path to CrashProbe> -DMODE=<abort|assert|segv|throw> -P ExpectCrash.cmake
+#   cmake -DPROBE=<path to CrashProbe> -DMODE=<abort|assert|segv|overflow|thread-overflow|throw> -P ExpectCrash.cmake
 
 execute_process(
 	COMMAND "${PROBE}" "${MODE}"

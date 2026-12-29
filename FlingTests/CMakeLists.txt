@@ -225,7 +225,7 @@ if( WITH_CRASH_HANDLER_FLAG )
 	fling_set_bin_output( CrashProbe )
 	target_link_libraries( CrashProbe PRIVATE Fling::Core )
 
-	foreach( _mode abort assert segv throw )
+	foreach( _mode abort assert segv overflow thread-overflow throw )
 		add_test( NAME "Unattended crash: ${_mode}"
 			COMMAND ${CMAKE_COMMAND}
 				-DPROBE=$<TARGET_FILE:CrashProbe>
