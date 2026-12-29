@@ -6,8 +6,8 @@
 #include <catch2/catch_all.hpp>
 #include <memory>
 
-// More tests that every physics provider must pass: changes to the scene while
-// a body sleeps.
+// More tests that every physics provider must pass: a tick with more than one collision step, and
+// changes to the scene while a body sleeps.
 
 namespace
 {
@@ -42,6 +42,51 @@ namespace
         return Entity;
     }
 } // namespace
+
+TEST_CASE("Provider: each bounce gives a contact event, in either collision step of a tick", "[physics][provider]")
+{
+    const std::shared_ptr<PhysicsProvider> Provider = GetProviderOrSkip();
+    if (Provider->GetName() == "Jolt")
+    {
+        SKIP("Known: the Jolt provider drops a bounce that Jolt solves as a speculative contact");
+    }
+
+    // The drop height sets the collision step of the 30 Hz tick in which the ball hits
+    int Bounces = 0;
+    int Missed = 0;
+    for (int Drop = 0; Drop < 16; ++Drop)
+    {
+        Fling::EntityStorage Reg;
+        Physics::InitWorld(Reg, Provider);
+        AddFloor(Reg);
+        const Fling::Entity Ball = AddBody(Reg, ColliderShape::Sphere, 2.0f + 0.05f * static_cast<float>(Drop));
+
+        // Bullet multiplies the two restitutions, so the floor has one also
+        for (const Fling::Entity Entity : Reg.View<RigidBody>())
+        {
+            Reg.Get<RigidBody>(Entity).m_Restitution = 1.0f;
+        }
+
+        float LastVelocity = 0.0f;
+        for (int Tick = 0; Tick < 30; ++Tick)
+        {
+            Physics::Tick(Reg, 1.0f / 30.0f);
+            const float Velocity = Reg.Get<RigidBody>(Ball).m_Velocity.y;
+
+            // Only a hit of the floor turns a fall into a rise
+            if (LastVelocity < -1.0f && Velocity > 1.0f)
+            {
+                ++Bounces;
+                Missed += Reg.Singleton<ContactEvents>().m_Contacts.empty() ? 1 : 0;
+            }
+            LastVelocity = Velocity;
+        }
+    }
+
+    INFO(Missed << " of " << Bounces << " bounces had no contact event");
+    REQUIRE(Bounces > 0);
+    REQUIRE(Missed == 0);
+}
 
 TEST_CASE("Provider: a body that slept through a gravity change uses the new gravity", "[physics][provider]")
 {

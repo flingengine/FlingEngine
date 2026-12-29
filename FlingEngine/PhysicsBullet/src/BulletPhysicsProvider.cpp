@@ -155,12 +155,14 @@ namespace Fling
                 // maxSubSteps = 0: each call is one collision step of exactly its time, with no Bullet clock
                 const uint32 Steps = PhysicsCollisionSteps(t_DeltaTime);
                 const float StepTime = t_DeltaTime / static_cast<float>(Steps);
+                m_Contacts.clear();
                 for (uint32 i = 0; i < Steps; ++i)
                 {
                     m_World->stepSimulation(StepTime, 0, StepTime);
+                    // After each collision step: an impact can be over before the last one
+                    GatherContacts();
                 }
                 MarkActiveBodies();
-                GatherContacts();
             }
 
             void ReadBodies(std::vector<PhysicsBodyState>& t_Out, bool t_IncludeSleeping) const override
@@ -317,13 +319,12 @@ namespace Fling
                 return &m_Slots[Index];
             }
 
+            /** Add the pairs that touch now to m_Contacts. */
             void GatherContacts()
             {
                 // Points nearer than this count as touching. Bullet keeps points up to
                 // a small distance apart in a manifold.
                 constexpr btScalar TouchDistance = 0.001f;
-
-                m_Contacts.clear();
 
                 btDispatcher* Dispatcher = m_World->getDispatcher();
                 const int ManifoldCount = Dispatcher->getNumManifolds();
@@ -342,7 +343,8 @@ namespace Fling
                     for (int p = 0; p < Manifold->getNumContacts(); ++p)
                     {
                         const btManifoldPoint& Point = Manifold->getContactPoint(p);
-                        if (Point.getDistance() > TouchDistance)
+                        // The solver also pushes on points that are not yet that near, to stop a fast body
+                        if (Point.getDistance() > TouchDistance && Point.getAppliedImpulse() <= 0.0f)
                         {
                             continue;
                         }
