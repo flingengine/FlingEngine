@@ -273,7 +273,13 @@ namespace Fling
     String FormatNumber(const double t_Number, const NumberFormat& t_Format)
     {
         char Buffer[64] = {};
-        const std::to_chars_result Result = std::to_chars(Buffer, Buffer + sizeof(Buffer), t_Number);
+        // With no format, to_chars picks the shorter form: 100000.0 is "1e+05". So ask for
+        // the fixed form in the range that a player reads as digits.
+        const double Magnitude = std::fabs(t_Number);
+        const bool bFixed = Magnitude >= 1e-7 && Magnitude < 1e21;
+        const std::to_chars_result Result =
+            bFixed ? std::to_chars(Buffer, Buffer + sizeof(Buffer), t_Number, std::chars_format::fixed)
+                   : std::to_chars(Buffer, Buffer + sizeof(Buffer), t_Number);
         StringView Text(Buffer, static_cast<std::size_t>(Result.ptr - Buffer));
 
         // Exponent form ("1e+30"), infinity, and NaN are written as they are.

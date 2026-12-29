@@ -98,6 +98,12 @@ TEST_CASE("Numbers use the separators of the language", "[Strings][Language]")
     CHECK(FormatNumber(1234.5, English) == "1,234.5");
     CHECK(FormatNumber(1234.5, German) == "1.234,5");
     CHECK(FormatNumber(-0.25, German) == "-0,25");
+
+    // Round values keep their digits: no exponent form in the common range
+    CHECK(FormatNumber(100000.0, English) == "100,000");
+    CHECK(FormatNumber(-2000000.0, German) == "-2.000.000");
+    CHECK(FormatNumber(0.00001, English) == "0.00001");
+    CHECK(FormatNumber(1e30, English) == "1e+30");
 }
 
 TEST_CASE("Dates use the pattern of the language", "[Strings][Language]")
