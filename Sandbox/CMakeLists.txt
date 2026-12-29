@@ -529,6 +529,21 @@ if( FLING_BUILD_TESTS )
         )
     endif()
 
+    # A file that the run was asked to make and could not write fails the run. /dev/full
+    # opens, and every write to it fails
+    if( NOT DEFINE_SHIPPING AND EXISTS "/dev/full" )
+        foreach( _flag dump-ticks record-input )
+            add_test( NAME "Sandbox: ${_flag} write failure"
+                COMMAND ${PROJECT_NAME} --null-render --unattended --frames 10 --seed 1 --${_flag} /dev/full
+                WORKING_DIRECTORY "${FLING_ROOT_DIR}"
+            )
+            set_tests_properties( "Sandbox: ${_flag} write failure" PROPERTIES
+                PASS_REGULAR_EXPRESSION "Fling exit: code=1 "
+                TIMEOUT 120
+            )
+        endforeach()
+    endif()
+
     set_tests_properties(
         "Sandbox: headless run"
         "Sandbox: headless json logs"

@@ -1113,6 +1113,12 @@ namespace Fling
             // The game thread has joined: the ledger rows and dumps that it made after the last frame are here now
             DumpNewTicks();
             WriteStateDumps();
+            // A script must not read a cut-off tick dump as a full one
+            if (m_DumpTicksFile && !*m_DumpTicksFile && t_Code == ExitCode::Success)
+            {
+                F_LOG_ERROR("--dump-ticks: cannot write {}", FlingPaths::ResolveProjectPath(m_Options.DumpTicks));
+                t_Code = ExitCode::Failure;
+            }
             if (!m_Options.DumpState.empty() && t_Code == ExitCode::Success)
             {
                 bool bDumpsOk = m_StateDumpsFailed == 0;
@@ -1154,6 +1160,10 @@ namespace Fling
                 else
                 {
                     F_LOG_ERROR("Cannot save input recording to {}: {}", RecordPath, Recorder.GetLastError());
+                    if (t_Code == ExitCode::Success)
+                    {
+                        t_Code = ExitCode::Failure;
+                    }
                 }
             }
 #endif
