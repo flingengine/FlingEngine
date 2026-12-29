@@ -125,6 +125,9 @@ namespace Fling
         std::vector<uint8> m_SceneState;
         uint64 m_StepCount = 0;
         std::vector<PhysicsBodyCommand> m_PendingCommands;
+
+        /** The PhysicsCommands that no tick had taken yet. */
+        std::vector<PhysicsCommand> m_Requests;
     };
 
     /**

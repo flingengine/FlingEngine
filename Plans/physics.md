@@ -68,7 +68,7 @@ PhysicsProvider / PhysicsScene interface (uses no EnTT and no library types)
   `value * tick delta time`. The momentum that they add is then the same at any
   frame rate and with any number of steps.
 - **Rollback**: `Physics::SaveState` and `Physics::RestoreState` save and restore
-  the scene and its step count. After a restore, every body is written back,
+  the scene, its step count, and the requests that wait for a step. After a restore, every body is written back,
   including sleeping bodies. The entities and their components are saved by the
   caller (the ECS snapshot), not by physics.
 

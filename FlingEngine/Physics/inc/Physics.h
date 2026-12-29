@@ -64,7 +64,7 @@ namespace Fling
         SetLinearVelocity(Fling::EntityStorage& t_Reg, Fling::Entity t_Entity, const glm::vec3& t_Velocity);
 
         /**
-         * Save the physics scene of this registry, for rollback. The
+         * Save the physics scene of this registry and its waiting requests, for rollback. The
          * entities and their components are not saved: the caller saves them.
          *
          * @return False if there is no scene, or the provider cannot save (PhysicsCapability::SaveRestore)

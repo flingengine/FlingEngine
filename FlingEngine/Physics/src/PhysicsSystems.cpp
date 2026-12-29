@@ -365,6 +365,7 @@ namespace Fling
 
             t_Out.m_StepCount = World->m_StepCount;
             t_Out.m_PendingCommands = World->m_PendingCommands;
+            t_Out.m_Requests = t_Reg.TryGetSingleton<PhysicsCommands>()->Requests;
             return true;
         }
 
@@ -378,6 +379,7 @@ namespace Fling
 
             World->m_StepCount = t_Snapshot.m_StepCount;
             World->m_PendingCommands = t_Snapshot.m_PendingCommands;
+            t_Reg.Singleton<PhysicsCommands>().Requests = t_Snapshot.m_Requests;
 
             // Sleeping bodies are not written back after a step, so write every body now
             WriteBackSystem(t_Reg, *World, true);
