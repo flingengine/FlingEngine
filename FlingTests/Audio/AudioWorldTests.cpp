@@ -26,7 +26,7 @@ using namespace AudioTest;
 
 namespace
 {
-    constexpr const char* Beep = "Test/WorldBeep"; // 0.001 in one sample: the sum of the output counts the beeps
+    constexpr const char* Pip = "Test/WorldPip"; // 0.001 in one sample: the sum of the output counts the pips
     constexpr const char* Drone = "Test/WorldDrone";
 
     /** What a tick of the test does. A system has no state, so it is here. Set before play, or between two steps. */
@@ -93,7 +93,7 @@ namespace
         explicit WorldRig(const ExecMode t_Mode) : m_World(std::make_shared<World>(std::make_shared<AudioGame>()))
         {
             const AudioFormat Mono{.SampleRate = Rate, .Channels = 1};
-            ResourceManager::LoadResource<AudioClip>(AssetPath(Beep), Mono, std::vector<float>{0.001f});
+            ResourceManager::LoadResource<AudioClip>(AssetPath(Pip), Mono, std::vector<float>{0.001f});
             ResourceManager::LoadResource<AudioClip>(AssetPath(Drone), Mono, std::vector<float>(Rate, 0.1f));
 
             m_World->SetExecMode(t_Mode);
@@ -159,8 +159,8 @@ namespace
             return Out[Out.size() - 2];
         }
 
-        /** The beeps that were heard since the last call. */
-        int Beeps() { return static_cast<int>(std::lround(std::exchange(m_Sum, 0.0) * 1000.0)); }
+        /** The pips that were heard since the last call. */
+        int Pips() { return static_cast<int>(std::lround(std::exchange(m_Sum, 0.0) * 1000.0)); }
 
         EntityStorage& Storage() { return m_World->GetStorage(); }
         EntityStorage& Shown() { return m_World->GetPresentedStorage(); }
@@ -175,9 +175,9 @@ namespace
         double m_Sum = 0.0;
     };
 
-    SoundCue MakeBeep()
+    SoundCue MakePip()
     {
-        return SoundCue{.Clip = Beep, .SpatialBlend = 0.0f};
+        return SoundCue{.Clip = Pip, .SpatialBlend = 0.0f};
     }
 } // namespace
 
@@ -191,7 +191,7 @@ TEST_CASE("Audio world: each cue plays one time, in each play session", "[audio]
         // From the first tick. Tick 2 has three
         for (uint64 i = 0; i < (t_Tick == 2 ? 3u : 1u); ++i)
         {
-            t_State.Cue(MakeBeep());
+            t_State.Cue(MakePip());
         }
     };
 
@@ -202,12 +202,12 @@ TEST_CASE("Audio world: each cue plays one time, in each play session", "[audio]
         // In Threaded play the frame side skips nine of these ten ticks
         Rig.Ticks(10);
         Rig.Frame();
-        REQUIRE(Rig.Beeps() == 12);
+        REQUIRE(Rig.Pips() == 12);
         Rig.Frame();
-        REQUIRE(Rig.Beeps() == 0);
+        REQUIRE(Rig.Pips() == 0);
         Rig.Ticks(1);
         Rig.Frame();
-        REQUIRE(Rig.Beeps() == 1);
+        REQUIRE(Rig.Pips() == 1);
 
         // A cue that no frame showed before the stop is not heard in Edit or in the next session
         if (Mode == ExecMode::Threaded)
@@ -216,7 +216,7 @@ TEST_CASE("Audio world: each cue plays one time, in each play session", "[audio]
         }
         Rig.Stop();
         Rig.Frame();
-        REQUIRE(Rig.Beeps() == 0);
+        REQUIRE(Rig.Pips() == 0);
     }
 }
 
@@ -233,7 +233,7 @@ TEST_CASE("Audio world: a tick that runs again does not send its cues again", "[
     Runner.PlayBegin(WorldRole::Play);
     TickScript() = [](uint64, TickState& t_State)
     {
-        t_State.Cue(MakeBeep());
+        t_State.Cue(MakePip());
     };
 
     AudioCueChannel& Channel = *Storage.Singleton<AudioCueLink>().Channel;
@@ -346,13 +346,13 @@ TEST_CASE("Audio world: a saved level keeps its emitters and its music", "[audio
 {
     WorldRig Rig(ExecMode::Direct);
     Rig.Storage().Create(Transform{}, AudioEmitter{.Clip = Drone, .Bus = AudioBus::Ui, .Volume = 0.25f, .Loop = true});
-    Rig.Storage().Singleton<MusicState>() = {.Clip = Beep, .Volume = 0.5f, .FadeSeconds = 2.0f};
+    Rig.Storage().Singleton<MusicState>() = {.Clip = Pip, .Volume = 0.5f, .FadeSeconds = 2.0f};
     Json Doc = Json::Object();
     REQUIRE(Rig.GetWorld().SaveToJson(Doc, "Test"));
     Rig.Storage().Singleton<MusicState>() = {};
     REQUIRE(Rig.GetWorld().LoadFromJson(Doc, "Test"));
 
-    REQUIRE(Rig.Storage().Singleton<MusicState>().Clip == Beep);
+    REQUIRE(Rig.Storage().Singleton<MusicState>().Clip == Pip);
     REQUIRE(Rig.Storage().Singleton<MusicState>().FadeSeconds == 2.0f);
     int Count = 0;
     Rig.Storage().View<AudioEmitter>().Each(

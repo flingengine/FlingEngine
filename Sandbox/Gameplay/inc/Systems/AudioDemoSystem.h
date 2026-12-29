@@ -9,9 +9,9 @@
 namespace Sandbox
 {
     /**
-     * The keys of a level with an AudioDemo: C (or the left trigger button) plays a one-shot sound, and P (or the right
-     * one) opens and closes the pause menu. The menu holds the Effects bus and plays its own music on top. A click of
-     * the menu is on the Ui bus, so it is heard while the menu is open.
+     * The keys of a level with an AudioDemo: C plays a one-shot sound, and P opens and closes the pause menu. The menu
+     * holds the Effects bus and plays its own music on top. A click of the menu is on the Ui bus, so it is heard while
+     * the menu is open.
      */
     class AudioDemoSystem final : public Fling::System<AudioDemoSystem,
                                                        Fling::Access<Fling::Read<Fling::InputState>,
