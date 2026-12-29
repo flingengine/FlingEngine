@@ -267,3 +267,17 @@ TEST_CASE("The interface hash changes with the interface and not with the code",
     CHECK(First.Desc.InterfaceHash() == OtherCode.Desc.InterfaceHash());
     CHECK(First.Desc.InterfaceHash() != OtherName.Desc.InterfaceHash());
 }
+
+TEST_CASE("A member can have the name of a padding field", "[shaders]")
+{
+    const Result R = ReflectBlock("layout(binding = 0) uniform Block { float _pad0; vec3 a; float b; vec3 c; } u;");
+    INFO(R.Error);
+    REQUIRE(R.Ok);
+    String Header;
+    String Error;
+    REQUIRE(ShaderReflect::GenerateHeader(R.Desc, Header, Error));
+    CHECK(Has(Header, "float _pad0 = {};"));
+    CHECK_FALSE(Has(Header, "uint32 _pad0["));
+    CHECK(Has(Header, "uint32 _pad1[3] = {};"));
+    CHECK(Has(Header, "uint32 _pad2["));
+}
