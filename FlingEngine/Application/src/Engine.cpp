@@ -1110,7 +1110,8 @@ namespace Fling
             // No frame is drawn from here on: a screenshot request still waiting fails, so its caller hears back
             Screenshot::FailPending("the engine shut down before the next frame was drawn");
 
-            // The game thread has joined: a dump that it made after the last frame is here now
+            // The game thread has joined: the ledger rows and dumps that it made after the last frame are here now
+            DumpNewTicks();
             WriteStateDumps();
             if (!m_Options.DumpState.empty() && t_Code == ExitCode::Success)
             {
