@@ -5,6 +5,7 @@
 
 #include "AudioMixer.h"
 #include "DynamicLibrary.h"
+#include "MathUtils.h"
 
 #include <chrono>
 #include <cstddef>
@@ -94,37 +95,49 @@ namespace Fling
 
             AudioWriteResult Write(const float* t_Samples, const uint32 t_Frames) override
             {
-                const size_t Bytes = size_t{t_Frames} * AudioMixer::OutputChannels * sizeof(float);
                 const Clock::time_point Deadline = Clock::now() + WriteTimeout;
-                while (true)
+                uint32 Done = 0;
+                while (Done < t_Frames)
                 {
                     if (!Iterate(std::chrono::microseconds(0)) || !IsStreamReady())
                     {
                         return AudioWriteResult::Lost;
                     }
-                    const size_t Room = m_Api.pa_stream_writable_size(m_Stream);
-                    if (Room == static_cast<size_t>(-1))
+                    const size_t RoomBytes = m_Api.pa_stream_writable_size(m_Stream);
+                    if (RoomBytes == static_cast<size_t>(-1))
                     {
                         return AudioWriteResult::Lost;
                     }
-                    if (Room >= Bytes)
+                    // Also a part of a period: the server plays only when its buffer is full, and the size of the
+                    // buffer is the server's choice
+                    const uint32 Now =
+                        static_cast<uint32>(Math::Min<size_t>(RoomBytes / FrameBytes, size_t{t_Frames} - Done));
+                    if (Now > 0)
                     {
-                        break;
+                        if (m_Api.pa_stream_write(m_Stream,
+                                                  t_Samples + size_t{Done} * AudioMixer::OutputChannels,
+                                                  Now * FrameBytes,
+                                                  nullptr,
+                                                  0,
+                                                  SeekRelative) < 0)
+                        {
+                            return AudioWriteResult::Lost;
+                        }
+                        Done += Now;
+                        continue;
                     }
-                    const Clock::time_point Now = Clock::now();
-                    if (Now >= Deadline)
+                    const Clock::time_point Time = Clock::now();
+                    if (Time >= Deadline)
                     {
                         return AudioWriteResult::Timeout;
                     }
-                    if (!Iterate(std::chrono::duration_cast<std::chrono::microseconds>(Deadline - Now)))
+                    if (!Iterate(std::chrono::duration_cast<std::chrono::microseconds>(Deadline - Time)))
                     {
                         return AudioWriteResult::Lost;
                     }
                 }
-                const bool bWritten = m_Api.pa_stream_write(m_Stream, t_Samples, Bytes, nullptr, 0, SeekRelative) >= 0;
-                // Send it now, and not in the next Write
-                return bWritten && Iterate(std::chrono::microseconds(0)) ? AudioWriteResult::Ok
-                                                                         : AudioWriteResult::Lost;
+                // Send the samples now, and not in the next Write
+                return Iterate(std::chrono::microseconds(0)) ? AudioWriteResult::Ok : AudioWriteResult::Lost;
             }
 
             void Close() override
@@ -149,8 +162,10 @@ namespace Fling
             }
 
         private:
-            /** The longest time that the server has to answer. */
-            static constexpr std::chrono::seconds OpenTimeout{2};
+            static constexpr size_t FrameBytes = AudioMixer::OutputChannels * sizeof(float);
+
+            /** The longest time that the server has to answer. The mixer waits too, so it is short. */
+            static constexpr std::chrono::seconds OpenTimeout{1};
 
             bool OpenStream(const AudioDeviceDesc& t_Desc, String& t_OutError)
             {
@@ -187,8 +202,7 @@ namespace Fling
                 const pa_sample_spec Format{.format = SampleFloat32Le,
                                             .rate = t_Desc.SampleRate,
                                             .channels = static_cast<uint8>(AudioMixer::OutputChannels)};
-                const uint32 PeriodBytes =
-                    static_cast<uint32>(t_Desc.PeriodFrames * AudioMixer::OutputChannels * sizeof(float));
+                const uint32 PeriodBytes = static_cast<uint32>(t_Desc.PeriodFrames * FrameBytes);
                 const pa_buffer_attr Buffer{.maxlength = ServerDefault,
                                             .tlength = PeriodBytes * 3,
                                             .prebuf = ServerDefault,

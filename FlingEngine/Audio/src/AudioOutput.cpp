@@ -1,9 +1,11 @@
 #include "AudioOutput.h"
 #include "Logger.h"
+#include "MathUtils.h"
 #include "Platform.h"
 #include "Strings/String.h"
 
 #include <array>
+#include <thread>
 #include <utility>
 
 namespace Fling
@@ -67,6 +69,7 @@ namespace Fling
         {
             m_Device = std::move(Device);
             m_Backend = t_Backend;
+            RestartClock();
             F_LOG_TRACE("Audio: {} at {} Hz", AudioBackendName(t_Backend), m_Device->GetSampleRate());
             return true;
         }
@@ -83,6 +86,24 @@ namespace Fling
         m_Device = CreateNullAudioDevice();
         m_Device->Open({.SampleRate = m_WantedRate, .PeriodFrames = PeriodFrames(m_WantedRate)}, Error);
         m_Backend = AudioBackend::Null;
+        RestartClock();
+    }
+
+    void AudioOutput::RestartClock()
+    {
+        m_PlayedUntil = std::chrono::steady_clock::now();
+    }
+
+    void AudioOutput::KeepRealTime(const uint32 t_Frames)
+    {
+        const auto Now = std::chrono::steady_clock::now();
+        // After a gap in the sound, count from now
+        m_PlayedUntil =
+            Math::Max(m_PlayedUntil, Now) + std::chrono::microseconds(uint64{t_Frames} * 1'000'000 / GetSampleRate());
+        if (m_PlayedUntil - Now > MaxAhead)
+        {
+            std::this_thread::sleep_until(m_PlayedUntil - MaxAhead);
+        }
     }
 
     void AudioOutput::Write(const float* t_Samples, const uint32 t_Frames)
@@ -93,6 +114,7 @@ namespace Fling
         const auto Now = std::chrono::steady_clock::now();
         if (!bGone && !(m_Lost && Now >= m_NextReopen))
         {
+            KeepRealTime(t_Frames);
             return;
         }
 
@@ -103,7 +125,7 @@ namespace Fling
             m_Device->Close();
             m_Timeouts = 0;
         }
-        // The null device goes on while the real one is tried, so a try that fails is only a late period
+        // Most tries that fail return at once. One that waits for a server that hangs makes this period late
         if (OpenReal(false))
         {
             m_Lost = false;

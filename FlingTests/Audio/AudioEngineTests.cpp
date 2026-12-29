@@ -8,6 +8,8 @@
 #include <atomic>
 #include <catch2/catch_all.hpp>
 #include <chrono>
+#include <cstdlib>
+#include <functional>
 #include <thread>
 
 using namespace AudioTest;
@@ -336,4 +338,29 @@ TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][thread
         const uint64 Before = World.Written;
         CHECK(WaitUntil([&]() { return World.Written > Before; }));
     }
+}
+
+// Hidden: it needs a sound device. Run it by hand, and listen:
+//   FLING_AUDIO_BACKEND=pulse ./build/FlingTests/bin/AudioTests "[device]"
+TEST_CASE("The real device plays a tone", "[.][audio][device]")
+{
+    const LoggerScope Log;
+    const char* const Name = std::getenv("FLING_AUDIO_BACKEND");
+    AudioEngineDesc Desc;
+    REQUIRE(ParseAudioBackend(Name != nullptr ? Name : "auto", Desc.Backend));
+
+    AudioEngine Engine;
+    REQUIRE(Engine.Start(Desc));
+    const auto Start = std::chrono::steady_clock::now();
+    const VoiceHandle Voice = Engine.Play({.Clip = MakeSine(2.0f), .Gains = {0.5f, 0.0f, 0.0f, 0.5f}});
+    CHECK(WaitUntil(
+        [&]()
+        {
+            Engine.CollectEnded();
+            return !Engine.IsActive(Voice);
+        }));
+    const std::chrono::duration<double> Seconds = std::chrono::steady_clock::now() - Start;
+    CAPTURE(Seconds.count());
+    CHECK(Seconds > 1.8s);
+    CHECK(Seconds < 2.3s);
 }

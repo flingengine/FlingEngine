@@ -21,6 +21,9 @@ namespace Fling
         /** The time between two tries to open a device again. */
         static constexpr std::chrono::milliseconds ReopenInterval{1000};
 
+        /** More than any device buffers. */
+        static constexpr std::chrono::milliseconds MaxAhead{500};
+
         /** Writes in a row that time out before the device counts as gone. */
         static constexpr uint32 MaxTimeouts = 5;
 
@@ -52,6 +55,15 @@ namespace Fling
 
         void OpenNull();
 
+        /**
+         * Wait when the device took samples much faster than they play. Some devices never wait (for example an ALSA
+         * setup that drops everything), and then the audio thread would use a whole core.
+         */
+        void KeepRealTime(uint32 t_Frames);
+
+        /** A device is open now: count its samples from here. */
+        void RestartClock();
+
         const AudioBackend m_Wanted;
         const uint32 m_WantedRate;
         const AudioDeviceFactory m_MakeDevice;
@@ -63,5 +75,8 @@ namespace Fling
         /** True while a null device stands in for a real one that is gone. */
         bool m_Lost = false;
         std::chrono::steady_clock::time_point m_NextReopen;
+
+        /** When the samples written so far have been played, if the first one was played at once. */
+        std::chrono::steady_clock::time_point m_PlayedUntil;
     };
 } // namespace Fling

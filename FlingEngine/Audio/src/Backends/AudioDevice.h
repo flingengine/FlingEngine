@@ -23,7 +23,7 @@ namespace Fling
         /** The device took every frame. */
         Ok,
 
-        /** The device had no room for WriteTimeout. The rest of the frames are gone. */
+        /** The device had no room for WriteTimeout. The frames that it did not take are gone. */
         Timeout,
 
         /** The device is gone, or another device is the default now. Close it, and open one again. */
