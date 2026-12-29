@@ -388,12 +388,24 @@ namespace Fling
 
                 // Bodies awake before or after the step can have moved
                 AddActiveBodies();
-                const JPH::EPhysicsUpdateError Error =
-                    m_System->Update(t_DeltaTime,
-                                     static_cast<int>(PhysicsCollisionSteps(t_DeltaTime)),
-                                     m_TempAllocator.get(),
-                                     m_JobSystem.get());
-                AddActiveBodies();
+
+                // One Update makes the jobs of all its collision steps before it runs them, and keeps
+                // them until it returns. With many steps and workers they do not fit in the job system,
+                // and the Update never returns. So a long step is more than one Update.
+                constexpr uint32 MaxCollisionStepsPerUpdate = 4;
+                const uint32 TotalSteps = PhysicsCollisionSteps(t_DeltaTime);
+                JPH::EPhysicsUpdateError Error = JPH::EPhysicsUpdateError::None;
+                for (uint32 Done = 0; Done < TotalSteps;)
+                {
+                    const uint32 Steps = std::min(TotalSteps - Done, MaxCollisionStepsPerUpdate);
+                    Error |=
+                        m_System->Update(t_DeltaTime * (static_cast<float>(Steps) / static_cast<float>(TotalSteps)),
+                                         static_cast<int>(Steps),
+                                         m_TempAllocator.get(),
+                                         m_JobSystem.get());
+                    Done += Steps;
+                    AddActiveBodies();
+                }
 
                 if (Error != JPH::EPhysicsUpdateError::None)
                 {
