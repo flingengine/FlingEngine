@@ -3,6 +3,7 @@
 #include "Threading/CommandQueue.h"
 #include "Threading/CommandRunnable.h"
 #include "Threading/Thread.h"
+#include "Threading/ThreadJitter.h"
 #include "Threading/ThreadManager.h"
 #include "Threading/ThreadQueue.h"
 
@@ -358,4 +359,12 @@ TEST_CASE("CommandRunnable with no thread", "[Threading]")
     Work.Tick();
     REQUIRE(Value == 7);
     REQUIRE(Work.Ticks == 1);
+}
+
+TEST_CASE("ThreadJitter takes the largest maximum wait", "[Threading]")
+{
+    // The first draw of this seed is 91, so the wait is 91 microseconds
+    ThreadJitter Jitter(68341133u, 0xFFFFFFFFu);
+    REQUIRE(Jitter.IsOn());
+    Jitter.Sleep();
 }
