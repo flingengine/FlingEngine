@@ -68,6 +68,30 @@ namespace
             return Missing;
         }
     };
+
+    struct PulseLibrary
+    {
+        PulseLibrary() : File(Fling::DynamicLibrary::Open("libpulse.so.0", &Error))
+        {
+            if (const char* const Missing = File ? Api.Load(File) : nullptr)
+            {
+                Error = Fling::String("the library has no ") + Missing;
+                File.Close();
+            }
+        }
+
+        /** Loaded one time and never unloaded, so a try to open a lost device again is cheap. */
+        static const PulseLibrary& Get()
+        {
+            static const PulseLibrary* const Library = new PulseLibrary();
+            return *Library;
+        }
+
+        /** Why File is not open. */
+        Fling::String Error;
+        Fling::DynamicLibrary File;
+        PulseApi Api;
+    };
 } // namespace
 
 namespace Fling
@@ -81,14 +105,15 @@ namespace Fling
         public:
             ~PulseAudioDevice() override { Close(); }
 
-            bool Open(const AudioDeviceDesc& t_Desc, String& t_OutError) override
+            AudioOpenResult Open(const AudioDeviceDesc& t_Desc, String& t_OutError) override
             {
-                if (OpenStream(t_Desc, t_OutError))
+                const Clock::time_point Deadline = Clock::now() + OpenTimeout;
+                if (OpenStream(t_Desc, Deadline, t_OutError))
                 {
-                    return true;
+                    return AudioOpenResult::Ok;
                 }
                 Close();
-                return false;
+                return Clock::now() >= Deadline ? AudioOpenResult::NoAnswer : AudioOpenResult::Failed;
             }
 
             uint32 GetSampleRate() const override { return m_SampleRate; }
@@ -167,16 +192,11 @@ namespace Fling
             /** The longest time that the server has to answer. The mixer waits too, so it is short. */
             static constexpr std::chrono::seconds OpenTimeout{1};
 
-            bool OpenStream(const AudioDeviceDesc& t_Desc, String& t_OutError)
+            bool OpenStream(const AudioDeviceDesc& t_Desc, const Clock::time_point t_Deadline, String& t_OutError)
             {
-                m_Library = DynamicLibrary::Open("libpulse.so.0", &t_OutError);
-                if (!m_Library)
+                if (!m_Library.File)
                 {
-                    return false;
-                }
-                if (const char* const Missing = m_Api.Load(m_Library))
-                {
-                    t_OutError = String("the library has no ") + Missing;
+                    t_OutError = m_Library.Error;
                     return false;
                 }
 
@@ -188,12 +208,11 @@ namespace Fling
                     t_OutError = "out of memory";
                     return false;
                 }
-                const Clock::time_point Deadline = Clock::now() + OpenTimeout;
                 if (m_Api.pa_context_connect(m_Context, nullptr, ContextNoAutoSpawn, nullptr) < 0 ||
                     !WaitFor([this]() { return m_Api.pa_context_get_state(m_Context); },
                              ContextReady,
                              ContextFailed,
-                             Deadline))
+                             t_Deadline))
                 {
                     t_OutError = LastError();
                     return false;
@@ -213,8 +232,10 @@ namespace Fling
                 if (m_Stream == nullptr ||
                     m_Api.pa_stream_connect_playback(
                         m_Stream, nullptr, &Buffer, StreamAdjustLatency, nullptr, nullptr) < 0 ||
-                    !WaitFor(
-                        [this]() { return m_Api.pa_stream_get_state(m_Stream); }, StreamReady, StreamFailed, Deadline))
+                    !WaitFor([this]() { return m_Api.pa_stream_get_state(m_Stream); },
+                             StreamReady,
+                             StreamFailed,
+                             t_Deadline))
                 {
                     t_OutError = LastError();
                     return false;
@@ -264,8 +285,8 @@ namespace Fling
                 return Text != nullptr ? Text : "the server did not answer";
             }
 
-            DynamicLibrary m_Library;
-            PulseApi m_Api;
+            const PulseLibrary& m_Library = PulseLibrary::Get();
+            const PulseApi& m_Api = m_Library.Api;
             pa_mainloop* m_Loop = nullptr;
             pa_context* m_Context = nullptr;
             pa_stream* m_Stream = nullptr;

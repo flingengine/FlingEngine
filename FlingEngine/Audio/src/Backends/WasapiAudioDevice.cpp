@@ -135,14 +135,14 @@ namespace Fling
         public:
             ~WasapiAudioDevice() override { Close(); }
 
-            bool Open(const AudioDeviceDesc& t_Desc, String& t_OutError) override
+            AudioOpenResult Open(const AudioDeviceDesc& t_Desc, String& t_OutError) override
             {
                 if (OpenClient(t_Desc, t_OutError))
                 {
-                    return true;
+                    return AudioOpenResult::Ok;
                 }
                 Close();
-                return false;
+                return AudioOpenResult::Failed;
             }
 
             uint32 GetSampleRate() const override { return m_SampleRate; }

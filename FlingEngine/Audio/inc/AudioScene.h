@@ -99,6 +99,9 @@ namespace Fling
             String Clip;
             bool Started = false;
             Voice Playing;
+
+            /** The voices of clips before this one, which fade out. */
+            std::vector<VoiceHandle> Leaving;
         };
 
         void UpdateVolumes(const AudioVolume& t_Gameplay);

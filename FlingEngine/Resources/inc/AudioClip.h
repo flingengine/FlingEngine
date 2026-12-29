@@ -88,7 +88,7 @@ namespace Fling
          * Get the clip at t_Path from the resource manager. The first call loads it. Main thread only.
          *
          * The manager has one resource for each path, so a path has one mode: the first one that was asked for. Another
-         * mode is an error in the log, and gives the clip as it is.
+         * mode is an error in the log (one time), and gives the clip as it is.
          *
          * @return Null when the path already names a resource that is not a sound. A file that cannot be read gives a
          *         clip that is not loaded, so the error is logged only one time
@@ -125,6 +125,9 @@ namespace Fling
         AudioLoadMode m_Mode = AudioLoadMode::Decode;
         AudioFormat m_Format;
         uint64 m_FrameCount = 0;
+
+        /** Load logged that somebody asked for the other mode. A cue asks each time that it plays. */
+        bool m_ToldOtherMode = false;
 
         /** Decode: every sample. */
         std::vector<float> m_Samples;

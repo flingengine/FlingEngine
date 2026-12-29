@@ -36,11 +36,13 @@ Music.FadeSeconds = 2.0f;
   blend, for example when a player gets into the car whose radio plays.
 - An emitter plays when it appears, because `Playing` is true. `Playing = false` stops it, and true
   again plays it from the start. Add 1 to `PlayCount` to play it again from the start.
-- A sound past its `MaxDistance` is silent and uses no voice. A loop starts again when it is back in range.
+- A sound past its `MaxDistance` is silent. One that starts there does not play. A loop gives its voice back, and
+  starts again when it is back in range.
 - At most 64 sounds play at the same time, and music has four more voices. A sound that finds no
   free voice does not play, and a warning is in the log.
-- `MusicState` is saved in a level file (`singletons.MusicState`). A level that does not have it
-  leaves the music as it was, so music can go on across levels.
+- `MusicState` is saved in a level file (`singletons.MusicState`), so each level says its music. When the next
+  level has the same clip, the music goes on with no break. The editor always writes it, also when it is empty,
+  and an empty one ends the music. Only a level file with no `MusicState` at all leaves the music as it was.
 - The ears are at the entity with an `AudioListener`, or at the camera when there is none.
 
 **The simulation cannot ask if a sound is at its end.** The answer would depend on the machine, and a
@@ -77,6 +79,7 @@ ctx.Get<AudioEmitter>(Generator).Paused = true;
 - A sound is held while its emitter **or** its bus is paused. So closing the menu does not start an
   emitter that gameplay paused.
 - `AudioPause::Music` holds the overlay too. Leave it false for a menu with music.
+- Music that is on its way out in a crossfade does not hold its place. It ends when the music is held.
 - A cue on a paused bus plays when the bus goes on.
 - **A pause menu needs the ticks.** `World::PauseTicks` stops every fixed system, so nothing could
   start the menu music or close the menu. Make the pause a part of the game state, and let the
@@ -110,7 +113,9 @@ Every change of volume ramps, so it does not click.
 
 `[Audio] Backend` picks one device: `auto`, `wasapi`, `pulse`, `alsa` or `null`. When it does not open, the
 null device plays, and a warning is in the log. The log line `Audio: pulse at 48000 Hz` says which one
-opened. A device that goes away opens again by itself.
+opened. The engine looks for a device again when it goes away, and when there was none at the start: after a
+second, or later when a try takes long. `alsa` by name has one risk: when the ALSA device `default` goes to a sound
+server that hangs, the game cannot close. `auto` avoids it.
 
 ## Check the sound without a sound card
 

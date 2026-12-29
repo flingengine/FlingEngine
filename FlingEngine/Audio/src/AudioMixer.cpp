@@ -38,6 +38,12 @@ namespace Fling
                     .RightToLeft = SafeGain(t_Gains.RightToLeft),
                     .RightToRight = SafeGain(t_Gains.RightToRight)};
         }
+
+        /** What a device can play. A damaged file can have samples that are not numbers. */
+        float SafeSample(const float t_Value)
+        {
+            return Safe(t_Value, -1.0f, 1.0f, 0.0f);
+        }
     } // namespace
 
     AudioMixer::AudioMixer(const uint32 t_SampleRate)
@@ -169,8 +175,8 @@ namespace Fling
         for (uint32 i = 0; i < Samples; i += OutputChannels)
         {
             m_Master.Step();
-            t_Out[i] = Math::Clamp(t_Out[i] * m_Master.Value[0], -1.0f, 1.0f);
-            t_Out[i + 1] = Math::Clamp(t_Out[i + 1] * m_Master.Value[0], -1.0f, 1.0f);
+            t_Out[i] = SafeSample(t_Out[i] * m_Master.Value[0]);
+            t_Out[i + 1] = SafeSample(t_Out[i + 1] * m_Master.Value[0]);
         }
     }
 

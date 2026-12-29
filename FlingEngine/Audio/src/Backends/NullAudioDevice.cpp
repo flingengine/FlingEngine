@@ -12,12 +12,12 @@ namespace Fling
         class NullAudioDevice final : public AudioDevice
         {
         public:
-            bool Open(const AudioDeviceDesc& t_Desc, String&) override
+            AudioOpenResult Open(const AudioDeviceDesc& t_Desc, String&) override
             {
                 m_SampleRate = t_Desc.SampleRate;
                 m_Pacer.emplace(
                     TickRate::Hz(static_cast<double>(t_Desc.SampleRate) / static_cast<double>(t_Desc.PeriodFrames)));
-                return true;
+                return AudioOpenResult::Ok;
             }
 
             uint32 GetSampleRate() const override { return m_SampleRate; }

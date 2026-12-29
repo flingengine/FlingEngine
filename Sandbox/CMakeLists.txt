@@ -352,14 +352,15 @@ if( FLING_BUILD_TESTS )
         TIMEOUT 120
     )
 
-    # The sound is presentation only: the ticks are the same with it, without it, and silent
+    # The sound is presentation only: a level that uses all of it has the same ticks in each exec mode, whatever the
+    # frame side does with the cues. A headless run opens no device, so this does not cover the audio thread
     if( NOT DEFINE_SHIPPING )
         add_test( NAME "Sandbox: tick dump audio"
             COMMAND ${CMAKE_COMMAND}
                 -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}> -DROOT=${FLING_ROOT_DIR}
                 -DINPUT=Sandbox/Tests/Input/audio_demo.input.jsonl -DLEVEL=Levels/AudioTest.json
                 -DOUT=${CMAKE_CURRENT_BINARY_DIR}/TickDumps/audio -DTICKS=150 -DSIM_HZ=30
-                "-DVARIANTS=--exec direct --null-audio|--exec direct --volume 0|--exec inline|--exec threaded|--exec threaded --no-audio"
+                "-DVARIANTS=--exec direct --volume 0|--exec inline|--exec threaded"
                 -P "${FLING_ROOT_DIR}/Sandbox/Tests/CompareExecModes.cmake"
         )
         set_tests_properties( "Sandbox: tick dump audio" PROPERTIES

@@ -22,14 +22,10 @@ namespace Fling
         {
         }
 
-        bool Init() override
-        {
-            m_Output.Open();
-            return true;
-        }
-
         uint32 Run() override
         {
+            // Not in Init: Thread::Create waits for that, and a sound server can take a second to answer
+            m_Output.Open();
             std::vector<float> Period;
             while (!m_Stop.load(std::memory_order_acquire))
             {

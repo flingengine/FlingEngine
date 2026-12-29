@@ -261,11 +261,21 @@ namespace Fling
                                  const bool t_Paused,
                                  const float t_PauseFade)
     {
+        std::erase_if(t_Track.Leaving, [this](const VoiceHandle t_Voice) { return !m_Engine.IsActive(t_Voice); });
         if (t_Track.Clip != t_Clip)
         {
+            t_Track.Leaving.push_back(t_Track.Playing.Handle);
             Stop(t_Track.Playing, t_Fade);
             t_Track.Clip = t_Clip;
             t_Track.Started = false;
+        }
+        if (t_Paused)
+        {
+            // It does not come back, so it does not hold its place: it ends now
+            for (const VoiceHandle Voice : t_Track.Leaving)
+            {
+                m_Engine.Stop(Voice, FadeSeconds);
+            }
         }
         if (t_Clip.empty())
         {
@@ -303,8 +313,14 @@ namespace Fling
         {
             Stop(Each.Playing, FadeSeconds);
         }
-        Stop(m_Music.Playing, FadeSeconds);
-        Stop(m_Overlay.Playing, FadeSeconds);
+        for (MusicTrack* const Track : {&m_Music, &m_Overlay})
+        {
+            Stop(Track->Playing, FadeSeconds);
+            for (const VoiceHandle Voice : Track->Leaving)
+            {
+                m_Engine.Stop(Voice, FadeSeconds);
+            }
+        }
         m_Emitters.clear();
         m_Cues.clear();
         m_Waiting.clear();

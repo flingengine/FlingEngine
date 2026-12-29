@@ -27,7 +27,7 @@ namespace Fling
             {
                 F_LOG_ERROR("'{}' is not a sound", t_Path);
             }
-            else if (Clip->GetMode() != t_Mode)
+            else if (Clip->GetMode() != t_Mode && !std::exchange(Clip->m_ToldOtherMode, true))
             {
                 F_LOG_ERROR("Sound '{}' is loaded as {} and cannot also be used as {}. Use a second file",
                             t_Path,

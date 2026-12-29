@@ -7,7 +7,10 @@ What changed while it was built:
 - **PulseAudio uses the async API** (`libpulse.so.0`) and not `libpulse-simple`.
   A write of the simple API has no timeout, so a server that hangs would also hang `Stop`.
 - **The audio thread keeps real time by itself** (`AudioOutput::KeepRealTime`). Some devices take much more
-  than two periods at once, and then each new sound would come late.
+  than two periods at once, or never wait. It starts to count again each time the device did wait, so the
+  difference between the two clocks does not add up.
+- **`NoAnswer`.** When PulseAudio does not answer, `auto` does not go on to ALSA. The ALSA device `default`
+  is often the same server, and there the open waits with no limit.
 - **There is no `AudioScene::Preload`.** A game calls `AudioClip::Load` in `Game::Init`, and the clips of
   emitters load when they first play.
 - **`AudioCueLink` makes its own channel**, so it is not `.External`, and the application does nothing
@@ -337,7 +340,7 @@ class AudioDevice
 {
 public:
     virtual ~AudioDevice() = default;
-    virtual bool Open(const AudioDeviceDesc& t_Desc, String& t_OutError) = 0;
+    virtual AudioOpenResult Open(const AudioDeviceDesc& t_Desc, String& t_OutError) = 0; // Ok, Failed, NoAnswer
     virtual uint32 GetSampleRate() const = 0;
     /** Blocks until the device has room, or the timeout ends. */
     virtual AudioWriteResult Write(const float* t_Samples, uint32 t_Frames) = 0; // Ok, Timeout, Lost
@@ -345,8 +348,9 @@ public:
 };
 ```
 
-All its calls are on the audio thread. `AudioThread::Init` opens the device, so the choice of
-backend happens there too. A new platform is one new file. A callback API such as CoreAudio also
+All its calls are on the audio thread. `AudioThread::Run` opens the device, so the choice of
+backend happens there too. Not `Init`: `Thread::Create` waits for that, and a sound server that
+hangs would then hold up the start of the game. A new platform is one new file. A callback API such as CoreAudio also
 needs a ring buffer behind `Write`.
 
 Settings, in `EngineConf.ini`: `[Audio]` with `Backend=auto|wasapi|pulse|alsa|null`,
@@ -423,7 +427,7 @@ Pulse → ALSA → null. A failed open logs a warning and tries the next one.
   - a paused emitter stays paused when its bus resumes; the Ui bus plays while Effects is paused
   - the music goes on from its place when the overlay ends
   - a cue sent to a paused bus plays when the bus resumes
-  - the tick ledger is the same with audio and with `--null-audio`
+  - the tick ledger of a level with sounds is the same in every exec mode
 - Update the checked-in schedule dump if it changes.
 
 PR 3 and PR 4 both need only PR 2, so they can go in parallel.

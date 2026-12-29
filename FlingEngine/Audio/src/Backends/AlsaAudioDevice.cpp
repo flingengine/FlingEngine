@@ -44,6 +44,34 @@ namespace
     void DropMessage(const char*, int, const char*, int, const char*, ...)
     {
     }
+
+    struct AlsaLibrary
+    {
+        AlsaLibrary() : File(Fling::DynamicLibrary::Open("libasound.so.2", &Error))
+        {
+            if (const char* const Missing = File ? Api.Load(File) : nullptr)
+            {
+                Error = Fling::String("the library has no ") + Missing;
+                File.Close();
+            }
+            if (File)
+            {
+                Api.snd_lib_error_set_handler(&DropMessage);
+            }
+        }
+
+        /** Loaded one time and never unloaded: the library loses about 100 KB in each unload. */
+        static const AlsaLibrary& Get()
+        {
+            static const AlsaLibrary* const Library = new AlsaLibrary();
+            return *Library;
+        }
+
+        /** Why File is not open. */
+        Fling::String Error;
+        Fling::DynamicLibrary File;
+        AlsaApi Api;
+    };
 } // namespace
 
 namespace Fling
@@ -57,22 +85,18 @@ namespace Fling
         public:
             ~AlsaAudioDevice() override { Close(); }
 
-            bool Open(const AudioDeviceDesc& t_Desc, String& t_OutError) override
+            AudioOpenResult Open(const AudioDeviceDesc& t_Desc, String& t_OutError) override
             {
-                m_Library = DynamicLibrary::Open("libasound.so.2", &t_OutError);
-                if (!m_Library)
+                if (!m_Library.File)
                 {
-                    return false;
-                }
-                if (const char* const Missing = m_Api.Load(m_Library))
-                {
-                    t_OutError = String("the library has no ") + Missing;
-                    return false;
+                    t_OutError = m_Library.Error;
+                    return AudioOpenResult::Failed;
                 }
 
-                m_Api.snd_lib_error_set_handler(&DropMessage);
                 const unsigned int LatencyUs =
                     static_cast<unsigned int>(uint64{t_Desc.PeriodFrames} * 3 * 1'000'000 / t_Desc.SampleRate);
+                // When "default" goes to a sound server that hangs, this waits with no limit. AudioOutput does not come
+                // here after NoAnswer, but a user who picks this backend by name can
                 int Error = m_Api.snd_pcm_open(&m_Pcm, "default", StreamPlayback, OpenNonBlock);
                 if (Error >= 0)
                 {
@@ -92,10 +116,10 @@ namespace Fling
                 {
                     t_OutError = m_Api.snd_strerror(Error);
                     Close();
-                    return false;
+                    return AudioOpenResult::Failed;
                 }
                 m_SampleRate = t_Desc.SampleRate;
-                return true;
+                return AudioOpenResult::Ok;
             }
 
             uint32 GetSampleRate() const override { return m_SampleRate; }
@@ -123,8 +147,12 @@ namespace Fling
                     {
                         Result = m_Api.snd_pcm_wait(m_Pcm, static_cast<int>(Left));
                     }
-                    // An underrun or a suspend: start again. Any other error is a device that is gone
-                    if (Result < 0 && m_Api.snd_pcm_recover(m_Pcm, static_cast<int>(Result), 1) < 0)
+                    // An underrun or a suspend: start again. (snd_pcm_recover can wait with no limit after a suspend)
+                    if (Result == -EPIPE || Result == -ESTRPIPE)
+                    {
+                        Result = m_Api.snd_pcm_prepare(m_Pcm);
+                    }
+                    if (Result < 0 && Result != -EAGAIN && Result != -EINTR)
                     {
                         return AudioWriteResult::Lost;
                     }
@@ -144,8 +172,8 @@ namespace Fling
             }
 
         private:
-            DynamicLibrary m_Library;
-            AlsaApi m_Api;
+            const AlsaLibrary& m_Library = AlsaLibrary::Get();
+            const AlsaApi& m_Api = m_Library.Api;
             snd_pcm_t* m_Pcm = nullptr;
             uint32 m_SampleRate = 0;
         };

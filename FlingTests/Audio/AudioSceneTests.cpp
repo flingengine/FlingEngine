@@ -325,6 +325,39 @@ TEST_CASE("Audio scene: music crossfades to another clip, and loops", "[audio][s
     REQUIRE(Rig.Frame(5) == 0.0f);
 }
 
+TEST_CASE("Audio scene: music that fades out ends when the music is held or play stops", "[audio][scene]")
+{
+    SceneRig Rig;
+    Rig.Snapshot.Music = {.Clip = SongA, .FadeSeconds = 0.0f};
+    Rig.Frame(2);
+    Rig.Snapshot.Music = {.Clip = SongB, .FadeSeconds = 30.0f};
+    REQUIRE(Rig.Frame(2) > 0.25f);
+    REQUIRE(Rig.Engine.GetActiveVoiceCount() == 2);
+
+    SECTION("The Music bus is paused")
+    {
+        Rig.Snapshot.Pause.Music = true;
+        REQUIRE(Rig.Frame(2) == 0.0f);
+        Rig.Snapshot.Pause.Music = false;
+        REQUIRE(Rig.Frame(2) == Near(0.05f));
+        REQUIRE(Rig.Engine.GetActiveVoiceCount() == 1);
+    }
+
+    SECTION("An overlay starts")
+    {
+        Rig.Snapshot.Overlay = {.Clip = SongB, .FadeSeconds = 0.0f};
+        REQUIRE(Rig.Frame(2) == Near(0.05f));
+    }
+
+    SECTION("Play stops")
+    {
+        Rig.Channel->Playing = false;
+        ++Rig.Channel->Session;
+        REQUIRE(Rig.Frame(2) == 0.0f);
+        REQUIRE(Rig.Engine.GetActiveVoiceCount() == 0);
+    }
+}
+
 TEST_CASE("Audio scene: music goes on from its place after the overlay", "[audio][scene]")
 {
     SceneRig Rig;

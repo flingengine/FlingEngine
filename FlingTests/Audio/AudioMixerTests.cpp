@@ -346,3 +346,14 @@ TEST_CASE("A streamed clip that does not loop ends", "[audio][mixer][stream]")
     CHECK(Rig.Released[0].Stream != nullptr);
 }
 #endif
+
+TEST_CASE("A sample that is not a number is silent", "[audio][mixer]")
+{
+    MixerRig Rig;
+    Rig.Play({.Clip = MakeConstant(100, std::numeric_limits<float>::quiet_NaN())});
+    REQUIRE(Peak(Rig.Render(50)) == 0.0f);
+    for (const float Sample : Rig.Render(50))
+    {
+        REQUIRE(Sample == 0.0f);
+    }
+}

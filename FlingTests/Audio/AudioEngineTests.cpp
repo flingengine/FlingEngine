@@ -5,6 +5,7 @@
 #include "Backends/AudioDevice.h"
 #include "Logger.h"
 
+#include <algorithm>
 #include <atomic>
 #include <catch2/catch_all.hpp>
 #include <chrono>
@@ -21,6 +22,7 @@ namespace
     struct FakeWorld
     {
         std::atomic<bool> CanOpen{true};
+        std::atomic<bool> NoAnswer{false};
         std::atomic<bool> IsLost{false};
         std::atomic<bool> IsStuck{false};
         std::atomic<uint32> SampleRate{48000};
@@ -36,17 +38,23 @@ namespace
     public:
         FakeDevice(FakeWorld& t_World, const AudioBackend t_Backend) : m_World(t_World), m_Backend(t_Backend) {}
 
-        bool Open(const AudioDeviceDesc&, String& t_OutError) override
+        AudioOpenResult Open(const AudioDeviceDesc&, String& t_OutError) override
         {
+            if (m_World.NoAnswer)
+            {
+                std::this_thread::sleep_for(100ms);
+                t_OutError = "no answer";
+                return AudioOpenResult::NoAnswer;
+            }
             if (!m_World.CanOpen)
             {
                 t_OutError = "not now";
-                return false;
+                return AudioOpenResult::Failed;
             }
             m_World.IsLost = false;
             ++m_World.Opened;
             m_World.LastBackend = static_cast<int>(m_Backend);
-            return true;
+            return AudioOpenResult::Ok;
         }
 
         uint32 GetSampleRate() const override { return m_World.SampleRate; }
@@ -170,6 +178,7 @@ TEST_CASE("An offline engine gives out voices and takes them back", "[audio][eng
 }
 
 #if !defined(FLING_SHIPPING) && FLING_TEST_COUNT_ALLOCATIONS
+// It counts operator new. The decoders are C code that calls malloc, so it does not see what they do
 TEST_CASE("Mixing takes no memory from the heap", "[audio][engine][memory]")
 {
     const LoggerScope Log;
@@ -266,9 +275,9 @@ TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][thread
     SECTION("The next one is tried, and the samples go to it")
     {
         REQUIRE(Engine.Start(Desc));
-        CHECK(World.Opened == 1);
         Engine.Play({.Clip = MakeConstant(1000), .Loop = true});
         CHECK(WaitUntil([&]() { return World.Peak > 0.4f; }));
+        CHECK(World.Opened == 1);
         Engine.Stop();
         CHECK(World.Closed == 1);
     }
@@ -277,7 +286,6 @@ TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][thread
     {
         World.CanOpen = false;
         REQUIRE(Engine.Start(Desc));
-        CHECK(World.Opened == 0);
         const VoiceHandle Voice = Engine.Play({.Clip = MakeConstant(1000)});
         CHECK(WaitUntil(
             [&]()
@@ -285,7 +293,12 @@ TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][thread
                 Engine.CollectEnded();
                 return !Engine.IsActive(Voice);
             }));
+        CHECK(World.Opened == 0);
         CHECK(World.Written == 0);
+
+        // The user connects one
+        World.CanOpen = true;
+        CHECK(WaitUntil([&]() { return World.Written > 0; }));
     }
 
     SECTION("A backend that is named is the only one tried")
@@ -293,7 +306,7 @@ TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][thread
         Asked = 1;
         Desc.Backend = AudioBackend::Alsa;
         REQUIRE(Engine.Start(Desc));
-        CHECK(World.LastBackend == static_cast<int>(AudioBackend::Alsa));
+        CHECK(WaitUntil([&]() { return World.LastBackend == static_cast<int>(AudioBackend::Alsa); }));
         Engine.Stop();
         CHECK(Asked == 2);
     }
@@ -315,6 +328,7 @@ TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][thread
     SECTION("A device that is lost for some time does not stop the mixer")
     {
         REQUIRE(Engine.Start(Desc));
+        CHECK(WaitUntil([&]() { return World.Written > 0; }));
         World.CanOpen = false;
         World.IsLost = true;
         CHECK(WaitUntil([&]() { return World.Closed == 1; }));
@@ -338,6 +352,108 @@ TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][thread
         const uint64 Before = World.Written;
         CHECK(WaitUntil([&]() { return World.Written > Before; }));
     }
+}
+
+TEST_CASE("The output opens devices again without holding up the mixer", "[audio][engine][threads]")
+{
+    const LoggerScope Log;
+    FakeWorld World;
+    std::vector<AudioBackend> Asked;
+    AudioOutput Output(AudioBackend::Auto,
+                       Rate,
+                       [&](const AudioBackend t_Backend)
+                       {
+                           Asked.push_back(t_Backend);
+                           return std::make_unique<FakeDevice>(World, t_Backend);
+                       });
+    const std::vector<float> Period(960);
+    const auto WriteFor = [&](const std::chrono::milliseconds t_Time)
+    {
+        uint32 Count = 0;
+        const auto End = std::chrono::steady_clock::now() + t_Time;
+        for (; std::chrono::steady_clock::now() < End; ++Count)
+        {
+            Output.Write(Period.data(), 480);
+        }
+        return Count;
+    };
+
+    SECTION("A server that does not answer is the last one tried, and is not tried often")
+    {
+        World.NoAnswer = true;
+        Output.Open();
+        CHECK(Asked.size() == 1);
+        CHECK(Output.GetBackend() == AudioBackend::Null);
+        // One try takes 0.1 s, so the next one is 2 s later
+        WriteFor(1500ms);
+        CHECK(Asked.size() == 1);
+        World.NoAnswer = false;
+        CHECK(WaitUntil(
+            [&]()
+            {
+                Output.Write(Period.data(), 480);
+                return Output.GetBackend() != AudioBackend::Null;
+            }));
+    }
+
+    SECTION("A lost backend is the only one tried at first")
+    {
+        Output.Open();
+        const AudioBackend First = Output.GetBackend();
+        WriteFor(1100ms);
+        World.CanOpen = false;
+        World.IsLost = true;
+        WriteFor(1500ms);
+        CHECK(Output.GetBackend() == AudioBackend::Null);
+        CHECK(Asked.size() >= 2);
+        CHECK(std::count(Asked.begin(), Asked.end(), First) == static_cast<std::ptrdiff_t>(Asked.size()));
+    }
+    Output.Close();
+}
+
+TEST_CASE("The output keeps real time only when the device does not", "[audio][engine][threads]")
+{
+    /** Takes one period in each m_Period, or never waits. */
+    class PacedDevice final : public AudioDevice
+    {
+    public:
+        explicit PacedDevice(const std::chrono::milliseconds t_Period) : m_Period(t_Period) {}
+        AudioOpenResult Open(const AudioDeviceDesc&, String&) override { return AudioOpenResult::Ok; }
+        uint32 GetSampleRate() const override { return Rate; }
+        AudioWriteResult Write(const float*, uint32) override
+        {
+            m_Next = Math::Max(m_Next, std::chrono::steady_clock::now()) + m_Period;
+            std::this_thread::sleep_until(m_Next);
+            return AudioWriteResult::Ok;
+        }
+        void Close() override {}
+
+    private:
+        const std::chrono::milliseconds m_Period;
+        std::chrono::steady_clock::time_point m_Next;
+    };
+
+    const LoggerScope Log;
+    const std::vector<float> Period(960);
+    const auto TimeOf = [&](const std::chrono::milliseconds t_Period, const int t_Count)
+    {
+        AudioOutput Output(
+            AudioBackend::Pulse, Rate, [&](AudioBackend) { return std::make_unique<PacedDevice>(t_Period); });
+        Output.Open();
+        const auto Start = std::chrono::steady_clock::now();
+        for (int i = 0; i < t_Count; ++i)
+        {
+            Output.Write(Period.data(), 480);
+        }
+        return std::chrono::steady_clock::now() - Start;
+    };
+
+    // 4 s of sound, and the device plays it in 2.4 s. A device whose clock is a little fast gives the same case after
+    // an hour. The output must not hold it back, or its buffer runs empty
+    CHECK(TimeOf(6ms, 400) < 3300ms);
+
+    // 1 s of sound, and the device takes it in no time. All but what a device can buffer waits
+    CHECK(TimeOf(0ms, 100) > 450ms);
 }
 
 // Hidden: it needs a sound device. Run it by hand, and listen:

@@ -18,14 +18,27 @@ namespace Fling
     class AudioOutput
     {
     public:
-        /** The time between two tries to open a device again. */
+        /** The shortest time between two tries to open a device again. */
         static constexpr std::chrono::milliseconds ReopenInterval{1000};
+
+        /**
+         * The mixer stands still during a try. The next one is this many times as long after it, so a server that does
+         * not answer cannot take more than a small part of the time.
+         */
+        static constexpr int64 ReopenCostFactor = 20;
+
+        /** How long a lost backend is the only one tried. A server that starts again is not there for a moment. */
+        static constexpr std::chrono::seconds SameBackendTime{5};
 
         /** More than any device buffers. */
         static constexpr std::chrono::milliseconds MaxAhead{500};
 
-        /** Writes in a row that time out before the device counts as gone. */
-        static constexpr uint32 MaxTimeouts = 5;
+        /** Writes in a row that time out before the device counts as gone. A sound server can need a second to start.
+         */
+        static constexpr uint32 MaxTimeouts = 10;
+
+        /** As ReopenCostFactor, after a device that took no samples. Lower, because it can work again at any time. */
+        static constexpr int64 StuckCostFactor = 5;
 
         AudioOutput(AudioBackend t_Backend, uint32 t_SampleRate, AudioDeviceFactory t_MakeDevice);
 
@@ -48,21 +61,29 @@ namespace Fling
         static uint32 PeriodFrames(const uint32 t_SampleRate) { return t_SampleRate / 100; }
 
     private:
-        /** Try the real backends in their order. True when one is open. */
-        bool OpenReal(bool t_LogErrors);
+        using Clock = std::chrono::steady_clock;
 
-        bool TryOpen(AudioBackend t_Backend, bool t_LogErrors);
+        /**
+         * Try the real backends in their order. True when one is open.
+         *
+         * @param t_Only    The only backend to try, or Auto for all of them
+         */
+        bool OpenReal(AudioBackend t_Only, bool t_LogErrors);
+
+        AudioOpenResult TryOpen(AudioBackend t_Backend, bool t_LogErrors);
 
         void OpenNull();
+
+        /** Try to go from the null device to a real one again. */
+        void Reopen();
 
         /**
          * Wait when the device took samples much faster than they play. Some devices never wait (for example an ALSA
          * setup that drops everything), and then the audio thread would use a whole core.
+         *
+         * @param t_Waited  How long the Write of these frames took
          */
-        void KeepRealTime(uint32 t_Frames);
-
-        /** A device is open now: count its samples from here. */
-        void RestartClock();
+        void KeepRealTime(uint32 t_Frames, Clock::duration t_Waited);
 
         const AudioBackend m_Wanted;
         const uint32 m_WantedRate;
@@ -72,11 +93,16 @@ namespace Fling
         AudioBackend m_Backend = AudioBackend::Null;
         uint32 m_Timeouts = 0;
 
-        /** True while a null device stands in for a real one that is gone. */
-        bool m_Lost = false;
-        std::chrono::steady_clock::time_point m_NextReopen;
+        /** True while a null device stands in for a real one. */
+        bool m_WantsReal = false;
+        Clock::time_point m_NextReopen;
+        Clock::time_point m_OpenedAt;
+
+        /** The backend that was lost, and until when it is the only one to try. */
+        AudioBackend m_LostBackend = AudioBackend::Auto;
+        Clock::time_point m_SameBackendUntil;
 
         /** When the samples written so far have been played, if the first one was played at once. */
-        std::chrono::steady_clock::time_point m_PlayedUntil;
+        Clock::time_point m_PlayedUntil;
     };
 } // namespace Fling

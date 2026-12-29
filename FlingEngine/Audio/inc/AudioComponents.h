@@ -48,7 +48,10 @@ namespace Fling
         /** True holds the sound. False again lets it go on from the same place. */
         bool Paused = false;
 
-        /** Add 1 to play the sound again from the start. A counter, so a tick that no frame shows does not lose it. */
+        /**
+         * Add 1 to play the sound again from the start. Any other number than before does it. A counter, so a tick that
+         * no frame shows does not lose it.
+         */
         uint32 PlayCount = 0;
     };
 

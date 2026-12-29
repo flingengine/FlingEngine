@@ -18,6 +18,18 @@ namespace Fling
         uint32 PeriodFrames = 480;
     };
 
+    enum class AudioOpenResult : uint8
+    {
+        Ok,
+
+        /** There is no such device. */
+        Failed,
+
+        /** A sound server is there and does not answer. Another way to the same server can wait for it with no limit.
+         */
+        NoAnswer,
+    };
+
     enum class AudioWriteResult : uint8
     {
         /** The device took every frame. */
@@ -43,11 +55,11 @@ namespace Fling
         virtual ~AudioDevice() = default;
 
         /**
-         * Open the default output device.
+         * Open the default output device. It takes about a second at most, when a server does not answer.
          *
          * @param t_OutError    Why it failed
          */
-        virtual bool Open(const AudioDeviceDesc& t_Desc, String& t_OutError) = 0;
+        virtual AudioOpenResult Open(const AudioDeviceDesc& t_Desc, String& t_OutError) = 0;
 
         /** The rate of the open device. */
         virtual uint32 GetSampleRate() const = 0;
