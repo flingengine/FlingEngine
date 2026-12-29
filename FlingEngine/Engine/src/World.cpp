@@ -378,6 +378,10 @@ namespace Fling
         // editor starts play before any tick, so it is already there)
         if (m_Runner->TickCount() > 0)
         {
+            // The new tick numbers are lower than the old ones. Apply what the old ticks sent first,
+            // or ApplyTickOutbox takes a request of the new session (a Quit) for one that ran already.
+            ApplyTickOutbox();
+            m_LastAppliedOutboxTick = 0;
             m_Runner->RestartTicks(m_TickClock());
             m_TickCount.store(0, std::memory_order_release);
         }
