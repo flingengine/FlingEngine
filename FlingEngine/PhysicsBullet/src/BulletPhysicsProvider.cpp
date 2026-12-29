@@ -93,13 +93,19 @@ namespace Fling
 
             void DestroyBodies(std::span<const PhysicsBodyId> t_Ids) override
             {
+                std::vector<std::pair<btVector3, btVector3>> Freed;
                 for (const PhysicsBodyId& Id : t_Ids)
                 {
-                    if (FindSlot(Id) != nullptr)
+                    if (const BulletBodySlot* Slot = FindSlot(Id))
                     {
+                        btVector3 Min, Max;
+                        Slot->m_Body->getAabb(Min, Max);
+                        Freed.emplace_back(Min, Max);
                         RemoveSlot(IndexOf(Id));
                     }
                 }
+
+                WakeBodiesAt(Freed);
             }
 
             void ApplyCommands(std::span<const PhysicsBodyCommand> t_Commands) override
@@ -284,6 +290,39 @@ namespace Fling
                 PhysicsBodyId Id;
                 Id.m_Value = (static_cast<uint64>(Slot.m_Generation) << 32) | Index;
                 return Id;
+            }
+
+            /**
+             * Wake the bodies that touch the places of removed bodies. Bullet does not do it, so a
+             * sleeping body would stay in the air when its support goes away. It goes by slot index,
+             * and tests the bounds of the bodies, not of the broad phase.
+             */
+            void WakeBodiesAt(const std::vector<std::pair<btVector3, btVector3>>& t_Places)
+            {
+                if (t_Places.empty())
+                {
+                    return;
+                }
+
+                const btVector3 Reach(gContactBreakingThreshold, gContactBreakingThreshold, gContactBreakingThreshold);
+                for (BulletBodySlot& Slot : m_Slots)
+                {
+                    if (!Slot.m_InUse || Slot.m_Body->isStaticOrKinematicObject() || Slot.m_Body->isActive())
+                    {
+                        continue;
+                    }
+
+                    btVector3 Min, Max;
+                    Slot.m_Body->getAabb(Min, Max);
+                    for (const auto& [PlaceMin, PlaceMax] : t_Places)
+                    {
+                        if (TestAabbAgainstAabb2(Min - Reach, Max + Reach, PlaceMin, PlaceMax))
+                        {
+                            Slot.m_Body->activate();
+                            break;
+                        }
+                    }
+                }
             }
 
             void RemoveSlot(uint32 t_Index)
