@@ -55,6 +55,9 @@ endfunction()
 fling_add_module_tests( Core )
 target_compile_definitions( CoreTests PRIVATE "FLING_TEST_CMAKE=\"${CMAKE_COMMAND}\"" )
 fling_add_module_tests( Resources )
+target_compile_definitions( ResourcesTests PRIVATE
+	"FLING_TEST_RESOURCES_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/Resources/Data\""
+)
 fling_add_module_tests( Engine )
 
 if( TARGET NetCore )

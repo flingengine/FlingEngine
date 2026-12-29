@@ -29,5 +29,6 @@ fling_add_external(inih          INCLUDE_DIRS "${_ext}/inih")
 fling_add_external(json          INCLUDE_DIRS "${_ext}/json/single_include")
 fling_add_external(stb           INCLUDE_DIRS "${_ext}/stb")
 fling_add_external(tinyobjloader INCLUDE_DIRS "${_ext}/tinyobjloader")
+fling_add_external(dr_libs       INCLUDE_DIRS "${_ext}/dr_libs")
 
 unset(_ext)
