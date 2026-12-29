@@ -1007,7 +1007,9 @@ namespace Fling
             }
             LineWriter Entry;
             Entry.Add("id", Device.Id);
-            Entry.Add("type", ToString(Device.Info.Type));
+            // A file has no "Unknown" type. Only code that sets no type has such a device
+            const bool HasType = Device.Info.Type != InputDeviceType::Unknown;
+            Entry.Add("type", ToString(HasType ? Device.Info.Type : InputDeviceType::Virtual));
             Entry.Add("name", Device.Info.DisplayName);
             Entry.Add("vendorId", Device.Info.VendorId);
             Entry.Add("productId", Device.Info.ProductId);
