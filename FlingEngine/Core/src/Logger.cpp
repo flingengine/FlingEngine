@@ -7,6 +7,12 @@
 
 namespace Fling
 {
+    Logger& Logger::Get()
+    {
+        static Logger Instance;
+        return Instance;
+    }
+
     namespace
     {
         /** The %* pattern flag: the log message, escaped for a JSON string. */

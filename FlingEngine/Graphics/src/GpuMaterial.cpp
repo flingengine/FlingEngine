@@ -129,7 +129,8 @@ namespace Fling
         {
             Path = Wanted;
         }
-        return *Texture::Create(Path)->GetDescriptorInfo();
+        const std::shared_ptr<Texture> Loaded = Texture::Create(Path);
+        return m_Material->IsColorTexture(t_Name) ? Loaded->GetColorDescriptorInfo() : *Loaded->GetDescriptorInfo();
     }
 
     void GpuMaterial::UploadParams(FrameUploader& t_Uploader)

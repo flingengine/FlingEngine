@@ -120,8 +120,6 @@ void main()
         }
     }
 
-    LightColor = abs( LightColor * albedo.rgb );
-
     // The light that the surface gives by itself. GlowSubpass adds the glow around it
     LightColor += texture(samplerEmissive, inUV).rgb;
 

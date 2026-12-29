@@ -5,16 +5,23 @@
 
 #include "CoreAPI.h"
 #include "Platform.h"
-#include "Singleton.hpp"
 
 namespace Fling
 {
     // #TODO Have a "game time" and "real time"
     // @see 8.5.4 in Game Engine arch
-    class Timing : public Singleton<Timing>
+    class Timing
     {
     public:
-        virtual void Init() override;
+        /** The one Timing. */
+        CORE_API static Timing& Get();
+
+        Timing(const Timing&) = delete;
+        Timing& operator=(const Timing&) = delete;
+        Timing(Timing&&) = delete;
+        Timing& operator=(Timing&&) = delete;
+
+        void Init();
 
         /**
          * Update the time values of the timer. Should be done at the beginning
@@ -77,5 +84,8 @@ namespace Fling
 
         /** The time that the program started */
         double m_startTime = 0.0;
+
+    private:
+        Timing() = default;
     };
 } // namespace Fling

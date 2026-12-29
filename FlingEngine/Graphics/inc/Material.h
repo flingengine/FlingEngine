@@ -64,6 +64,13 @@ namespace Fling
         const Params& GetParams() const { return m_Params; }
         const Textures& GetTextures() const { return m_Textures; }
 
+        /**
+         * True when the pixels of this texture are colors, stored as sRGB: the GPU then gives the shader linear
+         * light. False for data: a normal, metal, roughness, height, mask or ambient occlusion map, which its name
+         * says. The "colorSpace" of the .mat file decides for a name: { "flow": "linear" }.
+         */
+        GRAPHICS_API bool IsColorTexture(StringView t_Name) const;
+
         /** The light that each mesh with this material throws on its surroundings. Off when the file has no "light". */
         const EmissiveLight& GetLight() const { return m_Light; }
         void SetLight(const EmissiveLight& t_Light) { m_Light = t_Light; }
@@ -102,6 +109,8 @@ namespace Fling
         String m_Surface;
         Params m_Params;
         Textures m_Textures;
+        /** The "colorSpace" of the file: true for "srgb" */
+        std::map<String, bool, std::less<>> m_ColorSpaces;
         EmissiveLight m_Light;
         uint32 m_ParamVersion = 1;
         uint32 m_BindingVersion = 1;

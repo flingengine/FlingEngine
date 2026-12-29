@@ -57,6 +57,9 @@ A `.mat` file names the surface and gives the values. Many can share one surface
   which can be keys of the file itself.
 - From C++: `Material::Create(AssetPath("Materials/Rust.mat"))->SetParam("amount", 0.7)` and `SetTexture` (`Material.h`).
   Main thread only. `SetParam` costs one small write. It changes every mesh with that material.
+- Colors are linear. A color texture is converted from sRGB when the surface reads it. A texture with `normal`,
+  `metal`, `rough`, `height`, `mask`, `occlusion` in its name, or named `ao`, is data and is read as it is. The `.mat`
+  file can say otherwise: `"colorSpace": { "flow": "linear" }`.
 - Limits: opaque only.
 
 Examples: `Rust.surface`, `Wave.surface` and `Lava.surface` in `Assets/Materials/`, shown in `Assets/Levels/SurfaceTest.json`.

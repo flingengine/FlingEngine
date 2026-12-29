@@ -9,9 +9,8 @@
 #
 # Public deps propagate include dirs and link libs to consumers.
 # Private deps do not. Modules are STATIC by default (API macros become
-# empty); pass SHARED for a shared library. Shared modules are opt-in until
-# Singleton<T>::Get() is defined in its owning module rather than the header,
-# otherwise each shared library gets its own copy of every engine singleton.
+# empty); pass SHARED for a shared library. No module uses
+# SHARED today, so a shared build is not tested.
 #
 # Generated ${NAME}API.h (e.g. GraphicsAPI.h / GRAPHICS_API) is written to
 # that module's build dir and is PUBLIC, so only linkers of the module see it.
