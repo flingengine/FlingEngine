@@ -1,0 +1,339 @@
+#include "../Common/CountingNew.h"
+#include "AudioEngine.h"
+#include "AudioOutput.h"
+#include "AudioTestUtil.h"
+#include "Backends/AudioDevice.h"
+#include "Logger.h"
+
+#include <atomic>
+#include <catch2/catch_all.hpp>
+#include <chrono>
+#include <thread>
+
+using namespace AudioTest;
+using namespace std::chrono_literals;
+
+namespace
+{
+    /** What the fake devices do. The test thread writes it while the audio thread reads it. */
+    struct FakeWorld
+    {
+        std::atomic<bool> CanOpen{true};
+        std::atomic<bool> IsLost{false};
+        std::atomic<bool> IsStuck{false};
+        std::atomic<uint32> SampleRate{48000};
+        std::atomic<int> Opened{0};
+        std::atomic<int> Closed{0};
+        std::atomic<uint64> Written{0};
+        std::atomic<int> LastBackend{-1};
+        std::atomic<float> Peak{0.0f};
+    };
+
+    class FakeDevice final : public AudioDevice
+    {
+    public:
+        FakeDevice(FakeWorld& t_World, const AudioBackend t_Backend) : m_World(t_World), m_Backend(t_Backend) {}
+
+        bool Open(const AudioDeviceDesc&, String& t_OutError) override
+        {
+            if (!m_World.CanOpen)
+            {
+                t_OutError = "not now";
+                return false;
+            }
+            m_World.IsLost = false;
+            ++m_World.Opened;
+            m_World.LastBackend = static_cast<int>(m_Backend);
+            return true;
+        }
+
+        uint32 GetSampleRate() const override { return m_World.SampleRate; }
+
+        AudioWriteResult Write(const float* t_Samples, const uint32 t_Frames) override
+        {
+            std::this_thread::sleep_for(1ms);
+            if (m_World.IsLost)
+            {
+                return AudioWriteResult::Lost;
+            }
+            if (m_World.IsStuck)
+            {
+                return AudioWriteResult::Timeout;
+            }
+            for (uint32 i = 0; i < t_Frames * 2; ++i)
+            {
+                m_World.Peak = Math::Max(m_World.Peak.load(), std::abs(t_Samples[i]));
+            }
+            m_World.Written += t_Frames;
+            return AudioWriteResult::Ok;
+        }
+
+        void Close() override { ++m_World.Closed; }
+
+    private:
+        FakeWorld& m_World;
+        const AudioBackend m_Backend;
+    };
+
+    bool WaitUntil(const std::function<bool()>& t_Done)
+    {
+        const auto Deadline = std::chrono::steady_clock::now() + 10s;
+        while (!t_Done())
+        {
+            if (std::chrono::steady_clock::now() > Deadline)
+            {
+                return false;
+            }
+            std::this_thread::sleep_for(1ms);
+        }
+        return true;
+    }
+
+    std::vector<float> Render(AudioEngine& t_Engine, const uint32 t_Frames)
+    {
+        std::vector<float> Out(size_t{t_Frames} * 2);
+        t_Engine.RenderOffline(Out);
+        t_Engine.CollectEnded();
+        return Out;
+    }
+
+    struct LoggerScope
+    {
+        LoggerScope() { Logger::Get().Init(); }
+    };
+} // namespace
+
+TEST_CASE("Audio backend names", "[audio][engine]")
+{
+    AudioBackend Backend = AudioBackend::Null;
+    CHECK(ParseAudioBackend("pulse", Backend));
+    CHECK(Backend == AudioBackend::Pulse);
+    CHECK_FALSE(ParseAudioBackend("Pulse", Backend));
+    CHECK_FALSE(ParseAudioBackend("", Backend));
+    CHECK(Backend == AudioBackend::Pulse);
+}
+
+TEST_CASE("An offline engine gives out voices and takes them back", "[audio][engine]")
+{
+    const LoggerScope Log;
+    AudioEngine Engine;
+    REQUIRE(Engine.Start({.Threaded = false}));
+    CHECK_FALSE(Engine.IsThreaded());
+
+    const std::shared_ptr<AudioClip> Clip = MakeConstant(1000);
+    CHECK_FALSE(Engine.Play({}).IsValid());
+    CHECK_FALSE(Engine.Play({.Clip = MakeClip({})}).IsValid());
+
+    const VoiceHandle First = Engine.Play({.Clip = Clip});
+    REQUIRE(First.IsValid());
+    CHECK(Engine.IsActive(First));
+    CHECK(Render(Engine, 999)[0] == 0.5f);
+    CHECK(Engine.IsActive(First));
+    Render(Engine, 2);
+    CHECK_FALSE(Engine.IsActive(First));
+    CHECK(Clip.use_count() == 1);
+
+    // The slot is used again with another generation, so the old handle does nothing
+    const VoiceHandle Second = Engine.Play({.Clip = Clip});
+    CHECK(Second.Index == First.Index);
+    CHECK(Second != First);
+    Engine.Stop(First, 0.0f);
+    CHECK(Render(Engine, 10)[0] == 0.5f);
+
+    SECTION("Sounds cannot take the voices of music")
+    {
+        uint32 Count = 1;
+        while (Engine.Play({.Clip = Clip, .Loop = true}).IsValid())
+        {
+            ++Count;
+        }
+        CHECK(Count == AudioMixer::SoundVoiceCount);
+        CHECK(Engine.Play({.Clip = Clip, .IsMusic = true}).IsValid());
+        CHECK(Engine.GetActiveVoiceCount() == AudioMixer::SoundVoiceCount + 1);
+
+        // A voice that is free again can be used at once
+        Engine.Stop(Second, 0.0f);
+        Render(Engine, 1);
+        CHECK(Engine.Play({.Clip = Clip}).IsValid());
+    }
+
+    SECTION("Stop frees every clip")
+    {
+        Engine.Play({.Clip = Clip, .Loop = true});
+        Engine.Stop();
+        CHECK(Clip.use_count() == 1);
+        CHECK(Engine.GetActiveVoiceCount() == 0);
+        CHECK_FALSE(Engine.IsActive(Second));
+    }
+}
+
+#if !defined(FLING_SHIPPING) && FLING_TEST_COUNT_ALLOCATIONS
+TEST_CASE("Mixing takes no memory from the heap", "[audio][engine][memory]")
+{
+    const LoggerScope Log;
+    AudioEngine Engine;
+    REQUIRE(Engine.Start({.Threaded = false}));
+    std::vector<VoiceHandle> Voices;
+    for (int i = 0; i < 20; ++i)
+    {
+        Voices.push_back(
+            Engine.Play({.Clip = MakeSine(0.1f), .Pitch = 1.0f + 0.01f * static_cast<float>(i), .Loop = true}));
+    }
+    for (const char* const File : {"Audio/DemoMusic.ogg", "Audio/DemoMenu.mp3"})
+    {
+        const auto Music = std::make_shared<AudioClip>(AssetPath(File), AudioLoadMode::Stream);
+        REQUIRE(Music->IsLoaded());
+        Engine.Play({.Clip = Music, .Loop = true, .IsMusic = true});
+    }
+    std::vector<float> Out(960);
+    const auto Frame = [&]()
+    {
+        for (const VoiceHandle Voice : Voices)
+        {
+            Engine.SetGains(Voice, {0.1f, 0.0f, 0.0f, 0.1f}, 1.0f);
+        }
+        Engine.RenderOffline(Out);
+        Engine.CollectEnded();
+    };
+    Frame();
+    Frame();
+
+    // 10 s: both streams go back to their start
+    g_Allocations = 0;
+    g_CountAllocations = true;
+    for (int i = 0; i < 1000; ++i)
+    {
+        Frame();
+    }
+    g_CountAllocations = false;
+    CHECK(g_Allocations == 0);
+}
+#endif
+
+TEST_CASE("The audio thread plays with the null device", "[audio][engine][threads]")
+{
+    const LoggerScope Log;
+    AudioEngine Engine;
+    REQUIRE(Engine.Start({.Backend = AudioBackend::Null}));
+    CHECK(Engine.IsThreaded());
+
+    const std::shared_ptr<AudioClip> Clip = MakeConstant(Rate / 20);
+    const auto Start = std::chrono::steady_clock::now();
+    const VoiceHandle Voice = Engine.Play({.Clip = Clip});
+    const VoiceHandle Loop = Engine.Play({.Clip = Clip, .Loop = true});
+    CHECK(WaitUntil(
+        [&]()
+        {
+            Engine.SetGains(Loop, {}, 1.0f);
+            Engine.CollectEnded();
+            return !Engine.IsActive(Voice);
+        }));
+    // It plays at the speed of a real device: 50 ms of sound take about 50 ms, and not no time
+    CHECK(std::chrono::steady_clock::now() - Start > 30ms);
+    CHECK(Engine.IsActive(Loop));
+
+    // Stop with a voice that plays and requests that wait
+    Engine.Play({.Clip = Clip});
+    Engine.Stop();
+    CHECK(Clip.use_count() == 1);
+    CHECK_FALSE(Engine.IsThreaded());
+
+    // It can start again
+    REQUIRE(Engine.Start({.Backend = AudioBackend::Null}));
+    CHECK(Engine.Play({.Clip = Clip}).IsValid());
+}
+
+TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][threads]")
+{
+    const LoggerScope Log;
+    FakeWorld World;
+    std::atomic<int> Asked{0};
+    AudioEngineDesc Desc;
+    Desc.MakeDevice = [&](const AudioBackend t_Backend) -> std::unique_ptr<AudioDevice>
+    {
+        ++Asked;
+        // The first one of the list is not there
+        if (Asked == 1 && t_Backend != AudioBackend::Wasapi)
+        {
+            return nullptr;
+        }
+        return std::make_unique<FakeDevice>(World, t_Backend);
+    };
+    AudioEngine Engine;
+
+    SECTION("The next one is tried, and the samples go to it")
+    {
+        REQUIRE(Engine.Start(Desc));
+        CHECK(World.Opened == 1);
+        Engine.Play({.Clip = MakeConstant(1000), .Loop = true});
+        CHECK(WaitUntil([&]() { return World.Peak > 0.4f; }));
+        Engine.Stop();
+        CHECK(World.Closed == 1);
+    }
+
+    SECTION("With no device the sounds still end on time")
+    {
+        World.CanOpen = false;
+        REQUIRE(Engine.Start(Desc));
+        CHECK(World.Opened == 0);
+        const VoiceHandle Voice = Engine.Play({.Clip = MakeConstant(1000)});
+        CHECK(WaitUntil(
+            [&]()
+            {
+                Engine.CollectEnded();
+                return !Engine.IsActive(Voice);
+            }));
+        CHECK(World.Written == 0);
+    }
+
+    SECTION("A backend that is named is the only one tried")
+    {
+        Asked = 1;
+        Desc.Backend = AudioBackend::Alsa;
+        REQUIRE(Engine.Start(Desc));
+        CHECK(World.LastBackend == static_cast<int>(AudioBackend::Alsa));
+        Engine.Stop();
+        CHECK(Asked == 2);
+    }
+
+    SECTION("A device that is lost opens again, also at another rate")
+    {
+        REQUIRE(Engine.Start(Desc));
+        const VoiceHandle Voice = Engine.Play({.Clip = MakeConstant(1000), .Loop = true});
+        CHECK(WaitUntil([&]() { return World.Written > 0; }));
+        World.SampleRate = 44100;
+        World.IsLost = true;
+        CHECK(WaitUntil([&]() { return World.Opened == 2; }));
+        World.Peak = 0.0f;
+        CHECK(WaitUntil([&]() { return World.Peak > 0.4f; }));
+        Engine.CollectEnded();
+        CHECK(Engine.IsActive(Voice));
+    }
+
+    SECTION("A device that is lost for some time does not stop the mixer")
+    {
+        REQUIRE(Engine.Start(Desc));
+        World.CanOpen = false;
+        World.IsLost = true;
+        CHECK(WaitUntil([&]() { return World.Closed == 1; }));
+        const VoiceHandle Voice = Engine.Play({.Clip = MakeConstant(1000)});
+        CHECK(WaitUntil(
+            [&]()
+            {
+                Engine.CollectEnded();
+                return !Engine.IsActive(Voice);
+            }));
+        World.CanOpen = true;
+        CHECK(WaitUntil([&]() { return World.Opened == 2; }));
+    }
+
+    SECTION("A device that takes nothing counts as lost")
+    {
+        REQUIRE(Engine.Start(Desc));
+        World.IsStuck = true;
+        CHECK(WaitUntil([&]() { return World.Opened >= 2; }));
+        World.IsStuck = false;
+        const uint64 Before = World.Written;
+        CHECK(WaitUntil([&]() { return World.Written > Before; }));
+    }
+}
