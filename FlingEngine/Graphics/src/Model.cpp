@@ -208,7 +208,8 @@ namespace Fling
     void Model::CreateBuffers()
     {
         // Under --null-render there is no GPU device. Keep the CPU vertex and index data only.
-        if (!VulkanApp::Get().HasDevice())
+        // A model with no triangle has no buffers (Vulkan has no buffer of size 0), and no pass draws it.
+        if (!VulkanApp::Get().HasDevice() || m_Indices.empty())
         {
             return;
         }
