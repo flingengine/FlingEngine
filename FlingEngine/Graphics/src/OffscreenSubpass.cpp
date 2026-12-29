@@ -51,8 +51,9 @@ namespace Fling
 
         GraphicsHelpers::CreateCommandPool(&m_CommandPool, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
 
-        // Build offscreen command buffers
-        m_OffscreenCmdBufs.resize(m_SwapChain->GetImageCount());
+        // Build offscreen command buffers: one per frame slot, not per swap chain image (a new swap chain can
+        // have more images)
+        m_OffscreenCmdBufs.resize(FrameSync::FramesInFlight);
         for (size_t i = 0; i < m_OffscreenCmdBufs.size(); ++i)
         {
             m_OffscreenCmdBufs[i] = new Fling::CommandBuffer(m_Device, m_CommandPool);
@@ -114,7 +115,7 @@ namespace Fling
                                 float DeltaTime)
     {
         // Don't use the given command buffer, instead build the OFFSCREEN command buffer
-        CommandBuffer* OffscreenCmdBuf = m_OffscreenCmdBufs[t_ActiveSwapImage];
+        CommandBuffer* OffscreenCmdBuf = m_OffscreenCmdBufs[FrameSync::Slot()];
         assert(OffscreenCmdBuf);
 
         FLING_PROFILE_SCOPE("Offscreen.Draw");
@@ -210,12 +211,12 @@ namespace Fling
 
         // The command buffer holds only draw calls and descriptor bindings, not
         // UBO data. Keep the last recording if the draw list did not change.
-        if (m_RecordedDrawListVersions[t_ActiveSwapImage] != m_DrawListVersion)
+        if (m_RecordedDrawListVersions[FrameSync::Slot()] != m_DrawListVersion)
         {
             FLING_PROFILE_SCOPE("Offscreen.RecordCommands");
             SortDraws();
             BuildOffscreenCommandBuffer(*OffscreenCmdBuf);
-            m_RecordedDrawListVersions[t_ActiveSwapImage] = m_DrawListVersion;
+            m_RecordedDrawListVersions[FrameSync::Slot()] = m_DrawListVersion;
         }
 
         m_UploadCmd = m_Uploader->Record();
@@ -822,7 +823,7 @@ namespace Fling
     {
         // The upload goes first: it copies this frame's data, after the frame before has finished
         t_CmdBuffs.emplace_back(m_UploadCmd);
-        t_CmdBuffs.emplace_back(m_OffscreenCmdBufs[t_ActiveFrameIndex]);
+        t_CmdBuffs.emplace_back(m_OffscreenCmdBufs[FrameSync::Slot()]);
         t_Deps.emplace_back(m_OffscreenSemaphores[t_CurrentFrameInFlight]);
     }
 

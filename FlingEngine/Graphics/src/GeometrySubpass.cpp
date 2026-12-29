@@ -1,6 +1,7 @@
 #include "CommandBuffer.h"
 #include "FirstPersonCamera.h"
 #include "FrameBuffer.h"
+#include "FrameSync.h"
 #include "GeometrySubpass.h"
 #include "GraphicsHelpers.h"
 #include "Lighting/DeferredLightSettings.h"
@@ -58,7 +59,8 @@ namespace Fling
 
         constexpr VkMemoryPropertyFlags HostVisible =
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-        for (size_t i = 0; i < m_SwapChain->GetImageCount(); ++i)
+        // One per frame slot, not per swap chain image: a new swap chain can have more images
+        for (uint32 i = 0; i < FrameSync::FramesInFlight; ++i)
         {
             m_LightingUboBuffers.push_back(
                 std::make_unique<TypedBuffer<Lit::LightingData>>(1, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, HostVisible));
@@ -76,7 +78,7 @@ namespace Fling
                                const RenderSnapshot& t_Snapshot,
                                float DeltaTime)
     {
-        UpdateLightingUBO(t_Snapshot, t_ActiveFrameInFlight);
+        UpdateLightingUBO(t_Snapshot, FrameSync::Slot());
 
         Lit::UBO Camera;
         Camera.projection = m_Camera->GetProjectionMatrix();
@@ -84,10 +86,10 @@ namespace Fling
         Camera.camPos = glm::vec4(m_Camera->GetPosition(), 1.0f);
         Camera.gamma = m_Camera->GetGamma();
         Camera.exposure = m_Camera->GetExposure();
-        *m_CameraUboBuffers[t_ActiveFrameInFlight]->Mapped() = Camera;
+        *m_CameraUboBuffers[FrameSync::Slot()]->Mapped() = Camera;
 
         // Final composition as one full screen triangle, which the vertex shader makes from gl_VertexIndex
-        m_Program->BindSet(t_CmdBuf.GetHandle(), m_DescriptorSets[t_ActiveFrameInFlight]);
+        m_Program->BindSet(t_CmdBuf.GetHandle(), m_DescriptorSets[FrameSync::Slot()]);
         m_GraphicsPipeline->Bind(t_CmdBuf.GetHandle());
         vkCmdDraw(t_CmdBuf.GetHandle(), 3, 1, 0, 0);
     }
@@ -97,7 +99,7 @@ namespace Fling
         assert(m_OffscreenFrameBuf);
         if (m_DescriptorSets.empty())
         {
-            m_DescriptorSets = AllocateSets(static_cast<uint32>(m_SwapChain->GetImageCount()));
+            m_DescriptorSets = AllocateSets(FrameSync::FramesInFlight);
         }
 
         // The G-buffer images that the offscreen pass wrote

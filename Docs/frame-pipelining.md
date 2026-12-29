@@ -61,8 +61,8 @@ pipelining.
 
 - A buffer that the CPU writes while recording and that a command buffer reads: put the data through
   `FrameUploader::Stage`, or keep one copy for each frame slot (`FrameSync::Slot()`): the ImGui pass and the
-  debug pass do this. A swap chain image index is not a frame slot, but the buffers that are indexed by
-  image (the lighting UBOs) are safe too: two frames in a row never get the same image.
+  debug pass do this, and so do the lighting, sky and G-buffer passes. A swap chain image index is not a frame
+  slot: a new swap chain (a VSync change) can have more images than the one a pass was made for.
 - Free a resource that a frame used (a descriptor set, a buffer) with `RetireList`: `Add` tags it with the
   current frame, `Release` frees it when `FrameSync::IsDone` says the frames that could use it are finished.
 - Writing a descriptor set that a frame in flight uses is not allowed. The few places that must do it (a
