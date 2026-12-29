@@ -9,7 +9,6 @@
 
 layout(set = 0, binding = 0) uniform sampler2D sceneColor;
 
-layout(location = 0) in vec2 inUV;
 layout(location = 0) out vec4 outColor;
 
 // An edge needs at least this contrast: an absolute value, and a part of the brightest luma around the pixel
@@ -76,15 +75,16 @@ void main()
     // Walk both ways on the line between the two pixels, until the luma there is no longer that of the edge
     vec2 texel = 1.0 / vec2(textureSize(sceneColor, 0));
     vec2 start = vec2(pixel) + 0.5 + 0.5 * across;
-    vec2 distance = vec2(0.0);
+    // How far each way got, and the luma there relative to the edge: x toward -along, y toward +along
+    vec2 walked = vec2(0.0);
     vec2 endDelta = vec2(0.0);
     for (int side = 0; side < 2; ++side)
     {
         vec2 direction = side == 0 ? -along : along;
         for (int i = 0; i < WalkSteps; ++i)
         {
-            distance[side] += WalkStep[i];
-            vec2 position = start + direction * distance[side];
+            walked[side] += WalkStep[i];
+            vec2 position = start + direction * walked[side];
             endDelta[side] = Luma(textureLod(sceneColor, position * texel, 0.0).rgb) - edgeLuma;
             if (abs(endDelta[side]) >= endThreshold)
             {
@@ -95,8 +95,8 @@ void main()
 
     // The nearer the end of the step, the more of the other side belongs in this pixel. Only on the side of the step
     // where the edge turns away from this pixel's luma
-    int nearSide = distance.x < distance.y ? 0 : 1;
-    float offset = 0.5 - distance[nearSide] / (distance.x + distance.y);
+    int nearSide = walked.x < walked.y ? 0 : 1;
+    float offset = 0.5 - walked[nearSide] / (walked.x + walked.y);
     if ((endDelta[nearSide] < 0.0) == (m - edgeLuma < 0.0))
     {
         offset = 0.0;

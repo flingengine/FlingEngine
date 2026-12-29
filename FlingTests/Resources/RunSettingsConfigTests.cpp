@@ -22,9 +22,8 @@ TEST_CASE("Run settings: the [Engine] and [Graphics] keys of an ini file reach t
     REQUIRE(FlingConfig::Get().LoadConfigFile(Path.string()));
 
     // As Engine::Startup reads them
-    const RunSettingsConfig Config =
-        RunSettingsConfig::Read([](const char* t_Key) { return FlingConfig::GetString("Engine", t_Key, ""); },
-                                [](const char* t_Key) { return FlingConfig::GetString("Graphics", t_Key, ""); });
+    const RunSettingsConfig Config = RunSettingsConfig::Read([](const char* t_Section, const char* t_Key)
+                                                             { return FlingConfig::GetString(t_Section, t_Key, ""); });
     RunSettings Settings;
     String Error;
     REQUIRE(RunSettings::Resolve(LaunchOptions{}, Config, Settings, Error));

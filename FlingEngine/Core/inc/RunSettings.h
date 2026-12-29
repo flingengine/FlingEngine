@@ -61,22 +61,21 @@ namespace Fling
         String AntiAliasing;
 
         /**
-         * Each key's text from t_GetKey, which returns the text of one [Engine] key, or empty
-         * text when the key is missing (FlingConfig::GetString("Engine", Key, "")). t_GetGraphicsKey does the
-         * same for one [Graphics] key.
+         * Each key's text from t_GetKey(Section, Key), which returns the text of one key of the config file, or
+         * empty text when the key is missing (FlingConfig::GetString(Section, Key, "")).
          */
-        template <class T_GetKey, class T_GetGraphicsKey>
-        static RunSettingsConfig Read(T_GetKey&& t_GetKey, T_GetGraphicsKey&& t_GetGraphicsKey)
+        template <class T_GetKey>
+        static RunSettingsConfig Read(T_GetKey&& t_GetKey)
         {
-            return RunSettingsConfig{.Exec = t_GetKey(ExecKey),
-                                     .SimHz = t_GetKey(SimHzKey),
-                                     .MaxFps = t_GetKey(MaxFpsKey),
-                                     .VSync = t_GetKey(VSyncKey),
-                                     .Interpolation = t_GetKey(InterpolationKey),
-                                     .FrustumCulling = t_GetKey(FrustumCullingKey),
-                                     .OcclusionCulling = t_GetKey(OcclusionCullingKey),
-                                     .GpuBlend = t_GetKey(GpuBlendKey),
-                                     .AntiAliasing = t_GetGraphicsKey(AntiAliasingKey)};
+            return RunSettingsConfig{.Exec = t_GetKey("Engine", ExecKey),
+                                     .SimHz = t_GetKey("Engine", SimHzKey),
+                                     .MaxFps = t_GetKey("Engine", MaxFpsKey),
+                                     .VSync = t_GetKey("Engine", VSyncKey),
+                                     .Interpolation = t_GetKey("Engine", InterpolationKey),
+                                     .FrustumCulling = t_GetKey("Engine", FrustumCullingKey),
+                                     .OcclusionCulling = t_GetKey("Engine", OcclusionCullingKey),
+                                     .GpuBlend = t_GetKey("Engine", GpuBlendKey),
+                                     .AntiAliasing = t_GetKey("Graphics", AntiAliasingKey)};
         }
     };
 

@@ -265,9 +265,8 @@ namespace Fling
         // The run settings: the command line, then [Engine] in the config file, then the
         // defaults. Before the headless clock, which moves by the tick length. The frame
         // cap's default needs the window (MakeWorld).
-        const RunSettingsConfig SettingsConfig =
-            RunSettingsConfig::Read([](const char* t_Key) { return FlingConfig::GetString("Engine", t_Key, ""); },
-                                    [](const char* t_Key) { return FlingConfig::GetString("Graphics", t_Key, ""); });
+        const RunSettingsConfig SettingsConfig = RunSettingsConfig::Read(
+            [](const char* t_Section, const char* t_Key) { return FlingConfig::GetString(t_Section, t_Key, ""); });
         String SettingsError;
         if (!RunSettings::Resolve(m_Options, SettingsConfig, m_Settings, SettingsError))
         {

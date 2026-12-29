@@ -911,11 +911,6 @@ namespace Fling
         }
         FrameSync::Begin(Frame);
         ApplyShaderChanges();
-        if (!m_AntiAliasing && m_AntiAliasingPass)
-        {
-            // Turned off while running: the image would take memory until a resize
-            m_AntiAliasingPass->ReleaseTarget();
-        }
         GpuProfiler::BeginFrame();
 
         // The writer thread takes the screenshot copies of the frames that are done
@@ -981,10 +976,6 @@ namespace Fling
 
             CmdBuf->Begin();
 
-            // With anti-aliasing the scene draws into the image of that pass, which then draws it into the swap
-            // chain image. Without it, everything draws into the swap chain image in the one global render pass
-            AntiAliasingSubpass* const Smoothing = m_AntiAliasing ? m_AntiAliasingPass.get() : nullptr;
-
             // Start a render pass using the global render pass settings
             VkRenderPassBeginInfo renderPassBeginInfo = Initializers::RenderPassBeginInfo();
             renderPassBeginInfo.renderPass = m_State->m_RenderPass;
@@ -996,12 +987,17 @@ namespace Fling
             renderPassBeginInfo.clearValueCount = m_State->m_SwapChainClearVals.size();
             renderPassBeginInfo.pClearValues = m_State->m_SwapChainClearVals.data();
 
+            // With anti-aliasing the scene draws into the image of that pass, which then draws it into the swap
+            // chain image. Without it, everything draws into the swap chain image in the one global render pass
+            const VkFramebuffer SmoothedFrameBuf =
+                m_AntiAliasingPass ? m_AntiAliasingPass->PrepareFrame(
+                                         m_AntiAliasing, m_State->m_SceneRenderPass, m_DepthBuffer->GetVkImageView())
+                                   : VK_NULL_HANDLE;
             VkRenderPassBeginInfo ScenePassBeginInfo = renderPassBeginInfo;
-            if (Smoothing)
+            if (SmoothedFrameBuf != VK_NULL_HANDLE)
             {
                 ScenePassBeginInfo.renderPass = m_State->m_SceneRenderPass;
-                ScenePassBeginInfo.framebuffer =
-                    Smoothing->GetSceneFrameBuffer(m_State->m_SceneRenderPass, m_DepthBuffer->GetVkImageView());
+                ScenePassBeginInfo.framebuffer = SmoothedFrameBuf;
             }
 
             vkCmdBeginRenderPass(CmdBuf->GetHandle(), &ScenePassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
@@ -1022,14 +1018,9 @@ namespace Fling
             for (RenderPipeline* Pipeline : m_RenderPipelines)
             {
                 Pipeline->Draw(*CmdBuf, FrameBuf, ImageIndex, Snapshot, DeltaTime);
-                if (Smoothing && Pipeline == m_ScenePipeline)
+                if (SmoothedFrameBuf != VK_NULL_HANDLE && Pipeline == m_ScenePipeline)
                 {
-                    CmdBuf->EndRenderPass();
-                    CmdBuf->BeginLabel(Smoothing->DebugName());
-                    Smoothing->MakeSceneReadable(*CmdBuf);
-                    vkCmdBeginRenderPass(CmdBuf->GetHandle(), &renderPassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
-                    Smoothing->Draw(*CmdBuf, ImageIndex, Snapshot, DeltaTime);
-                    CmdBuf->EndLabel();
+                    m_AntiAliasingPass->Resolve(*CmdBuf, renderPassBeginInfo);
                 }
             }
             FLING_PROFILE_COUNTER("Render.MeshesDrawn", GetCullStats().Drawn);

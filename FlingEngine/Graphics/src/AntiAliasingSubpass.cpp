@@ -31,19 +31,31 @@ namespace Fling
     AntiAliasingSubpass::~AntiAliasingSubpass()
     {
         // The device is idle
-        Destroy(m_Target);
-        m_Retired.ReleaseAll([this](const Target& t_Target) { Destroy(t_Target); });
+        DestroyAll();
         vkDestroySampler(m_Device->GetVkDevice(), m_Sampler, nullptr);
     }
 
-    VkFramebuffer AntiAliasingSubpass::GetSceneFrameBuffer(const VkRenderPass t_SceneRenderPass,
-                                                           const VkImageView t_DepthView)
+    VkFramebuffer AntiAliasingSubpass::PrepareFrame(const bool t_Enabled,
+                                                    const VkRenderPass t_SceneRenderPass,
+                                                    const VkImageView t_DepthView)
     {
-        FreeRetired();
-        if (m_Target.FrameBuffer != VK_NULL_HANDLE)
+        m_Retired.Release([this](const Target& t_Target) { Destroy(t_Target); });
+        const bool bHasTarget = m_Target.FrameBuffer != VK_NULL_HANDLE;
+        if (t_Enabled && !bHasTarget)
         {
-            return m_Target.FrameBuffer;
+            CreateTarget(t_SceneRenderPass, t_DepthView);
         }
+        else if (!t_Enabled && bHasTarget)
+        {
+            // A frame on the GPU may still read it, so it is not destroyed yet
+            m_Retired.Add(m_Target);
+            m_Target = {};
+        }
+        return m_Target.FrameBuffer;
+    }
+
+    void AntiAliasingSubpass::CreateTarget(const VkRenderPass t_SceneRenderPass, const VkImageView t_DepthView)
+    {
         const VkDevice Dev = m_Device->GetVkDevice();
         const VkExtent2D Extent = m_SwapChain->GetExtents();
         const VkFormat Format = m_SwapChain->GetImageFormat();
@@ -80,10 +92,20 @@ namespace Fling
         m_Target.Pool = m_Program->CreatePool(1);
         m_Target.Set = m_Program->AllocateSet(m_Target.Pool);
         m_Program->Write(m_Target.Set, Fxaa::Bindings{.sceneColor = SampledRef(m_Sampler, m_Target.View)});
-        return m_Target.FrameBuffer;
     }
 
-    void AntiAliasingSubpass::MakeSceneReadable(CommandBuffer& t_CmdBuf) const
+    void AntiAliasingSubpass::Resolve(CommandBuffer& t_CmdBuf, const VkRenderPassBeginInfo& t_ScreenPass)
+    {
+        const VkCommandBuffer Cmd = t_CmdBuf.GetHandle();
+        t_CmdBuf.EndRenderPass();
+        t_CmdBuf.BeginLabel(DebugName());
+        MakeSceneReadable(Cmd);
+        vkCmdBeginRenderPass(Cmd, &t_ScreenPass, VK_SUBPASS_CONTENTS_INLINE);
+        DrawTriangle(Cmd);
+        t_CmdBuf.EndLabel();
+    }
+
+    void AntiAliasingSubpass::MakeSceneReadable(const VkCommandBuffer t_Cmd) const
     {
         VkImageMemoryBarrier ToRead = {};
         ToRead.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -94,7 +116,7 @@ namespace Fling
         ToRead.srcQueueFamilyIndex = ToRead.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         ToRead.image = m_Target.Image;
         ToRead.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        vkCmdPipelineBarrier(t_CmdBuf.GetHandle(),
+        vkCmdPipelineBarrier(t_Cmd,
                              VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                              VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                              0,
@@ -111,10 +133,14 @@ namespace Fling
                                    const RenderSnapshot& t_Snapshot,
                                    const float DeltaTime)
     {
-        const VkCommandBuffer Cmd = t_CmdBuf.GetHandle();
-        m_Program->BindSet(Cmd, m_Target.Set);
-        m_GraphicsPipeline->Bind(Cmd);
-        vkCmdDraw(Cmd, 3, 1, 0, 0);
+        DrawTriangle(t_CmdBuf.GetHandle());
+    }
+
+    void AntiAliasingSubpass::DrawTriangle(const VkCommandBuffer t_Cmd) const
+    {
+        m_Program->BindSet(t_Cmd, m_Target.Set);
+        m_GraphicsPipeline->Bind(t_Cmd);
+        vkCmdDraw(t_Cmd, 3, 1, 0, 0);
     }
 
     void AntiAliasingSubpass::CreateGraphicsPipeline()
@@ -124,27 +150,16 @@ namespace Fling
 
     void AntiAliasingSubpass::OnSwapchainResized()
     {
-        // The device is idle
-        Destroy(m_Target);
-        m_Target = {};
-        m_Retired.ReleaseAll([this](const Target& t_Target) { Destroy(t_Target); });
+        DestroyAll();
         m_GlobalRenderPass = VulkanApp::Get().GetState().m_RenderPass;
         CreateGraphicsPipeline();
     }
 
-    void AntiAliasingSubpass::ReleaseTarget()
+    void AntiAliasingSubpass::DestroyAll()
     {
-        FreeRetired();
-        if (m_Target.FrameBuffer != VK_NULL_HANDLE)
-        {
-            m_Retired.Add(m_Target);
-            m_Target = {};
-        }
-    }
-
-    void AntiAliasingSubpass::FreeRetired()
-    {
-        m_Retired.Release([this](const Target& t_Target) { Destroy(t_Target); });
+        Destroy(m_Target);
+        m_Target = {};
+        m_Retired.ReleaseAll([this](const Target& t_Target) { Destroy(t_Target); });
     }
 
     void AntiAliasingSubpass::Destroy(const Target& t_Target) const

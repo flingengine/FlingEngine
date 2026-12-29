@@ -761,7 +761,7 @@ out under `NDEBUG` or `FLING_SHIPPING`; `SimulationCheck` compiles out only unde
 ## 9. Settings and command line
 
 `RunSettings` (`Core/inc/RunSettings.h`) is read once at startup with one precedence:
-flag, then `[Engine]` in `Config/EngineConf.ini`, then default. Every key in the file is
+flag, then `[Engine]` in `Config/EngineConf.ini` (`[Graphics]` for anti-aliasing), then default. Every key in the file is
 checked in every run, even when a flag wins. A bad value exits with code 3 and names the
 flag or key. The startup line `Run settings: ...` names each value and its source.
 

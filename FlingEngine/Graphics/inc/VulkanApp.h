@@ -172,7 +172,6 @@ namespace Fling
          * Main (render) thread only.
          */
         void SetAntiAliasing(const bool t_On) { m_AntiAliasing = t_On; }
-        bool GetAntiAliasing() const { return m_AntiAliasing; }
 
         /**
          * GPU blend on or off (RunSettings::GpuBlend) for the next frame. On: the matrix of a mesh that moves

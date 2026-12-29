@@ -181,25 +181,20 @@ TEST_CASE("Run settings: the command line wins over the config file, which wins 
 
 TEST_CASE("Run settings: every config key is read by its name", "[RunSettings]")
 {
-    const std::map<String, String> File{{"Exec", "inline"},
-                                        {"SimHz", "60"},
-                                        {"MaxFps", "90"},
-                                        {"VSync", "off"},
-                                        {"Interpolation", "off"},
-                                        {"FrustumCulling", "off"},
-                                        {"OcclusionCulling", "off"},
-                                        {"PresentMode", "mailbox"}};
-    const std::map<String, String> Graphics{{"AntiAliasing", "off"}};
+    const std::map<std::pair<String, String>, String> File{{{"Engine", "Exec"}, "inline"},
+                                                           {{"Engine", "SimHz"}, "60"},
+                                                           {{"Engine", "MaxFps"}, "90"},
+                                                           {{"Engine", "VSync"}, "off"},
+                                                           {{"Engine", "Interpolation"}, "off"},
+                                                           {{"Engine", "FrustumCulling"}, "off"},
+                                                           {{"Engine", "OcclusionCulling"}, "off"},
+                                                           {{"Engine", "PresentMode"}, "mailbox"},
+                                                           {{"Graphics", "AntiAliasing"}, "off"}};
     const RunSettingsConfig Config = RunSettingsConfig::Read(
-        [&File](const char* t_Key)
+        [&File](const char* t_Section, const char* t_Key)
         {
-            const auto Found = File.find(t_Key);
+            const auto Found = File.find({t_Section, t_Key});
             return Found != File.end() ? Found->second : String();
-        },
-        [&Graphics](const char* t_Key)
-        {
-            const auto Found = Graphics.find(t_Key);
-            return Found != Graphics.end() ? Found->second : String();
         });
     REQUIRE(Config.Exec == "inline");
     REQUIRE(Config.SimHz == "60");

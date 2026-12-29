@@ -9,12 +9,12 @@ namespace Fling
     /**
      * Anti-aliasing as a post-process (FXAA, Assets/Shaders/PostProcess/fxaa.frag). See Skills/shaders.md.
      *
-     * The scene pipeline draws into a color image that this pass owns, in a render pass that is compatible with the
-     * global one. Then this pass draws one full screen triangle into the swap chain image, in the global render pass.
-     * The editor UI draws after it, so its text stays sharp.
+     * In each frame: PrepareFrame gives the framebuffer that the scene draws into, a color image that this pass owns.
+     * After the scene, Resolve draws that image into the swap chain image with one full screen triangle. What draws
+     * after Resolve, the editor UI, stays sharp.
      *
-     * The image is made when the first frame needs it, and freed when anti-aliasing is turned off. It has no history:
-     * the pixels of a frame come from that frame only.
+     * The image exists only while anti-aliasing is on. There is no history: the pixels of a frame come from that
+     * frame only.
      *
      * VulkanApp owns it, not a RenderPipeline, because it sits between two render passes.
      */
@@ -28,28 +28,31 @@ namespace Fling
         ~AntiAliasingSubpass() override;
 
         /**
-         * The framebuffer that the scene draws into: this pass's color image and t_DepthView.
+         * Call once in each frame, before the scene is recorded. It makes the color image when anti-aliasing is
+         * turned on, and frees it when the frames that used it are done after it is turned off.
          *
+         * @param t_Enabled         Whether this frame has anti-aliasing
          * @param t_SceneRenderPass Compatible with the global render pass. It leaves the color image in
          *                          COLOR_ATTACHMENT_OPTIMAL.
+         * @param t_DepthView       The depth attachment of the scene
+         * @return The framebuffer for the scene, or VK_NULL_HANDLE when t_Enabled is false: the scene then draws
+         *         into the swap chain image, and Resolve must not be called.
          */
-        VkFramebuffer GetSceneFrameBuffer(VkRenderPass t_SceneRenderPass, VkImageView t_DepthView);
+        VkFramebuffer PrepareFrame(bool t_Enabled, VkRenderPass t_SceneRenderPass, VkImageView t_DepthView);
 
-        /** Record, between the two render passes, that the fragment shader reads what the scene wrote. */
-        void MakeSceneReadable(CommandBuffer& t_CmdBuf) const;
+        /**
+         * End the render pass of the scene, begin t_ScreenPass, and draw the smoothed scene into it. t_ScreenPass
+         * stays open, for what draws over the scene.
+         */
+        void Resolve(CommandBuffer& t_CmdBuf, const VkRenderPassBeginInfo& t_ScreenPass);
 
+        /** The full screen triangle only, which Resolve records */
         void Draw(CommandBuffer& t_CmdBuf,
                   uint32 t_ActiveFrameInFlight,
                   const RenderSnapshot& t_Snapshot,
                   float DeltaTime) override;
 
         const char* DebugName() const override { return "AntiAliasing"; }
-
-        /**
-         * For a frame without anti-aliasing: retire the color image, its framebuffer and its descriptor set. They are
-         * freed by a later call, when the frames that used them are done. Call it for each such frame.
-         */
-        void ReleaseTarget();
 
         void CreateGraphicsPipeline() override;
 
@@ -69,8 +72,12 @@ namespace Fling
             VkDescriptorSet Set = VK_NULL_HANDLE;
         };
 
+        void CreateTarget(VkRenderPass t_SceneRenderPass, VkImageView t_DepthView);
         void Destroy(const Target& t_Target) const;
-        void FreeRetired();
+        /** Destroy the current target and the retired ones. The device must be idle. */
+        void DestroyAll();
+        void MakeSceneReadable(VkCommandBuffer t_Cmd) const;
+        void DrawTriangle(VkCommandBuffer t_Cmd) const;
 
         VkRenderPass m_GlobalRenderPass = VK_NULL_HANDLE;
 
