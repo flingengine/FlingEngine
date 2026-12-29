@@ -1,10 +1,12 @@
 #include "EditorWidgets.h"
+#include "FlingPaths.h"
 #include "Strings/String.h"
 
 #include <algorithm>
 #include <cstring>
 #include <imgui.h>
 #include <string>
+#include <system_error>
 
 namespace Fling
 {
@@ -152,6 +154,22 @@ namespace Fling
             return false;
         }
     } // namespace
+
+    bool ToAssetPath(const std::filesystem::path& t_File, String& t_OutPath)
+    {
+        // Absolute, because the Assets folder of a shipping build is a relative path
+        std::error_code Error;
+        const std::filesystem::path Assets =
+            std::filesystem::absolute(PathFromUtf8(FlingPaths::EngineAssetsDir()), Error).lexically_normal();
+        const std::filesystem::path Relative = t_File.lexically_normal().lexically_relative(Assets);
+        if (Error || Relative.empty() || Relative == "." || *Relative.begin() == "..")
+        {
+            return false;
+        }
+        const std::u8string Text = Relative.generic_u8string();
+        t_OutPath.assign(Text.begin(), Text.end());
+        return true;
+    }
 
     const EditorWidgets::DrawFn* EditorWidgets::Find(const TypeHash hash) const
     {
