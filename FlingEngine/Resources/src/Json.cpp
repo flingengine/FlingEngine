@@ -88,7 +88,8 @@ namespace Fling
 
         try
         {
-            ifs >> m_Impl->data;
+            // Not operator>>: it stops after the first value and ignores the rest of the file
+            m_Impl->data = nlohmann::json::parse(ifs);
             return true;
         }
         catch (const std::exception& e)

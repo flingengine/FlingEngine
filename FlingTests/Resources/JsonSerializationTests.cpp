@@ -4,6 +4,7 @@
 
 #include <catch2/catch_all.hpp>
 #include <filesystem>
+#include <fstream>
 
 using Fling::String;
 using Fling::StringView;
@@ -189,3 +190,19 @@ TEST_CASE("Fling::Json reports a file that could not be written", "[json]")
     CHECK_FALSE(Doc.SaveToFile("/dev/full"));
 }
 #endif
+
+TEST_CASE("Fling::Json does not load a file with text after the value", "[json]")
+{
+    InitLogger();
+    const std::filesystem::path Path = std::filesystem::temp_directory_path() / "FlingJsonTrailing.json";
+    {
+        std::ofstream File(Path);
+        // One brace too many ends the document early
+        File << R"({"a": 1}}, "b": 2})";
+    }
+
+    Fling::Json Loaded;
+    CHECK_FALSE(Loaded.LoadFromFile(Fling::PathToUtf8(Path)));
+    CHECK(Loaded.IsNull());
+    std::filesystem::remove(Path);
+}
