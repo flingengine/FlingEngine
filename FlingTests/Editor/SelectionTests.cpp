@@ -6,6 +6,7 @@
 #include "EditorWidgets.h"
 #include "EntityEditorPanel.h"
 #include "Game.h"
+#include "HierarchyUtil.h"
 #include "Logger.h"
 #include "World.h"
 #include "WorldOutlinePanel.h"
@@ -59,9 +60,16 @@ namespace
         {
             const ImGuiWindow* Window = ImGui::FindWindowByName(t_Window);
             REQUIRE(Window != nullptr);
+            INFO("Window " << t_Window);
+            REQUIRE(TryClick(Window, t_Item));
+        }
+
+        /** As Click. False if the window has no such item. */
+        bool TryClick(const ImGuiWindow* Window, const ImGuiID t_Item, const float t_X = 80.0f)
+        {
             for (float Y = Window->Pos.y + 4.0f; Y < Window->Pos.y + Window->Size.y; Y += 4.0f)
             {
-                ImGui::GetIO().AddMousePosEvent(Window->Pos.x + 80.0f, Y);
+                ImGui::GetIO().AddMousePosEvent(Window->Pos.x + t_X, Y);
                 Frame();
                 if (ImGui::GetCurrentContext()->HoveredIdPreviousFrame == t_Item)
                 {
@@ -70,10 +78,10 @@ namespace
                     ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
                     Frame();
                     Frame();
-                    return;
+                    return true;
                 }
             }
-            FAIL("No item under the mouse in " << t_Window);
+            return false;
         }
 
         EntityStorage Storage;
@@ -187,4 +195,54 @@ TEST_CASE("Editor: a number being typed does not go to the next selected entity"
     const Transform& Typed = Ui.Storage.Get<Transform>(Alpha);
     INFO("Alpha " << Typed.Position.x << " " << Typed.Position.y << " " << Typed.Position.z);
     CHECK((Typed.Position != Before.Position || Typed.Rotation != Before.Rotation || Typed.Scale != Before.Scale));
+}
+
+TEST_CASE("Editor: the Entity Editor keeps Parent and Children in step", "[editor]")
+{
+    Logger::Get().Init();
+    Logger::GetCurrentConsole()->set_level(spdlog::level::off);
+    Logger::GetCurrentLogFile()->set_level(spdlog::level::off);
+    const std::shared_ptr<World> Level = std::make_shared<World>(std::make_shared<EmptyGame>());
+    REQUIRE(Level->Init());
+    EditorWidgets Widgets;
+
+    Panels Ui;
+    Ui.Editor.SetWorld(Level, &Widgets);
+    const Entity Root = MakeNamed(Ui.Storage, "Root");
+    const Entity Child = MakeNamed(Ui.Storage, "Child");
+    REQUIRE(HierarchyUtil::SetParent(Ui.Storage, Child, Root));
+
+    const auto RemoveButton = [](const char* t_Type)
+    {
+        return ImHashStr("-", 0, ImHashStr(t_Type, 0, ImGui::FindWindowByName("Entity Editor")->ID));
+    };
+    const auto Select = [&Ui](const Entity t_Entity)
+    {
+        Ui.Outline.SetSelectedEntity(t_Entity);
+        Ui.Frame();
+        Ui.Frame();
+    };
+
+    SECTION("Removing Parent detaches the child")
+    {
+        Select(Child);
+        REQUIRE(Ui.TryClick(ImGui::FindWindowByName("Entity Editor"), RemoveButton("Parent"), 14.0f));
+        CHECK_FALSE(Ui.Storage.Has<Parent>(Child));
+        CHECK_FALSE(Ui.Storage.Has<Children>(Root));
+    }
+    SECTION("Children has no remove button")
+    {
+        Select(Root);
+        CHECK_FALSE(Ui.TryClick(ImGui::FindWindowByName("Entity Editor"), RemoveButton("Children"), 14.0f));
+        CHECK(Ui.Storage.Has<Children>(Root));
+    }
+    SECTION("Parent is not a component to add")
+    {
+        Select(Root);
+        Ui.Click("Entity Editor", ImGui::FindWindowByName("Entity Editor")->GetID("+ Add Component"));
+        REQUIRE(ImGui::GetCurrentContext()->OpenPopupStack.Size == 1);
+        const ImGuiWindow* Popup = ImGui::GetCurrentContext()->OpenPopupStack[0].Window;
+        CHECK_FALSE(Ui.TryClick(Popup, ImHashStr("Parent", 0, Popup->ID), 20.0f));
+        CHECK_FALSE(Ui.Storage.Has<Parent>(Root));
+    }
 }

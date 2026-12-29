@@ -1,7 +1,9 @@
 #include "Components/Name.hpp"
+#include "Components/Transform.h"
 #include "EditorWidgets.h"
 #include "EntityEditorPanel.h"
 #include "FlingTypes.h"
+#include "HierarchyUtil.h"
 #include "Strings/String.h"
 #include "World.h"
 
@@ -109,8 +111,10 @@ namespace Fling
 
                 if (!type.Has || !type.Has(t_Reg, t_Entity))
                 {
-                    // Transient types are runtime data that systems add, not something to author
-                    if (!type.Transient)
+                    // Transient types are runtime data that systems add, not something to author.
+                    // A Parent is set in the World Outline: without a parent it stops the
+                    // Transform system from updating the entity
+                    if (!type.Transient && type.Name != Parent::Component.Name)
                     {
                         missing.push_back(&type);
                     }
@@ -119,7 +123,8 @@ namespace Fling
 
                 ImGui::PushID(type.Name.c_str());
 
-                if (type.Remove)
+                // HierarchyUtil makes Children from the Parent links, so only they are removed
+                if (type.Remove && type.Name != Children::Component.Name)
                 {
                     // A component that another one on the entity requires stays until that one is removed
                     const TypeDesc* RequiredBy = OwningWorld->GetTypes().RequiredBy(t_Reg, t_Entity, type);
@@ -133,7 +138,14 @@ namespace Fling
                     }
                     if (bRemove)
                     {
-                        type.Remove(t_Reg, t_Entity);
+                        if (type.Name == Parent::Component.Name)
+                        {
+                            HierarchyUtil::Detach(t_Reg, t_Entity);
+                        }
+                        else
+                        {
+                            type.Remove(t_Reg, t_Entity);
+                        }
                         ImGui::PopID();
                         continue; // Early out to avoid touching the just-removed component
                     }
