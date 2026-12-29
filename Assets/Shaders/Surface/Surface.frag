@@ -61,6 +61,11 @@ vec3 PerturbNormal(const SurfaceInput i, const vec3 tangentNormal)
     vec2 st2 = dFdy(i.UV);
 
     vec3 N = i.Normal;
+    // A mesh with no texture coordinates has the same UV at each corner, so it has no tangent frame
+    if (st1.s * st2.t - st2.s * st1.t == 0.0)
+    {
+        return normalize(N);
+    }
     vec3 T = normalize(q1 * st2.t - q2 * st1.t);
     vec3 B = -normalize(cross(N, T));
     mat3 TBN = mat3(T, B, N);
