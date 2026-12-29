@@ -1,9 +1,9 @@
 #pragma once
 
 #include "BuildConfig.h"
+#include "CoreAPI.h"
 #include "LaunchOptions.h"
 #include "Platform.h"
-#include "Singleton.hpp"
 
 #define SPDLOG_TRACE_ON
 #define SPDLOG_DEBUG_ON
@@ -24,16 +24,24 @@ namespace Fling
      * Singleton class that allows logging to the console as well as async to a file.
      * 			Use the defines to actually log strings out.
      */
-    class Logger : public Singleton<Logger>
+    class Logger
     {
     public:
-        virtual void Init() override;
+        /** The one Logger. */
+        CORE_API static Logger& Get();
+
+        Logger(const Logger&) = delete;
+        Logger& operator=(const Logger&) = delete;
+        Logger(Logger&&) = delete;
+        Logger& operator=(Logger&&) = delete;
+
+        void Init();
 
         /**
          * Write all queued log lines and stop the log thread. Call this last in
          * shutdown. Init can start the logger again.
          */
-        virtual void Shutdown() override;
+        void Shutdown();
 
         /**
          * Set the format of the console and file logs. Call this before Init. Json
@@ -60,6 +68,9 @@ namespace Fling
         static std::shared_ptr<spdlog::logger> m_FileLog;
 
         static LogFormat m_Format;
+
+    private:
+        Logger() = default;
     };
 
 } // namespace Fling

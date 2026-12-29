@@ -1162,7 +1162,6 @@ namespace Fling
             Localization::SetActive(nullptr);
             ResourceManager::Get().Shutdown();
             FlingConfig::Get().Shutdown();
-            Timing::Get().Shutdown();
 
             if (!m_Options.NullRender && m_World)
             {

@@ -186,7 +186,7 @@ This is what makes a move work.
 
 - **Now:** separate executables, incremental static builds, and fast restart
   of child instances.
-- **Later:** after `Singleton<T>::Get()` moves out of headers (module-split
+- **Later:** after the modules build as shared libraries (module-split
   locked decision 5), `<Name>Runtime` becomes a shared library in editor builds
   only. The editor watches the build output, copies the library to a unique
   name (Windows locks loaded DLLs), unloads the old one, loads the new one, and
