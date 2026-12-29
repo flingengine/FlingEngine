@@ -45,6 +45,7 @@ namespace Fling
         constexpr StringView FrustumCullingFlag = "frustum-culling";
         constexpr StringView OcclusionCullingFlag = "occlusion-culling";
         constexpr StringView GpuBlendFlag = "gpu-blend";
+        constexpr StringView AntiAliasingFlag = "anti-aliasing";
         constexpr StringView DrawCollidersFlag = "draw-colliders";
         constexpr StringView ThreadJitterFlag = "thread-jitter";
         /**
@@ -496,6 +497,17 @@ namespace Fling
                 return false;
             }
             t_Out.Exec = Mode;
+        }
+
+        if (const std::optional<StringView> Value = t_CmdLine.GetValueAsString(AntiAliasingFlag))
+        {
+            AntiAliasingMethod Method = AntiAliasingMethod::Off;
+            if (!ParseAntiAliasingMethod(*Value, Method))
+            {
+                t_OutError = "--anti-aliasing must be off, fxaa, or fxaa-fast, not '" + String(*Value) + "'";
+                return false;
+            }
+            t_Out.AntiAliasing = Method;
         }
 
         if (!ReadOptionalUint32(t_CmdLine, SimHzFlag, t_Out.SimHz, t_OutError) ||

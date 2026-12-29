@@ -266,8 +266,8 @@ namespace Fling
         // The run settings: the command line, then [Engine] in the config file, then the
         // defaults. Before the headless clock, which moves by the tick length. The frame
         // cap's default needs the window (MakeWorld).
-        const RunSettingsConfig SettingsConfig =
-            RunSettingsConfig::Read([](const char* t_Key) { return FlingConfig::GetString("Engine", t_Key, ""); });
+        const RunSettingsConfig SettingsConfig = RunSettingsConfig::Read(
+            [](const char* t_Section, const char* t_Key) { return FlingConfig::GetString(t_Section, t_Key, ""); });
         String SettingsError;
         if (!RunSettings::Resolve(m_Options, SettingsConfig, m_Settings, SettingsError))
         {
@@ -864,6 +864,7 @@ namespace Fling
         VulkanApp::Get().SetFrustumCulling(m_Controls->FrustumCulling());
         VulkanApp::Get().SetOcclusionCulling(m_Controls->OcclusionCulling());
         VulkanApp::Get().SetGpuBlend(m_Controls->GpuBlend());
+        VulkanApp::Get().SetAntiAliasing(m_Controls->AntiAliasing());
         // A profile capture has the counts too
         VulkanApp::Get().SetGpuCullStats(m_Controls->GpuCullStats() || Profiler::IsCapturing());
         FLING_PROFILE_SCOPE("Frame.Present");

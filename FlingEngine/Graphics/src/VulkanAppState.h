@@ -15,6 +15,8 @@ namespace Fling
     struct VulkanApp::State
     {
         VkRenderPass m_RenderPass = VK_NULL_HANDLE;
+        /** As m_RenderPass, but the color image stays an attachment: for the scene that anti-aliasing reads */
+        VkRenderPass m_SceneRenderPass = VK_NULL_HANDLE;
         std::vector<VkFramebuffer> m_SwapChainFrameBuffers;
         std::vector<VkClearValue> m_SwapChainClearVals = std::vector<VkClearValue>(2);
         VkPipelineStageFlags m_WaitStages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;

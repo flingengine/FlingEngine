@@ -133,6 +133,32 @@ namespace Fling
             return true;
         }
 
+        /** As PickNumber, for [Graphics] AntiAliasing. */
+        bool PickAntiAliasing(const std::optional<AntiAliasingMethod>& t_Flag,
+                              const StringView t_ConfigText,
+                              AntiAliasingMethod& t_Out,
+                              SettingSource& t_OutSource,
+                              String& t_OutError)
+        {
+            if (!t_ConfigText.empty())
+            {
+                if (!ParseAntiAliasingMethod(t_ConfigText, t_Out))
+                {
+                    t_OutError = "[Graphics] " + String(RunSettingsConfig::AntiAliasingKey) +
+                                 " in EngineConf.ini must be off, fxaa, or fxaa-fast, not '" + String(t_ConfigText) +
+                                 "'";
+                    return false;
+                }
+                t_OutSource = SettingSource::Config;
+            }
+            if (t_Flag)
+            {
+                t_Out = *t_Flag;
+                t_OutSource = SettingSource::CommandLine;
+            }
+            return true;
+        }
+
         const char* OnOffName(const bool t_On)
         {
             return t_On ? "on" : "off";
@@ -210,6 +236,11 @@ namespace Fling
                        t_Out.GpuBlend,
                        t_Out.GpuBlendSource,
                        t_OutError) ||
+            !PickAntiAliasing(t_Options.AntiAliasing,
+                              t_Config.AntiAliasing,
+                              t_Out.AntiAliasing,
+                              t_Out.AntiAliasingSource,
+                              t_OutError) ||
             !PickOnOff(t_Options.DrawColliders,
                        t_Config.DrawColliders,
                        Keys::DrawCollidersKey,
@@ -242,6 +273,10 @@ namespace Fling
         if (t_Options.NullRender && t_Options.GpuBlend)
         {
             t_Out.Ignored.push_back("--gpu-blend does nothing with --null-render: nothing is drawn");
+        }
+        if (t_Options.NullRender && t_Options.AntiAliasing)
+        {
+            t_Out.Ignored.push_back("--anti-aliasing does nothing with --null-render: nothing is drawn");
         }
         if (t_Options.NullRender && t_Options.DrawColliders)
         {
@@ -313,7 +348,8 @@ namespace Fling
                OnOffName(Interpolation) + " (" + SettingSourceName(InterpolationSource) + "), frustum culling " +
                OnOffName(FrustumCulling) + " (" + SettingSourceName(FrustumCullingSource) + "), occlusion culling " +
                OnOffName(OcclusionCulling) + " (" + SettingSourceName(OcclusionCullingSource) + "), gpu blend " +
-               OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + "), draw colliders " +
+               OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + "), anti-aliasing " +
+               AntiAliasingMethodName(AntiAliasing) + " (" + SettingSourceName(AntiAliasingSource) + "), draw colliders " +
                OnOffName(DrawColliders) + " (" + SettingSourceName(DrawCollidersSource) + ")";
     }
 

@@ -55,6 +55,15 @@ fling_add_shaders(Graphics
 		"${FLING_ENGINE_SHADER_DIR}/Glow/composite.frag"
 )
 
+# The anti-aliasing of the lit picture, on the same full screen triangle
+fling_add_shaders(Graphics
+	BASE_DIR "${FLING_ENGINE_SHADER_DIR}"
+	PROGRAM PostProcess/fxaa
+	SOURCES
+		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.vert"
+		"${FLING_ENGINE_SHADER_DIR}/PostProcess/fxaa.frag"
+)
+
 # The surface of a material that names none, and the one that is drawn when a surface does not compile.
 # The header of the default surface has the set 0 that every surface shares.
 fling_add_surfaces(Graphics

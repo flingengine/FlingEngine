@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AntiAliasingMethod.h"
 #include "Ecs/EntityStorage.h"
 #include "FlingTypes.h"
 #include "GraphicsAPI.h"
@@ -55,6 +56,7 @@ namespace Fling
     class IDebugUI;
     class OffscreenSubpass;
     class FrameCapturer;
+    class AntiAliasingSubpass;
 
     /**
      * Core rendering functionality of the Fling Engine. Controls what Render pipelines
@@ -170,6 +172,13 @@ namespace Fling
         float GetGlowStrength() const { return m_GlowStrength; }
 
         /**
+         * How to soften the edges of the scene (RunSettings::AntiAliasing), from the next frame on. A post-process
+         * does it before the editor UI is drawn. Engine::Present calls it before every frame. Main (render) thread
+         * only.
+         */
+        void SetAntiAliasing(const AntiAliasingMethod t_Method) { m_AntiAliasing = t_Method; }
+
+        /**
          * GPU blend on or off (RunSettings::GpuBlend) for the next frame. On: the matrix of a mesh that moves
          * between two ticks is made by the occlusion culling pass (so that needs to be on and supported); off:
          * the CPU makes it. The mesh pass holds the value; Engine::Present calls it before every frame.
@@ -282,6 +291,15 @@ namespace Fling
 
         /** @see SetGlowStrength */
         float m_GlowStrength = 0.3f;
+
+        /** @see SetAntiAliasing */
+        AntiAliasingMethod m_AntiAliasing = AntiAliasingMethod::Fxaa;
+
+        /** Null without a DEFERRED pipeline, which is what it reads. */
+        std::unique_ptr<AntiAliasingSubpass> m_AntiAliasingPass;
+
+        /** The DEFERRED pipeline, which anti-aliasing follows. Owned by m_RenderPipelines. */
+        RenderPipeline* m_ScenePipeline = nullptr;
 
         /** Keep a vector of command buffers that we want to use so that we can have one for each active frame */
         std::vector<CommandBuffer*> m_DrawCmdBuffers;

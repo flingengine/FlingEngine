@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AntiAliasingMethod.h"
 #include "CoreAPI.h"
 #include "ExecMode.h"
 #include "FlingTypes.h"
@@ -33,8 +34,8 @@ namespace Fling
     CORE_API const char* SettingSourceName(SettingSource t_Source);
 
     /**
-     * The text of the [Engine] keys that RunSettings reads. Empty text (the key is not in the
-     * file, or has no value) means that the default applies.
+     * The text of the config keys that RunSettings reads: [Engine] keys, and [Graphics] AntiAliasing.
+     * Empty text (the key is not in the file, or has no value) means that the default applies.
      */
     struct RunSettingsConfig
     {
@@ -47,6 +48,8 @@ namespace Fling
         static constexpr const char* FrustumCullingKey = "FrustumCulling";
         static constexpr const char* OcclusionCullingKey = "OcclusionCulling";
         static constexpr const char* GpuBlendKey = "GpuBlend";
+        /** In [Graphics], not [Engine]. */
+        static constexpr const char* AntiAliasingKey = "AntiAliasing";
         static constexpr const char* DrawCollidersKey = "DrawColliders";
 
         String Exec;
@@ -57,32 +60,34 @@ namespace Fling
         String FrustumCulling;
         String OcclusionCulling;
         String GpuBlend;
+        String AntiAliasing;
         String DrawColliders;
 
         /**
-         * Each key's text from t_GetKey, which returns the text of one [Engine] key, or empty
-         * text when the key is missing (FlingConfig::GetString("Engine", Key, "")).
+         * Each key's text from t_GetKey(Section, Key), which returns the text of one key of the config file, or
+         * empty text when the key is missing (FlingConfig::GetString(Section, Key, "")).
          */
         template <class T_GetKey>
         static RunSettingsConfig Read(T_GetKey&& t_GetKey)
         {
-            return RunSettingsConfig{.Exec = t_GetKey(ExecKey),
-                                     .SimHz = t_GetKey(SimHzKey),
-                                     .MaxFps = t_GetKey(MaxFpsKey),
-                                     .VSync = t_GetKey(VSyncKey),
-                                     .Interpolation = t_GetKey(InterpolationKey),
-                                     .FrustumCulling = t_GetKey(FrustumCullingKey),
-                                     .OcclusionCulling = t_GetKey(OcclusionCullingKey),
-                                     .GpuBlend = t_GetKey(GpuBlendKey),
-                                     .DrawColliders = t_GetKey(DrawCollidersKey)};
+            return RunSettingsConfig{.Exec = t_GetKey("Engine", ExecKey),
+                                     .SimHz = t_GetKey("Engine", SimHzKey),
+                                     .MaxFps = t_GetKey("Engine", MaxFpsKey),
+                                     .VSync = t_GetKey("Engine", VSyncKey),
+                                     .Interpolation = t_GetKey("Engine", InterpolationKey),
+                                     .FrustumCulling = t_GetKey("Engine", FrustumCullingKey),
+                                     .OcclusionCulling = t_GetKey("Engine", OcclusionCullingKey),
+                                     .GpuBlend = t_GetKey("Engine", GpuBlendKey),
+                                     .AntiAliasing = t_GetKey("Graphics", AntiAliasingKey),
+                                     .DrawColliders = t_GetKey("Engine", DrawCollidersKey)};
         }
     };
 
     /**
      * The settings that decide how a run ticks and shows its frames, resolved once at startup,
-     * each with one precedence: the command line, then [Engine] in the config file, then the
-     * default. Every key that is in the file is checked, also when a flag wins over it, so a
-     * typo in EngineConf.ini is an error in every run.
+     * each with one precedence: the command line, then the config file ([Engine], or [Graphics]
+     * for AntiAliasing), then the default. Every key that is in the file is checked, also when a flag wins over it, so
+     * a typo in EngineConf.ini is an error in every run.
      *
      * | Setting | Key | Flag | Default |
      * | --- | --- | --- | --- |
@@ -94,12 +99,13 @@ namespace Fling
      * | FrustumCulling | [Engine] FrustumCulling | --frustum-culling | on |
      * | OcclusionCulling | [Engine] OcclusionCulling | --occlusion-culling | on |
      * | GpuBlend | [Engine] GpuBlend | --gpu-blend | on |
+     * | AntiAliasing | [Graphics] AntiAliasing | --anti-aliasing | fxaa; off, fxaa or fxaa-fast |
      * | DrawColliders | [Engine] DrawColliders | --draw-colliders | off |
      *
      * The values here do not change after startup. The GPU Options window changes VSync, the
-     * frame cap, the simulation rate, interpolation, frustum culling and occlusion culling while the game runs;
-     * RunControls holds those live values, starting from these. Edit mode in the editor always runs on one thread,
-     * whatever Exec says.
+     * frame cap, the simulation rate, interpolation, frustum culling, occlusion culling and anti-aliasing while the
+     * game runs; RunControls holds those live values, starting from these. Edit mode in the editor always runs on one
+     * thread, whatever Exec says.
      */
     struct RunSettings
     {
@@ -154,6 +160,10 @@ namespace Fling
          */
         bool GpuBlend = true;
         SettingSource GpuBlendSource = SettingSource::Default;
+
+        /** How the renderer softens the edges of the scene (AntiAliasingMethod). Presentation only. */
+        AntiAliasingMethod AntiAliasing = AntiAliasingMethod::Fxaa;
+        SettingSource AntiAliasingSource = SettingSource::Default;
 
         /**
          * Draw the wireframe of each physics collider (DebugDrawSettings::Colliders). Presentation
