@@ -69,7 +69,7 @@ namespace Fling
                                        /* Usage */ VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                            VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                                        /* Props */ VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                       /* Flags */ 0,
+                                       /* Flags */ VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,
                                        m_vVkImage,
                                        m_VkMemory);
 
@@ -236,6 +236,9 @@ namespace Fling
         m_ImageView = GraphicsHelpers::CreateVkImageView(
             m_vVkImage, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_ASPECT_COLOR_BIT, m_MipLevels);
         assert(m_ImageView != VK_NULL_HANDLE);
+        m_ColorView = GraphicsHelpers::CreateVkImageView(
+            m_vVkImage, VK_FORMAT_R8G8B8A8_SRGB, VK_IMAGE_ASPECT_COLOR_BIT, m_MipLevels);
+        assert(m_ColorView != VK_NULL_HANDLE);
     }
 
     void Texture::CreateTextureSampler()
@@ -309,6 +312,11 @@ namespace Fling
         {
             vkDestroyImageView(Device, m_ImageView, nullptr);
             m_ImageView = VK_NULL_HANDLE;
+        }
+        if (m_ColorView != VK_NULL_HANDLE)
+        {
+            vkDestroyImageView(Device, m_ColorView, nullptr);
+            m_ColorView = VK_NULL_HANDLE;
         }
     }
 
