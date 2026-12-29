@@ -334,6 +334,40 @@ if( FLING_BUILD_TESTS )
         PASS_REGULAR_EXPRESSION "--sim-hz must be from 1 to 1000 ticks a second, not 0.*Fling exit: code=3 ticks=0"
     )
 
+    # What a headless run sounds like (--dump-audio), with no sound device
+    set( _audio_args "" )
+    if( NOT DEFINE_SHIPPING )
+        set( _audio_args -DINPUT=Sandbox/Tests/Input/audio_demo.input.jsonl )
+    endif()
+    add_test( NAME "Sandbox: audio dump"
+        COMMAND ${CMAKE_COMMAND}
+            -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}>
+            -DROOT=${FLING_ROOT_DIR}
+            -DOUT=${CMAKE_BINARY_DIR}/TestOutput/AudioDump
+            ${_audio_args}
+            -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckDumpAudio.cmake"
+    )
+    set_tests_properties( "Sandbox: audio dump" PROPERTIES
+        PASS_REGULAR_EXPRESSION "The sound is the same in each run, and it is not silent"
+        TIMEOUT 120
+    )
+
+    # The sound is presentation only: the ticks are the same with it, without it, and silent
+    if( NOT DEFINE_SHIPPING )
+        add_test( NAME "Sandbox: tick dump audio"
+            COMMAND ${CMAKE_COMMAND}
+                -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}> -DROOT=${FLING_ROOT_DIR}
+                -DINPUT=Sandbox/Tests/Input/audio_demo.input.jsonl -DLEVEL=Levels/AudioTest.json
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/TickDumps/audio -DTICKS=150 -DSIM_HZ=30
+                "-DVARIANTS=--exec direct --null-audio|--exec direct --volume 0|--exec inline|--exec threaded|--exec threaded --no-audio"
+                -P "${FLING_ROOT_DIR}/Sandbox/Tests/CompareExecModes.cmake"
+        )
+        set_tests_properties( "Sandbox: tick dump audio" PROPERTIES
+            PASS_REGULAR_EXPRESSION "Tick dumps are the same in every exec mode"
+            TIMEOUT 300
+        )
+    endif()
+
     # The startup line says each run setting and where it came from
     add_test( NAME "Sandbox: run settings line"
         COMMAND ${PROJECT_NAME} --null-render --unattended --frames 10 --seed 1

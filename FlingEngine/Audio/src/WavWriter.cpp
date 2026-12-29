@@ -28,7 +28,7 @@ namespace Fling
         }
     } // namespace
 
-    bool WavWriter::Open(const String& t_Path, const uint32 t_SampleRate)
+    bool WavWriter::Open(const StringView t_Path, const uint32 t_SampleRate)
     {
         m_SampleRate = t_SampleRate;
         m_DataBytes = 0;

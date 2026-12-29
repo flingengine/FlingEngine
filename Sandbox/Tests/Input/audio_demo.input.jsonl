@@ -1,6 +1,8 @@
 {"format":"fling-input","version":1,"tickRate":30}
 # Test data for the "Sandbox: audio" CTests, for Levels/AudioTest.json.
 # C plays a sound. P opens the pause menu, and P again closes it. A C while the menu is open is heard after it.
+# The mouse move shows the tick dump test that the replay reaches the ticks.
+{"tick":5,"type":"MouseMove","dx":10,"dy":0}
 {"tick":15,"type":"Press","key":"C"}
 {"tick":45,"type":"Press","key":"P"}
 {"tick":60,"type":"Press","key":"C"}

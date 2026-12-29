@@ -107,7 +107,7 @@ namespace Fling
         void UpdateCues(uint64 t_ShownTick);
         void UpdateMusic(const AudioSnapshot& t_Snapshot);
         void UpdateTrack(
-            MusicTrack& t_Track, const String& t_Clip, float t_Volume, float t_Fade, bool t_Paused, float t_PauseFade);
+            MusicTrack& t_Track, StringView t_Clip, float t_Volume, float t_Fade, bool t_Paused, float t_PauseFade);
 
         /** End every voice, and forget every cue. */
         void StopAll();

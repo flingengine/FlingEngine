@@ -15,7 +15,7 @@ namespace Fling
     {
     public:
         /** Make the file. False when it cannot be written. */
-        bool Open(const String& t_Path, uint32 t_SampleRate);
+        bool Open(StringView t_Path, uint32 t_SampleRate);
 
         /** Add samples (left, right). */
         void Write(std::span<const float> t_Samples);

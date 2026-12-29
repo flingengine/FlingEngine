@@ -255,7 +255,7 @@ namespace Fling
     }
 
     void AudioScene::UpdateTrack(MusicTrack& t_Track,
-                                 const String& t_Clip,
+                                 const StringView t_Clip,
                                  const float t_Volume,
                                  const float t_Fade,
                                  const bool t_Paused,
