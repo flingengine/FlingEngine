@@ -221,6 +221,16 @@ TEST_CASE("Localization rejects a CSV table that is not valid, and changes nothi
     CHECK(Loc.FindIn("en"_name, "UI"_name, "Good"_name) == std::nullopt);
 }
 
+TEST_CASE("Localization rejects a CSV table that is not UTF-8", "[Localization]")
+{
+    Localization Loc("unused", "en"_name);
+    String Error;
+    // A spreadsheet that saves as Windows-1252 writes "é" as the one byte 0xE9
+    CHECK_FALSE(Loc.ImportCsv("Table,Key,fr\r\nUI,Cafe,Caf\xE9\r\n", Error));
+    CHECK_FALSE(Error.empty());
+    CHECK_FALSE(Loc.FindIn("fr"_name, "UI"_name, "Cafe"_name).has_value());
+}
+
 TEST_CASE("DisplayText resolves table entries through the active Localization", "[Localization][DisplayText]")
 {
     const DisplayText Start = DisplayText::FromTable("UI"_name, "Menu.Start"_name, "Start Game (source)");
