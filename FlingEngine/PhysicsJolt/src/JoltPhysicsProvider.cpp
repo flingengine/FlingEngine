@@ -14,6 +14,7 @@
 #include <cassert>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -519,19 +520,65 @@ namespace Fling
 
             uint32 GetBodyCount() const override { return static_cast<uint32>(m_System->GetNumBodies()); }
 
+            // A saved state is: the size of Jolt's data, the number of bodies, the body IDs, and
+            // Jolt's data. Jolt cannot reject a bad state itself: it finds a missing body or the
+            // end of the data only after it changed the scene, or it stops a debug build.
+
             bool SaveState(std::vector<uint8>& t_Out) const override
             {
                 JPH::StateRecorderImpl Recorder;
                 m_System->SaveState(Recorder);
                 const String Data = Recorder.GetData();
-                t_Out.assign(Data.begin(), Data.end());
+
+                JPH::BodyIDVector Bodies;
+                m_System->GetBodies(Bodies);
+
+                const uint64 DataSize = Data.size();
+                const uint32 BodyCount = static_cast<uint32>(Bodies.size());
+                t_Out.clear();
+                const auto Append = [&t_Out](const void* t_Bytes, size_t t_Size)
+                {
+                    const uint8* Begin = static_cast<const uint8*>(t_Bytes);
+                    t_Out.insert(t_Out.end(), Begin, Begin + t_Size);
+                };
+                Append(&DataSize, sizeof(DataSize));
+                Append(&BodyCount, sizeof(BodyCount));
+                Append(Bodies.data(), Bodies.size() * sizeof(JPH::BodyID));
+                Append(Data.data(), Data.size());
                 return true;
             }
 
             bool RestoreState(std::span<const uint8> t_State) override
             {
+                uint64 DataSize = 0;
+                uint32 BodyCount = 0;
+                constexpr size_t HeaderSize = sizeof(DataSize) + sizeof(BodyCount);
+                if (t_State.size() < HeaderSize)
+                {
+                    return false;
+                }
+                std::memcpy(&DataSize, t_State.data(), sizeof(DataSize));
+                std::memcpy(&BodyCount, t_State.data() + sizeof(DataSize), sizeof(BodyCount));
+
+                const size_t IdBytes = size_t(BodyCount) * sizeof(JPH::BodyID);
+                if (t_State.size() - HeaderSize < IdBytes || t_State.size() - HeaderSize - IdBytes != DataSize)
+                {
+                    return false;
+                }
+
+                const JPH::BodyInterface& Interface = m_System->GetBodyInterface();
+                for (uint32 i = 0; i < BodyCount; ++i)
+                {
+                    JPH::BodyID Id;
+                    std::memcpy(&Id, t_State.data() + HeaderSize + i * sizeof(Id), sizeof(Id));
+                    if (!Interface.IsAdded(Id))
+                    {
+                        return false;
+                    }
+                }
+
                 JPH::StateRecorderImpl Recorder;
-                Recorder.WriteBytes(t_State.data(), t_State.size());
+                Recorder.WriteBytes(t_State.data() + HeaderSize + IdBytes, static_cast<size_t>(DataSize));
                 Recorder.Rewind();
                 return m_System->RestoreState(Recorder);
             }
