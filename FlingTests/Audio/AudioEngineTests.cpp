@@ -413,47 +413,64 @@ TEST_CASE("The output opens devices again without holding up the mixer", "[audio
 
 TEST_CASE("The output keeps real time only when the device does not", "[audio][engine][threads]")
 {
-    /** Takes one period in each m_Period, or never waits. */
+    using Clock = std::chrono::steady_clock;
+
+    /** Takes one period in each t_Period, or never waits. It counts the time that the output spends between writes. */
     class PacedDevice final : public AudioDevice
     {
     public:
-        explicit PacedDevice(const std::chrono::milliseconds t_Period) : m_Period(t_Period) {}
-        AudioOpenResult Open(const AudioDeviceDesc&, String&) override { return AudioOpenResult::Ok; }
+        PacedDevice(const std::chrono::milliseconds t_Period, Clock::duration& t_Between)
+            : m_Period(t_Period), m_Between(t_Between)
+        {
+        }
+        AudioOpenResult Open(const AudioDeviceDesc&, String&) override
+        {
+            m_Next = m_Left = Clock::now();
+            return AudioOpenResult::Ok;
+        }
         uint32 GetSampleRate() const override { return Rate; }
         AudioWriteResult Write(const float*, uint32) override
         {
-            m_Next = Math::Max(m_Next, std::chrono::steady_clock::now()) + m_Period;
-            std::this_thread::sleep_until(m_Next);
+            m_Between += Clock::now() - m_Left;
+            // Not a sleep: on Windows a short one can take 15 ms, and then this device would be a slow one
+            m_Next += m_Period;
+            while (Clock::now() < m_Next)
+            {
+                std::this_thread::yield();
+            }
+            m_Left = Clock::now();
             return AudioWriteResult::Ok;
         }
         void Close() override {}
 
     private:
         const std::chrono::milliseconds m_Period;
-        std::chrono::steady_clock::time_point m_Next;
+        Clock::duration& m_Between;
+        Clock::time_point m_Next;
+        Clock::time_point m_Left;
     };
 
     const LoggerScope Log;
     const std::vector<float> Period(960);
-    const auto TimeOf = [&](const std::chrono::milliseconds t_Period, const int t_Count)
+    const auto HeldBack = [&](const std::chrono::milliseconds t_Period, const int t_Count)
     {
+        Clock::duration Between{0};
         AudioOutput Output(
-            AudioBackend::Pulse, Rate, [&](AudioBackend) { return std::make_unique<PacedDevice>(t_Period); });
+            AudioBackend::Pulse, Rate, [&](AudioBackend) { return std::make_unique<PacedDevice>(t_Period, Between); });
         Output.Open();
-        const auto Start = std::chrono::steady_clock::now();
         for (int i = 0; i < t_Count; ++i)
         {
             Output.Write(Period.data(), 480);
         }
-        return std::chrono::steady_clock::now() - Start;
+        return Between;
     };
 
     // 4 s of sound, and the device plays it in 2.4 s. A device whose clock is a little fast gives the same case after
-    // an hour. The output must not hold it back, or its buffer runs empty
-    CHECK(TimeOf(6ms, 400) < 3300ms);
+    // an hour. The output must not hold it back (for more than a second here), or its buffer runs empty
+    CHECK(HeldBack(6ms, 400) < 600ms);
 
     // 1 s of sound, and the device takes it in no time. All but what a device can buffer waits
-    CHECK(TimeOf(0ms, 100) > 450ms);
+    CHECK(HeldBack(0ms, 100) > 400ms);
 }
 
 // Hidden: it needs a sound device. Run it by hand, and listen:
