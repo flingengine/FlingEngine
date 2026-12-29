@@ -101,6 +101,19 @@ namespace Fling
 
     bool Json::SaveToFile(StringView path) const
     {
+        // Make the text before the file is opened: the open empties the file, and Dump throws
+        // for a string that is not UTF-8
+        String Text;
+        try
+        {
+            Text = Dump(4);
+        }
+        catch (const std::exception& e)
+        {
+            F_LOG_ERROR("Failed to save JSON file {}: {}", path, e.what());
+            return false;
+        }
+
         std::ofstream ofs(PathFromUtf8(path));
         if (!ofs.is_open())
         {
@@ -108,7 +121,7 @@ namespace Fling
             return false;
         }
 
-        ofs << Dump(4) << std::endl;
+        ofs << Text << std::endl;
         return true;
     }
 
