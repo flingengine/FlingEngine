@@ -14,7 +14,15 @@ namespace Fling
     
     String FlingPaths::ConvertAbsolutePathToRelative(const StringView t_FullPath)
     {
-        return String(t_FullPath.substr( FlingPaths::EngineAssetsDir().length() + 1 ));
+        // A file browser gives backslashes on Windows, so the two separators are the same here
+        const String& Assets = FlingPaths::EngineAssetsDir();
+        const auto IsSeparator = [](const char t_Char) { return t_Char == '/' || t_Char == '\\'; };
+        bool IsInAssets = t_FullPath.size() > Assets.size() && IsSeparator(t_FullPath[Assets.size()]);
+        for (size_t i = 0; IsInAssets && i < Assets.size(); ++i)
+        {
+            IsInAssets = t_FullPath[i] == Assets[i] || (IsSeparator(t_FullPath[i]) && IsSeparator(Assets[i]));
+        }
+        return String(IsInAssets ? t_FullPath.substr(Assets.size() + 1) : t_FullPath);
     }
 
     const String& FlingPaths::EngineAssetsDir()
