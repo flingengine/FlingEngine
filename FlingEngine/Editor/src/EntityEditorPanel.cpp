@@ -30,7 +30,13 @@ namespace Fling
             return;
         }
 
-        const Fling::Entity t_Entity = m_TargetEntity;
+        // For one frame after the selection moves, show the entity that was selected.
+        // ImGui gives the text of a box that lost focus to the next widget with its ID.
+        // On the new entity that is the same box, so the text would change the wrong one
+        const bool bMoved =
+            m_ShownEntity != m_TargetEntity && m_ShownEntity != Fling::Entity::Null && t_Reg.IsValid(m_ShownEntity);
+        const Fling::Entity t_Entity = bMoved ? m_ShownEntity : m_TargetEntity;
+        m_ShownEntity = m_TargetEntity;
 
         if (ImGui::Begin("Entity Editor", &m_ShowWindow))
         {

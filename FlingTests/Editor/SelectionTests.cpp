@@ -1,0 +1,190 @@
+#include "Components/Name.hpp"
+#include "Components/Transform.h"
+#include "Ecs/EntityStorage.h"
+#include "Ecs/ModuleRegistration.h"
+#include "Ecs/RegisterEngine.h"
+#include "EditorWidgets.h"
+#include "EntityEditorPanel.h"
+#include "Game.h"
+#include "Logger.h"
+#include "World.h"
+#include "WorldOutlinePanel.h"
+
+#include <catch2/catch_all.hpp>
+#include <imgui.h>
+#include <imgui_internal.h>
+
+// The editor panels with real ImGui input and no window or renderer.
+
+using namespace Fling;
+
+namespace
+{
+    /** The World Outline and the Entity Editor, drawn as BaseEditor draws them. */
+    class Panels
+    {
+    public:
+        Panels()
+        {
+            ImGui::CreateContext();
+            ImGuiIO& Io = ImGui::GetIO();
+            Io.IniFilename = nullptr;
+            Io.DisplaySize = ImVec2(1280.0f, 720.0f);
+            Io.DeltaTime = 1.0f / 60.0f;
+            Io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        }
+
+        ~Panels()
+        {
+            for (ImTextureData* Texture : ImGui::GetPlatformIO().Textures)
+            {
+                Texture->SetStatus(ImTextureStatus_Destroyed);
+            }
+            ImGui::DestroyContext();
+        }
+
+        void Frame()
+        {
+            ImGui::NewFrame();
+            Outline.Draw(Storage);
+            ImGui::SetNextWindowPos(ImVec2(400.0f, 30.0f), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(500.0f, 600.0f), ImGuiCond_Always);
+            Editor.SetTargetEntity(Outline.GetSelectedEntity());
+            Editor.Draw(Storage);
+            ImGui::Render();
+        }
+
+        /** Move the mouse over a window until it is on the item, then click it. */
+        void Click(const char* t_Window, const ImGuiID t_Item)
+        {
+            const ImGuiWindow* Window = ImGui::FindWindowByName(t_Window);
+            REQUIRE(Window != nullptr);
+            for (float Y = Window->Pos.y + 4.0f; Y < Window->Pos.y + Window->Size.y; Y += 4.0f)
+            {
+                ImGui::GetIO().AddMousePosEvent(Window->Pos.x + 80.0f, Y);
+                Frame();
+                if (ImGui::GetCurrentContext()->HoveredIdPreviousFrame == t_Item)
+                {
+                    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+                    Frame();
+                    ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+                    Frame();
+                    Frame();
+                    return;
+                }
+            }
+            FAIL("No item under the mouse in " << t_Window);
+        }
+
+        EntityStorage Storage;
+        WorldOutlinePanel Outline;
+        EntityEditorPanel Editor;
+    };
+
+    Entity MakeNamed(EntityStorage& t_Storage, const char* t_Name)
+    {
+        const Entity Made = t_Storage.Create();
+        t_Storage.Add<NameComponent>(Made).Name = Name(StringView(t_Name));
+        return Made;
+    }
+
+    class EmptyGame final : public Game
+    {
+    public:
+        void Init(EntityStorage&) override {}
+        void Register(ModuleRegistration& t_Modules) override { RegisterEngine(t_Modules); }
+        void OnStartGame(EntityStorage&) override {}
+        void OnStopGame(EntityStorage&) override {}
+        void Shutdown(EntityStorage&) override {}
+    };
+
+    ImGuiID OutlineItem(const Entity t_Entity, const char* t_Label)
+    {
+        const int Index = static_cast<int>(t_Entity.Index);
+        const ImGuiID Seed = ImGui::FindWindowByName("World Outline")->ID;
+        return ImHashStr(t_Label, 0, ImHashData(&Index, sizeof(Index), Seed));
+    }
+} // namespace
+
+TEST_CASE("Editor: a name being typed goes to the entity it was typed for", "[editor]")
+{
+    Panels Ui;
+    const Entity Alpha = MakeNamed(Ui.Storage, "Alpha");
+    const Entity Beta = MakeNamed(Ui.Storage, "Beta");
+    Ui.Outline.SetSelectedEntity(Alpha);
+    Ui.Frame();
+    Ui.Frame();
+
+    Ui.Click("Entity Editor", ImGui::FindWindowByName("Entity Editor")->GetID("Name"));
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_End, true);
+    Ui.Frame();
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_End, false);
+    ImGui::GetIO().AddInputCharactersUTF8("X");
+    Ui.Frame();
+    Ui.Frame();
+
+    // Select the other entity with the text box still open
+    Ui.Click("World Outline", OutlineItem(Beta, "Beta"));
+    Ui.Frame();
+
+    REQUIRE(Ui.Outline.GetSelectedEntity() == Beta);
+    CHECK(Ui.Storage.Get<NameComponent>(Beta).Name.ToView() == "Beta");
+    CHECK(Ui.Storage.Get<NameComponent>(Alpha).Name.ToView() == "AlphaX");
+}
+
+TEST_CASE("Editor: a number being typed does not go to the next selected entity", "[editor]")
+{
+    Logger::Get().Init();
+    Logger::GetCurrentConsole()->set_level(spdlog::level::off);
+    Logger::GetCurrentLogFile()->set_level(spdlog::level::off);
+    const std::shared_ptr<World> Level = std::make_shared<World>(std::make_shared<EmptyGame>());
+    REQUIRE(Level->Init());
+    EditorWidgets Widgets;
+
+    Panels Ui;
+    Ui.Editor.SetWorld(Level, &Widgets);
+    const Entity Alpha = MakeNamed(Ui.Storage, "Alpha");
+    const Entity Beta = MakeNamed(Ui.Storage, "Beta");
+    Ui.Storage.Add<Transform>(Alpha);
+    Ui.Storage.Add<Transform>(Beta);
+    Ui.Outline.SetSelectedEntity(Alpha);
+    Ui.Frame();
+    Ui.Frame();
+
+    const ImGuiWindow* Window = ImGui::FindWindowByName("Entity Editor");
+    const ImGuiID Header = ImHashStr("Transform", 0, ImHashStr("Transform", 0, Window->ID));
+    Ui.Click("Entity Editor", Header);
+
+    // Double click down the panel until a number field opens for text
+    ImGuiIO& Io = ImGui::GetIO();
+    for (float Y = Window->Pos.y + 90.0f; Y < Window->Pos.y + Window->Size.y && !Io.WantTextInput; Y += 8.0f)
+    {
+        Io.AddMousePosEvent(Window->Pos.x + 80.0f, Y);
+        Ui.Frame();
+        for (int Click = 0; Click < 2; ++Click)
+        {
+            Io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            Ui.Frame();
+            Io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+            Ui.Frame();
+        }
+        Ui.Frame();
+    }
+    REQUIRE(Io.WantTextInput);
+    Io.AddInputCharactersUTF8("7");
+    Ui.Frame();
+    Ui.Frame();
+
+    const Transform Before = Ui.Storage.Get<Transform>(Beta);
+    Ui.Click("World Outline", OutlineItem(Beta, "Beta"));
+    Ui.Frame();
+
+    REQUIRE(Ui.Outline.GetSelectedEntity() == Beta);
+    const Transform& After = Ui.Storage.Get<Transform>(Beta);
+    CHECK(After.Position == Before.Position);
+    CHECK(After.Rotation == Before.Rotation);
+    CHECK(After.Scale == Before.Scale);
+    const Transform& Typed = Ui.Storage.Get<Transform>(Alpha);
+    INFO("Alpha " << Typed.Position.x << " " << Typed.Position.y << " " << Typed.Position.z);
+    CHECK((Typed.Position != Before.Position || Typed.Rotation != Before.Rotation || Typed.Scale != Before.Scale));
+}

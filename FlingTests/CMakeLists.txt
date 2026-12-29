@@ -8,7 +8,7 @@ include(Catch)
 
 # One Catch2 executable per module that owns tests. Each links Catch2 and only
 # that module; public dependencies come along transitively. An empty folder
-# adds no target, so a module with no real tests (Editor) stays out. Graphics
+# adds no target, so a module with no real tests stays out. Graphics
 # tests use no GPU: they test the CPU side of the renderer.
 # Extra libraries after MODULE are linked too (for example the physics provider).
 function( fling_add_module_tests MODULE )
@@ -130,6 +130,10 @@ fling_add_shader_binding_check( TextureForBuffer )
 fling_add_shader_binding_check( BufferForTexture )
 fling_add_module_tests( Physics Fling::DefaultPhysicsProvider )
 fling_add_module_tests( Application )
+if( WITH_EDITOR_FLAG )
+	# The editor panels with ImGui input, no window and no renderer
+	fling_add_module_tests( Editor )
+endif()
 
 # Module isolation tests. Each one builds IsolationCheck.cpp with one header,
 # linked against one module only:
