@@ -17,8 +17,11 @@
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseQuery.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/TransformedShape.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/StateRecorderImpl.h>
@@ -331,6 +334,7 @@ namespace Fling
             void DestroyBodies(std::span<const PhysicsBodyId> t_Ids) override
             {
                 JPH::BodyInterface& Interface = m_System->GetBodyInterface();
+                std::vector<JPH::AABox> Freed;
                 for (const PhysicsBodyId& Id : t_Ids)
                 {
                     if (!Id.IsValid())
@@ -341,10 +345,13 @@ namespace Fling
                     const JPH::BodyID BodyId(static_cast<JPH::uint32>(Id.m_Value));
                     if (Interface.IsAdded(BodyId))
                     {
+                        Freed.push_back(Interface.GetTransformedShape(BodyId).GetWorldSpaceBounds());
                         Interface.RemoveBody(BodyId);
                         Interface.DestroyBody(BodyId);
                     }
                 }
+
+                WakeBodiesAt(Freed);
             }
 
             void ApplyCommands(std::span<const PhysicsBodyCommand> t_Commands) override
@@ -477,6 +484,41 @@ namespace Fling
             }
 
         private:
+            /**
+             * Wake the sleeping bodies that touch the places of removed bodies. Jolt does not do
+             * it, so a sleeping body would stay in the air when its support goes away.
+             */
+            void WakeBodiesAt(std::vector<JPH::AABox>& t_Places)
+            {
+                JPH::BodyInterface& Interface = m_System->GetBodyInterface();
+                std::vector<JPH::BodyID> Sleeping;
+                for (JPH::AABox& Place : t_Places)
+                {
+                    Place.ExpandBy(JPH::Vec3::sReplicate(m_System->GetPhysicsSettings().mSpeculativeContactDistance));
+
+                    JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> Near;
+                    m_System->GetBroadPhaseQuery().CollideAABox(Place, Near);
+                    for (const JPH::BodyID& Id : Near.mHits)
+                    {
+                        // The bounds in the broad phase can be too large, by an amount that a saved
+                        // state does not hold. Test the bounds of the body itself.
+                        if (!Interface.IsActive(Id) && Interface.GetMotionType(Id) == JPH::EMotionType::Dynamic &&
+                            Interface.GetTransformedShape(Id).GetWorldSpaceBounds().Overlaps(Place))
+                        {
+                            Sleeping.push_back(Id);
+                        }
+                    }
+                }
+
+                // The broad phase gives the bodies in the order of its tree. Wake them in one fixed order.
+                std::sort(Sleeping.begin(), Sleeping.end());
+                Sleeping.erase(std::unique(Sleeping.begin(), Sleeping.end()), Sleeping.end());
+                if (!Sleeping.empty())
+                {
+                    Interface.ActivateBodies(Sleeping.data(), static_cast<int>(Sleeping.size()));
+                }
+            }
+
             void AddActiveBodies()
             {
                 JPH::BodyIDVector Active;
