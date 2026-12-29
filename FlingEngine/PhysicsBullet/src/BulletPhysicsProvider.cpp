@@ -134,9 +134,17 @@ namespace Fling
                     return;
                 }
 
-                // btDiscreteDynamicsWorld::setGravity also sets it on every body in the world
                 m_Gravity = Gravity;
                 m_World->setGravity(m_Gravity);
+
+                // setGravity skips sleeping bodies, and they would keep the old gravity when they wake
+                for (BulletBodySlot& Slot : m_Slots)
+                {
+                    if (Slot.m_InUse && !Slot.m_Body->isStaticOrKinematicObject())
+                    {
+                        Slot.m_Body->setGravity(m_Gravity);
+                    }
+                }
             }
 
             void Step(float t_DeltaTime) override
