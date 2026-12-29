@@ -380,9 +380,10 @@ namespace
                 break;
             }
             char Percent[16] = "new";
-            if (Row.A != 0.0)
+            if (Row.A != 0.0 || Row.B == 0.0)
             {
-                std::snprintf(Percent, sizeof(Percent), "%+.1f%%", (Row.B - Row.A) / Row.A * 100.0);
+                const double Ratio = Row.A != 0.0 ? (Row.B - Row.A) / Row.A : 0.0;
+                std::snprintf(Percent, sizeof(Percent), "%+.1f%%", Ratio * 100.0);
             }
             std::printf("%-9s %-52s %12.4f %12.4f %8s %s\n",
                         String(Word).c_str(),

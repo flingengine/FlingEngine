@@ -1,0 +1,122 @@
+#include "Misc/Process.h"
+#include "Profiling/CaptureFormat.h"
+#include "Strings/String.h"
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+#include <filesystem>
+#include <fstream>
+#include <vector>
+
+using namespace Fling;
+using Catch::Matchers::ContainsSubstring;
+
+// These tests run the FlingProf program on captures that they write by hand, so that the times are exact.
+
+namespace
+{
+    constexpr uint32 Frame = 1;
+    constexpr uint32 Earlier = 2;
+    constexpr uint32 Inner = 3;
+
+    struct Event
+    {
+        uint32 Name;
+        int64 StartNs;
+        int64 DurationNs;
+        uint32 Depth;
+        uint64 Number = 0;
+    };
+
+    /** A capture file of one thread in the temporary folder, removed at the end of the test. */
+    class CaptureFile
+    {
+    public:
+        /** t_Events: in the order in which they ended, as the profiler writes them. */
+        CaptureFile(const StringView t_Name, const std::vector<Event>& t_Events)
+            : m_Path(PathToUtf8(std::filesystem::temp_directory_path() / ("fling_" + String(t_Name) + ".flingprof")))
+        {
+            using namespace CaptureFormat;
+            Writer Header;
+            Header.Fixed32(Version);
+            String Bytes = String(Magic, sizeof(Magic)) + Header.Bytes();
+            const auto Block = [&Bytes](const BlockType t_Type, const Writer& t_Content)
+            {
+                Writer Start;
+                Start.Fixed32(static_cast<uint32>(t_Type));
+                Start.Fixed32(static_cast<uint32>(t_Content.Bytes().size()));
+                Bytes += Start.Bytes() + t_Content.Bytes();
+            };
+
+            Writer Names;
+            for (const auto& [Id, Name] : {std::pair{Frame, "Frame"}, {Earlier, "Test.Earlier"}, {Inner, "Test.Inner"}})
+            {
+                Names.Var(Id);
+                Names.Text(Name);
+            }
+            Block(BlockType::Names, Names);
+
+            Writer Thread;
+            Thread.Var(0);
+            Thread.Text("Main");
+            for (int i = 0; i < 4; ++i)
+            {
+                Thread.Var(0);
+            }
+            Block(BlockType::Thread, Thread);
+
+            Writer Events;
+            Events.Var(0);
+            Events.Var(t_Events.size());
+            int64 PreviousNs = 0;
+            for (const Event& Each : t_Events)
+            {
+                Events.Byte(static_cast<uint8>(static_cast<uint8>(EventKind::Scope) | (Each.Number ? HasNumber : 0)));
+                Events.Var(Each.Name);
+                Events.SignedVar(Each.StartNs - PreviousNs);
+                PreviousNs = Each.StartNs;
+                Events.Var(static_cast<uint64>(Each.DurationNs));
+                Events.Var(Each.Depth);
+                if (Each.Number != 0)
+                {
+                    Events.Var(Each.Number);
+                }
+            }
+            Block(BlockType::Events, Events);
+
+            Writer End;
+            End.Var(2000);
+            End.Var(0);
+            Block(BlockType::End, End);
+
+            std::ofstream(PathFromUtf8(m_Path), std::ios::binary | std::ios::trunc) << Bytes;
+        }
+
+        ~CaptureFile()
+        {
+            std::error_code Ignored;
+            std::filesystem::remove(PathFromUtf8(m_Path), Ignored);
+        }
+
+        const String& Path() const { return m_Path; }
+
+    private:
+        String m_Path;
+    };
+
+    String FlingProf(const std::vector<String>& t_Arguments)
+    {
+        const ProcessResult Result = RunProcess(FLING_TEST_FLINGPROF, t_Arguments);
+        INFO(Result.Output);
+        REQUIRE(Result.Succeeded());
+        return Result.Output;
+    }
+} // namespace
+
+TEST_CASE("diff does not call a number that is 0 in both builds new", "[FlingProf]")
+{
+    const CaptureFile Capture("prof_diff", {{Frame, 0, 1000000, 0, 1}});
+    const String Output = FlingProf({"diff", Capture.Path(), "--vs", Capture.Path(), "--all"});
+    REQUIRE_THAT(Output, ContainsSubstring("Frame (self, per frame)"));
+    REQUIRE_THAT(Output, !ContainsSubstring("new"));
+}

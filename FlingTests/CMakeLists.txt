@@ -57,6 +57,21 @@ target_compile_definitions( CoreTests PRIVATE "FLING_TEST_CMAKE=\"${CMAKE_COMMAN
 fling_add_module_tests( Resources )
 fling_add_module_tests( Engine )
 
+# FlingProf is a program, not a module: its tests run it on captures that they write.
+if( TARGET FlingProf )
+	add_executable( FlingProfTests "${CMAKE_CURRENT_SOURCE_DIR}/FlingProf/FlingProfTests.cpp" )
+	fling_configure_target( FlingProfTests )
+	fling_set_bin_output( FlingProfTests )
+	target_include_directories( FlingProfTests PRIVATE "${FLING_ROOT_DIR}/FlingEngine/Core/src" )
+	target_compile_definitions( FlingProfTests PRIVATE "FLING_TEST_FLINGPROF=\"$<TARGET_FILE:FlingProf>\"" )
+	target_link_libraries( FlingProfTests PRIVATE Catch2::Catch2WithMain Fling::Core )
+	add_dependencies( FlingProfTests FlingProf )
+	catch_discover_tests( FlingProfTests
+		DISCOVERY_MODE PRE_TEST
+		WORKING_DIRECTORY "${FLING_ROOT_DIR}"
+	)
+endif()
+
 # Tests of an example game system, not of the engine: the Sandbox look camera
 # (Plans/improve-input.md, late look) and stasis (Docs/tutorial-systems-and-camera.md).
 # Its sources use the Engine module only, so they build here, headless, without the rest
