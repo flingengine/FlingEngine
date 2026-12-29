@@ -208,4 +208,36 @@ namespace Fling::Interpolate
         out = World;
         return true;
     }
+
+    /**
+     * The world matrix to draw an entity with this frame, and its version. An entity that moved
+     * between the two ticks of the frame's blend is drawn between them, with version 0: its
+     * matrix changes every frame. An entity that was made after the last tick (by the editor, or
+     * by a level load) has no LocalToWorld yet. It is drawn in its right place at once, child or
+     * not, from its Transform and its parents. t_Ctx needs what BlendedWorld needs, and
+     * Read<LocalToWorld>.
+     */
+    template <typename Ctx>
+    void DrawnWorld(Ctx& t_Ctx,
+                    const Entity t_Entity,
+                    const Transform& t_Local,
+                    const float t,
+                    glm::mat4& t_OutWorld,
+                    uint32& t_OutVersion)
+    {
+        if (BlendedWorld(t_Ctx, t_Entity, t, t_OutWorld))
+        {
+            t_OutVersion = 0;
+            return;
+        }
+        if (const LocalToWorld* World = t_Ctx.template TryGet<const LocalToWorld>(t_Entity))
+        {
+            t_OutWorld = World->Value;
+            t_OutVersion = World->Version;
+            return;
+        }
+        const Parent* Link = t_Ctx.template TryGet<const Parent>(t_Entity);
+        t_OutWorld = TransformUtil::WorldFromParents(t_Ctx, t_Local, Link != nullptr ? Link->Value : Entity::Null);
+        t_OutVersion = 0;
+    }
 } // namespace Fling::Interpolate

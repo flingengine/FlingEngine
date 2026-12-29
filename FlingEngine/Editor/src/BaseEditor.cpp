@@ -21,6 +21,7 @@
 #include "SimRate.h"
 #include "Timing.h"
 #include "TransformUtil.h"
+#include "WithDebugDraw.h"
 #include "World.h"
 
 #include <stdio.h>
@@ -143,6 +144,13 @@ namespace Fling
             DrawEntityEditor(Shown);
         }
         ImGui::EndDisabled();
+
+#if WITH_DEBUG_DRAW
+        // The collider of the selected entity shows from the next frame
+        DebugDrawSettings DebugDraw = ShownWorld->GetDebugDraw();
+        DebugDraw.Selected = m_WorldOutline.GetSelectedEntity();
+        ShownWorld->SetDebugDraw(DebugDraw);
+#endif
 
         if (m_DisplayWindowOptions)
         {
@@ -323,6 +331,18 @@ namespace Fling
                 ImGui::Checkbox("World Singletons", &m_WorldSingletons.ShowWindowFlag());
                 ImGui::EndMenu();
             }
+
+#if WITH_DEBUG_DRAW
+            if (ImGui::BeginMenu("Debug Draw"))
+            {
+                bool bColliders = m_Controls->DrawColliders();
+                if (ImGui::Checkbox("All colliders", &bColliders))
+                {
+                    m_Controls->SetDrawColliders(bColliders);
+                }
+                ImGui::EndMenu();
+            }
+#endif
 
             if (ImGui::BeginMenu("Preferences"))
             {

@@ -4,6 +4,7 @@
 
 #include "RunControls.h"
 #include "ThreadedWorldHarness.h"
+#include "WithDebugDraw.h"
 
 #include <catch2/catch_all.hpp>
 
@@ -89,6 +90,18 @@ TEST_CASE("Run controls: interpolation lives in the world, and the controls show
     Harness.GetWorld().SetInterpolation(true);
     REQUIRE(Controls.Interpolation());
 }
+
+#if WITH_DEBUG_DRAW
+TEST_CASE("Run controls: collider drawing lives in the world", "[RunControls]")
+{
+    ThreadedWorldHarness Harness(HarnessOptions{});
+    RunControls Controls(RunSettings{}, Harness.GetWorld());
+    REQUIRE_FALSE(Controls.DrawColliders());
+    Controls.SetDrawColliders(true);
+    REQUIRE(Harness.GetWorld().GetDebugDraw().Colliders);
+    REQUIRE(Controls.DrawColliders());
+}
+#endif
 
 TEST_CASE("Run controls: a cap from the monitor follows the monitor the window moves to; a set cap stays",
           "[RunControls]")

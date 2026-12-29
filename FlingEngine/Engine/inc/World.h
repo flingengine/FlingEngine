@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/AppRequests.h"
+#include "DebugDraw.h"
 #include "Ecs/EntityStorage.h"
 #include "Ecs/ModuleRegistration.h"
 #include "Ecs/Publish/FrameBlend.h"
@@ -270,6 +271,14 @@ namespace Fling
 
         /** @see SetInterpolation */
         bool GetInterpolation() const { return m_Blend.Interpolation(); }
+
+#if WITH_DEBUG_DRAW
+        /** Which debug shapes the frame systems draw, from the next frame. Presentation only: no tick reads it. */
+        void SetDebugDraw(const DebugDrawSettings& t_Settings) { m_DebugDraw = t_Settings; }
+
+        /** @see SetDebugDraw */
+        const DebugDrawSettings& GetDebugDraw() const { return m_DebugDraw; }
+#endif
 
         /**
          * Draw an exact blend point on each Play frame that holds its two ticks, or the point of
@@ -591,6 +600,12 @@ namespace Fling
 
         /** The renderer's interpolation state (frame side only). @see SetInterpolation */
         FrameBlend m_Blend;
+
+#if WITH_DEBUG_DRAW
+        /** Written to the frame storage each frame, because play start and stop change that storage. @see SetDebugDraw
+         */
+        DebugDrawSettings m_DebugDraw;
+#endif
 
         /** The last Play tick that may run until a frame draws the exact blend point. The largest uint64: no point. */
         std::atomic<uint64> m_ExactBlendTick{std::numeric_limits<uint64>::max()};

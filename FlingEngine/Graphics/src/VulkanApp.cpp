@@ -2,6 +2,7 @@
 #include "CommandBuffer.h"
 #include "Components/CameraView.h"
 #include "Cubemap.h"
+#include "DebugLineSubpass.h"
 #include "DepthBuffer.h"
 #include "FirstPersonCamera.h"
 #include "FlingConfig.h"
@@ -35,6 +36,7 @@
 #include "VulkanApp.h"
 #include "VulkanAppState.h"
 #include "VulkanLoader.h"
+#include "WithDebugDraw.h"
 
 #include <algorithm>
 #include <chrono>
@@ -728,6 +730,21 @@ namespace Fling
                 m_Camera,
                 Offscreen,
                 ShaderProgram::Create(Shaders::Glow::composite::Desc(), m_LogicalDevice)));
+
+#if WITH_DEBUG_DRAW
+            // Debug line pass ------
+            // Draws over the lit frame, and tests against the depth of the offscreen pass
+            if (t_Conf & PipelineFlags::DEBUG)
+            {
+                Subpasses.emplace_back(std::make_unique<DebugLineSubpass>(
+                    m_LogicalDevice,
+                    m_SwapChain,
+                    m_State->m_RenderPass,
+                    m_Camera,
+                    Offscreen,
+                    ShaderProgram::Create(Shaders::DebugDraw::debug_line::Desc(), m_LogicalDevice)));
+            }
+#endif
 
             m_RenderPipelines.emplace_back(new Fling::RenderPipeline(m_LogicalDevice, m_SwapChain, Subpasses));
         }
