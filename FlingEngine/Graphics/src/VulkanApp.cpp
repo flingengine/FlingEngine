@@ -911,6 +911,11 @@ namespace Fling
         }
         FrameSync::Begin(Frame);
         ApplyShaderChanges();
+        if (!m_AntiAliasing && m_AntiAliasingPass)
+        {
+            // Turned off while running: the image would take memory until a resize
+            m_AntiAliasingPass->ReleaseTarget();
+        }
         GpuProfiler::BeginFrame();
 
         // The writer thread takes the screenshot copies of the frames that are done

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FrameSync.h"
 #include "Shaders/PostProcess/fxaa.h"
 #include "Subpass.h"
 
@@ -12,7 +13,7 @@ namespace Fling
      * global one. Then this pass draws one full screen triangle into the swap chain image, in the global render pass.
      * The editor UI draws after it, so its text stays sharp.
      *
-     * The image is made when the first frame needs it, so a run with anti-aliasing off has none. It has no history:
+     * The image is made when the first frame needs it, and freed when anti-aliasing is turned off. It has no history:
      * the pixels of a frame come from that frame only.
      *
      * VulkanApp owns it, not a RenderPipeline, because it sits between two render passes.
@@ -44,21 +45,37 @@ namespace Fling
 
         const char* DebugName() const override { return "AntiAliasing"; }
 
+        /**
+         * For a frame without anti-aliasing: retire the color image, its framebuffer and its descriptor set. They are
+         * freed by a later call, when the frames that used them are done. Call it for each such frame.
+         */
+        void ReleaseTarget();
+
         void CreateGraphicsPipeline() override;
 
         /** The device must be idle. The next frame makes the image again, at the new size. */
         void OnSwapchainResized() override;
 
     private:
-        void DestroyTarget();
+        /** What one size of the color image needs */
+        struct Target
+        {
+            VkImage Image = VK_NULL_HANDLE;
+            VkDeviceMemory Memory = VK_NULL_HANDLE;
+            VkImageView View = VK_NULL_HANDLE;
+            VkFramebuffer FrameBuffer = VK_NULL_HANDLE;
+            /** A pool for each target: a set that a frame in flight uses must not be written again */
+            VkDescriptorPool Pool = VK_NULL_HANDLE;
+            VkDescriptorSet Set = VK_NULL_HANDLE;
+        };
+
+        void Destroy(const Target& t_Target) const;
+        void FreeRetired();
 
         VkRenderPass m_GlobalRenderPass = VK_NULL_HANDLE;
 
-        VkImage m_Image = VK_NULL_HANDLE;
-        VkDeviceMemory m_Memory = VK_NULL_HANDLE;
-        VkImageView m_View = VK_NULL_HANDLE;
-        VkFramebuffer m_FrameBuffer = VK_NULL_HANDLE;
+        Target m_Target;
+        RetireList<Target> m_Retired;
         VkSampler m_Sampler = VK_NULL_HANDLE;
-        VkDescriptorSet m_Set = VK_NULL_HANDLE;
     };
 } // namespace Fling

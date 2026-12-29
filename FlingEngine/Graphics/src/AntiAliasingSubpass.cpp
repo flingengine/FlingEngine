@@ -31,16 +31,18 @@ namespace Fling
     AntiAliasingSubpass::~AntiAliasingSubpass()
     {
         // The device is idle
-        DestroyTarget();
+        Destroy(m_Target);
+        m_Retired.ReleaseAll([this](const Target& t_Target) { Destroy(t_Target); });
         vkDestroySampler(m_Device->GetVkDevice(), m_Sampler, nullptr);
     }
 
     VkFramebuffer AntiAliasingSubpass::GetSceneFrameBuffer(const VkRenderPass t_SceneRenderPass,
                                                            const VkImageView t_DepthView)
     {
-        if (m_FrameBuffer != VK_NULL_HANDLE)
+        FreeRetired();
+        if (m_Target.FrameBuffer != VK_NULL_HANDLE)
         {
-            return m_FrameBuffer;
+            return m_Target.FrameBuffer;
         }
         const VkDevice Dev = m_Device->GetVkDevice();
         const VkExtent2D Extent = m_SwapChain->GetExtents();
@@ -53,18 +55,18 @@ namespace Fling
                                        VK_IMAGE_TILING_OPTIMAL,
                                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                       m_Image,
-                                       m_Memory);
+                                       m_Target.Image,
+                                       m_Target.Memory);
 
         VkImageViewCreateInfo ViewInfo = {};
         ViewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-        ViewInfo.image = m_Image;
+        ViewInfo.image = m_Target.Image;
         ViewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
         ViewInfo.format = Format;
         ViewInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        VK_CHECK_RESULT(vkCreateImageView(Dev, &ViewInfo, nullptr, &m_View));
+        VK_CHECK_RESULT(vkCreateImageView(Dev, &ViewInfo, nullptr, &m_Target.View));
 
-        const std::array<VkImageView, 2> Attachments = {m_View, t_DepthView};
+        const std::array<VkImageView, 2> Attachments = {m_Target.View, t_DepthView};
         VkFramebufferCreateInfo FrameBufferInfo = {};
         FrameBufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
         FrameBufferInfo.renderPass = t_SceneRenderPass;
@@ -73,15 +75,12 @@ namespace Fling
         FrameBufferInfo.width = Extent.width;
         FrameBufferInfo.height = Extent.height;
         FrameBufferInfo.layers = 1;
-        VK_CHECK_RESULT(vkCreateFramebuffer(Dev, &FrameBufferInfo, nullptr, &m_FrameBuffer));
+        VK_CHECK_RESULT(vkCreateFramebuffer(Dev, &FrameBufferInfo, nullptr, &m_Target.FrameBuffer));
 
-        // No frame uses the set here: it is new, or the device was idle when the last image went
-        if (m_Set == VK_NULL_HANDLE)
-        {
-            m_Set = AllocateSets(1)[0];
-        }
-        m_Program->Write(m_Set, Fxaa::Bindings{.sceneColor = SampledRef(m_Sampler, m_View)});
-        return m_FrameBuffer;
+        m_Target.Pool = m_Program->CreatePool(1);
+        m_Target.Set = m_Program->AllocateSet(m_Target.Pool);
+        m_Program->Write(m_Target.Set, Fxaa::Bindings{.sceneColor = SampledRef(m_Sampler, m_Target.View)});
+        return m_Target.FrameBuffer;
     }
 
     void AntiAliasingSubpass::MakeSceneReadable(CommandBuffer& t_CmdBuf) const
@@ -93,7 +92,7 @@ namespace Fling
         ToRead.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         ToRead.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         ToRead.srcQueueFamilyIndex = ToRead.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        ToRead.image = m_Image;
+        ToRead.image = m_Target.Image;
         ToRead.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vkCmdPipelineBarrier(t_CmdBuf.GetHandle(),
                              VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -113,7 +112,7 @@ namespace Fling
                                    const float DeltaTime)
     {
         const VkCommandBuffer Cmd = t_CmdBuf.GetHandle();
-        m_Program->BindSet(Cmd, m_Set);
+        m_Program->BindSet(Cmd, m_Target.Set);
         m_GraphicsPipeline->Bind(Cmd);
         vkCmdDraw(Cmd, 3, 1, 0, 0);
     }
@@ -125,22 +124,37 @@ namespace Fling
 
     void AntiAliasingSubpass::OnSwapchainResized()
     {
-        DestroyTarget();
+        // The device is idle
+        Destroy(m_Target);
+        m_Target = {};
+        m_Retired.ReleaseAll([this](const Target& t_Target) { Destroy(t_Target); });
         m_GlobalRenderPass = VulkanApp::Get().GetState().m_RenderPass;
         CreateGraphicsPipeline();
     }
 
-    void AntiAliasingSubpass::DestroyTarget()
+    void AntiAliasingSubpass::ReleaseTarget()
+    {
+        FreeRetired();
+        if (m_Target.FrameBuffer != VK_NULL_HANDLE)
+        {
+            m_Retired.Add(m_Target);
+            m_Target = {};
+        }
+    }
+
+    void AntiAliasingSubpass::FreeRetired()
+    {
+        m_Retired.Release([this](const Target& t_Target) { Destroy(t_Target); });
+    }
+
+    void AntiAliasingSubpass::Destroy(const Target& t_Target) const
     {
         const VkDevice Dev = m_Device->GetVkDevice();
-        // Vulkan ignores a null handle
-        vkDestroyFramebuffer(Dev, m_FrameBuffer, nullptr);
-        vkDestroyImageView(Dev, m_View, nullptr);
-        vkDestroyImage(Dev, m_Image, nullptr);
-        vkFreeMemory(Dev, m_Memory, nullptr);
-        m_FrameBuffer = VK_NULL_HANDLE;
-        m_View = VK_NULL_HANDLE;
-        m_Image = VK_NULL_HANDLE;
-        m_Memory = VK_NULL_HANDLE;
+        // Vulkan ignores a null handle. The set goes with its pool
+        vkDestroyDescriptorPool(Dev, t_Target.Pool, nullptr);
+        vkDestroyFramebuffer(Dev, t_Target.FrameBuffer, nullptr);
+        vkDestroyImageView(Dev, t_Target.View, nullptr);
+        vkDestroyImage(Dev, t_Target.Image, nullptr);
+        vkFreeMemory(Dev, t_Target.Memory, nullptr);
     }
 } // namespace Fling
