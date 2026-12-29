@@ -387,7 +387,23 @@ namespace Fling
                 }
             }
 
-            void SetGravity(const glm::vec3& t_Gravity) override { m_System->SetGravity(ToJolt(t_Gravity)); }
+            void SetGravity(const glm::vec3& t_Gravity) override
+            {
+                const JPH::Vec3 Gravity = ToJolt(t_Gravity);
+                if (Gravity == m_System->GetGravity())
+                {
+                    return;
+                }
+                m_System->SetGravity(Gravity);
+
+                // Jolt does not wake a sleeping body for a new gravity
+                JPH::BodyIDVector Bodies;
+                m_System->GetBodies(Bodies);
+                if (!Bodies.empty())
+                {
+                    m_System->GetBodyInterface().ActivateBodies(Bodies.data(), static_cast<int>(Bodies.size()));
+                }
+            }
 
             void Step(float t_DeltaTime) override
             {

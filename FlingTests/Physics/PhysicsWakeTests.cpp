@@ -51,3 +51,46 @@ TEST_CASE("Physics: Jolt wakes a sleeping body when its support is destroyed", "
 
     Physics::ShutdownWorld(Reg);
 }
+
+TEST_CASE("Physics: Jolt wakes sleeping bodies when gravity changes", "[Physics]")
+{
+    using namespace Fling;
+
+    if (String(DefaultPhysicsProviderName) != "Jolt")
+    {
+        SKIP("Tests the Jolt provider");
+    }
+
+    constexpr float Dt = 1.0f / 60.0f;
+    Fling::EntityStorage Reg;
+    Physics::InitWorld(Reg, CreateDefaultPhysicsProvider(), PhysicsSettings{});
+
+    const Fling::Entity Floor = Reg.Create();
+    Transform& FloorTrans = Reg.Add<Transform>(Floor);
+    FloorTrans.Position = glm::vec3(0.0f, -0.5f, 0.0f);
+    FloorTrans.Scale = glm::vec3(20.0f, 1.0f, 20.0f);
+    Reg.Add<RigidBody>(Floor).m_Mass = 0.0f;
+    Reg.Add<Collider>(Floor).m_Shape = ColliderShape::Box;
+
+    const Fling::Entity Box = Reg.Create();
+    Reg.Add<Transform>(Box).Position = glm::vec3(0.0f, 0.5f, 0.0f);
+    Reg.Add<RigidBody>(Box).m_Mass = 1.0f;
+    Reg.Add<Collider>(Box).m_Shape = ColliderShape::Box;
+
+    // Long enough to fall asleep
+    for (int i = 0; i < 300; ++i)
+    {
+        Physics::Tick(Reg, Dt);
+    }
+
+    Reg.Singleton<PhysicsSettings>().m_Gravity = glm::vec3(0.0f, 9.81f, 0.0f);
+    for (int i = 0; i < 60; ++i)
+    {
+        Physics::Tick(Reg, Dt);
+    }
+
+    // It fell upwards for one second
+    CHECK(Reg.Get<Transform>(Box).Position.y > 3.0f);
+
+    Physics::ShutdownWorld(Reg);
+}
