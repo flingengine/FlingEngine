@@ -46,7 +46,7 @@ namespace Fling
     {
         ++m_Count;
         const uint32 index = m_CurrentIndex++;
-        m_Buffer[index & (m_MaxSize - 1u)] = t_Element;
+        m_Buffer[index % m_MaxSize] = t_Element;
     }
 
     template<typename T, size_t t_Size>
