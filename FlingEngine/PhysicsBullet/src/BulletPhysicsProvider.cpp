@@ -64,6 +64,10 @@ namespace Fling
                     m_Dispatcher.get(), m_Broadphase.get(), m_Solver.get(), m_CollisionConfig.get());
                 m_Gravity = ToBt(t_Desc.m_Gravity);
                 m_World->setGravity(m_Gravity);
+
+                // With SIMD, the MSVC build picks FMA3 or SSE2 solver functions from the CPU, so one
+                // build gives different results on different CPUs. The other builds have no SIMD here.
+                m_World->getSolverInfo().m_solverMode &= ~SOLVER_SIMD;
             }
 
             ~BulletPhysicsScene() override

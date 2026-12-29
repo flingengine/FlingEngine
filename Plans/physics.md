@@ -137,7 +137,7 @@ Physics Worker 1..N:                                       └─ run jobs ─�
 | Provider | Deterministic | Cross-platform | Save/restore | Contact impulse | Worker threads | Notes |
 |---|---|---|---|---|---|---|
 | Jolt (default) | yes | yes (`CROSS_PLATFORM_DETERMINISTIC`) | yes | no | yes | No rolling friction |
-| Bullet | yes (same build) | no | no | yes | no | SIMD only on MSVC |
+| Bullet | yes (same build) | no | no | yes | no | Scalar solver, so that the CPU does not change the result |
 | Null | yes | yes | no | no | no | Nothing moves |
 
 ## Selecting a provider
