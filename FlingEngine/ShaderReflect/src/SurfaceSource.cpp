@@ -44,7 +44,8 @@ namespace Fling
                 const size_t Found = Out.find(bLine ? "\n" : "*/", i + 2);
                 const size_t End = Found == String::npos ? Out.size() : Found + (bLine ? 0 : 2);
                 Blank(Out, i, End);
-                i = End;
+                // ++i then looks at End: another comment can start there
+                i = End - 1;
             }
             return Out;
         }

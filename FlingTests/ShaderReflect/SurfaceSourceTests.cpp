@@ -174,3 +174,14 @@ TEST_CASE("The hash of a surface follows its text, not the line ends", "[shaders
     CHECK(Other.Source.Hash() == Assemble(Moves).Source.Hash());
     CHECK(Assemble(String(Moves) + " ").Source.Hash() != Other.Source.Hash());
 }
+
+TEST_CASE("A comment directly after a comment is also a comment", "[shaders][surface]")
+{
+    const String Surface = "void Surface(in SurfaceInput i, inout SurfaceOutput o) {}\n";
+    const Assembled Vertex = Assemble("/* off *//* void Vertex(in VertexInput i) {} */\n" + Surface);
+    INFO(Vertex.Error);
+    CHECK(Vertex.Ok);
+    CHECK_FALSE(Vertex.Source.HasVertex);
+    const Assembled Light = Assemble("/* a */// o.Emissive = vec3(1);\n" + Surface);
+    CHECK_FALSE(Light.Source.HasEmissive);
+}
