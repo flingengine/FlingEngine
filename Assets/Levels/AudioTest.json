@@ -1,0 +1,134 @@
+{
+    "version": 1,
+    "title": "Audio Test",
+    "entities": [
+        {
+            "name": "Floor",
+            "Transform": {
+                "position": [
+                    0,
+                    -1,
+                    0
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    40,
+                    0.1,
+                    40
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Cobblestone.mat"
+            }
+        },
+        {
+            "name": "Sun",
+            "Transform": {
+                "position": [
+                    0,
+                    10,
+                    0
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "DirectionalLight": {
+                "color": [
+                    1,
+                    1,
+                    1,
+                    1
+                ],
+                "direction": [
+                    1,
+                    -1,
+                    -0.5,
+                    1
+                ],
+                "intensity": 1.0
+            }
+        },
+        {
+            "name": "Hum",
+            "Transform": {
+                "position": [
+                    0,
+                    0.5,
+                    6
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/DeferredBronzeMat.mat"
+            },
+            "Orbiter": {
+                "radius": 6.0,
+                "degreesPerSecond": 45.0
+            },
+            "AudioEmitter": {
+                "clip": "Audio/DemoHum.wav",
+                "bus": "effects",
+                "volume": 0.8,
+                "spatialBlend": 1.0,
+                "minDistance": 2.0,
+                "maxDistance": 25.0,
+                "loop": true
+            }
+        },
+        {
+            "name": "Ping",
+            "Transform": {
+                "position": [
+                    3,
+                    0,
+                    -3
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Wood.mat"
+            },
+            "AudioDemo": {}
+        }
+    ],
+    "singletons": {
+        "MusicState": {
+            "clip": "Audio/DemoMusic.ogg",
+            "volume": 0.5,
+            "fadeSeconds": 1.0
+        }
+    }
+}

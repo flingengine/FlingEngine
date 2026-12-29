@@ -98,6 +98,12 @@ namespace Fling
      *                       [Graphics] AntiAliasing
      *   --draw-colliders on|off
      *                       Draw the wireframe of each physics collider. Overrides [Engine] DrawColliders
+     *   --null-audio        Play the sounds on no device: the game runs the same, and nothing is heard.
+     *                       --no-audio is the same flag. Overrides [Audio] Backend
+     *   --volume V          The master volume, 0 (silent) to 1. Overrides [Audio] MasterVolume. It can
+     *                       change while the game runs (RunControls::SetMasterVolume)
+     *   --dump-audio F      Headless only: write what the run sounds like to the WAV file F (relative to
+     *                       the project). With --exec direct, each run gives the same file
      *   --profile           Time the FLING_PROFILE_SCOPE scopes and print a table of them at exit
      *   --profile-capture F Record the run to the profile capture F (.flingprof), relative to the project.
      *                       Read it with FlingProf
@@ -140,6 +146,15 @@ namespace Fling
         bool IsHeadless() const { return NullRender || Offscreen; }
 
         bool Unattended = false;
+
+        /** Play the sounds on no device (--null-audio, --no-audio). */
+        bool NullAudio = false;
+
+        /** The master volume, 0 to 1 (--volume). Empty: not on the command line. */
+        std::optional<float> MasterVolume;
+
+        /** The WAV file to write the sound of a headless run to (--dump-audio). Empty means none. */
+        String DumpAudio;
 
         /** Time the profiled scopes and print the table at exit (--profile). See Profiler.h. */
         bool Profile = false;
@@ -274,6 +289,9 @@ namespace Fling
      * before the extension (shot.png: shot_tick30.png). Otherwise the path is used as it is.
      */
     String CaptureFilePath(StringView t_Path, uint64 t_Tick, bool t_ManyTicks);
+
+    /** Read a volume: a number from 0 to 1, with a point, in every locale. False for any other text. */
+    bool ParseVolume(StringView t_Text, float& t_Out);
 
     /** Read "on" or "off" (a switch setting such as --vsync or [Engine] VSync). False for any other text. */
     inline bool ParseOnOff(const StringView t_Text, bool& t_Out)

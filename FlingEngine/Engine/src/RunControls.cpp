@@ -1,8 +1,10 @@
 #include "Input/Input.h"
 #include "Logger.h"
+#include "MathUtils.h"
 #include "RunControls.h"
 #include "World.h"
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -49,6 +51,14 @@ namespace Fling
         {
             m_VSync = t_On;
             F_LOG_TRACE("VSync {}", t_On ? "on" : "off");
+        }
+    }
+
+    void RunControls::SetMasterVolume(const float t_Volume)
+    {
+        if (std::isfinite(t_Volume))
+        {
+            m_MasterVolume = Math::Clamp(t_Volume, 0.0f, 1.0f);
         }
     }
 

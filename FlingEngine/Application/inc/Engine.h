@@ -1,5 +1,8 @@
 #pragma once
 
+#include "AudioEngine.h"
+#include "AudioScene.h"
+#include "AudioSettings.h"
 #include "ExitCode.h"
 #include "FlingConfig.h"
 #include "Game.h"
@@ -18,6 +21,7 @@
 #include "Stats.h"
 #include "Threading/FrameLimiter.h"
 #include "Timing.h"
+#include "WavWriter.h"
 #include "World.h"
 
 #include <chrono>
@@ -114,6 +118,9 @@ namespace Fling
         /** Startup: the world's clock, rate, exec mode and input sources, the run controls and the frame limiter. */
         ExitCode WireWorld();
 
+        /** The audio device, or the WAV file of --dump-audio, and the scene that plays the sounds of the world. */
+        ExitCode StartAudio();
+
         /** Startup: the developer UI and the window's input. */
         void StartDebugUI();
 
@@ -165,6 +172,21 @@ namespace Fling
         bool m_ProfileCaptureStarted = false;
         bool m_ProfileCaptureFailed = false;
 #endif
+
+        /** Play what this frame of the world wants to be heard. */
+        void UpdateAudio(float t_DeltaTime);
+
+        /**
+         * Without an audio thread: mix the samples of this frame, and write them to the --dump-audio file. The length
+         * comes from the frame number in a headless run, so it does not drift.
+         */
+        void RenderAudio(float t_DeltaTime);
+
+        /** Where the ears are when no entity has an AudioListener: at the camera of the last frame. */
+        ListenerPose CameraPose() const;
+
+        /** End the sounds and the audio thread, and close the --dump-audio file. */
+        ExitCode StopAudio(ExitCode t_Code);
 
         /** Carry out the AppRequests that the ticks sent (the cursor). */
         void HandleAppRequests();
@@ -221,6 +243,24 @@ namespace Fling
 
         /** The run settings as Startup resolved them. They do not change after Startup. */
         RunSettings m_Settings;
+
+        /** The audio settings as Startup resolved them. */
+        AudioSettings m_AudioSettings;
+
+        /** The mixer, the audio thread and the device. A headless run has only the mixer. */
+        AudioEngine m_Audio;
+
+        /** Plays the sounds of the world. Before m_Audio is destroyed. */
+        std::unique_ptr<AudioScene> m_AudioScene;
+
+        /** --dump-audio: the open file. */
+        WavWriter m_DumpAudioFile;
+
+        /** The samples of one frame, when there is no audio thread. */
+        std::vector<float> m_AudioSamples;
+
+        /** Headless: the audio frames that were mixed. */
+        uint64 m_AudioFramesDone = 0;
 
         /** The live run settings, which the GPU Options window and the window system change. */
         std::unique_ptr<RunControls> m_Controls;

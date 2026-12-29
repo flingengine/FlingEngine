@@ -1,0 +1,7 @@
+{"format":"fling-input","version":1,"tickRate":30}
+# Test data for the "Sandbox: audio" CTests, for Levels/AudioTest.json.
+# C plays a sound. P opens the pause menu, and P again closes it. A C while the menu is open is heard after it.
+{"tick":15,"type":"Press","key":"C"}
+{"tick":45,"type":"Press","key":"P"}
+{"tick":60,"type":"Press","key":"C"}
+{"tick":90,"type":"Press","key":"P"}

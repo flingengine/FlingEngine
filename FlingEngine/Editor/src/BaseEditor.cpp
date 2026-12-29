@@ -529,6 +529,11 @@ namespace Fling
         {
             VulkanApp::Get().SetAmbientStrength(AmbientStrength);
         }
+        float MasterVolume = Controls.MasterVolume();
+        if (ImGui::SliderFloat("Master volume", &MasterVolume, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+        {
+            Controls.SetMasterVolume(MasterVolume);
+        }
         const CullStats Culled = VulkanApp::Get().GetCullStats();
         if (bGpuCullStats)
         {

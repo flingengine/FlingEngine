@@ -159,7 +159,13 @@ namespace Fling
             }
         }
 
-        m_Master.GoTo({m_BusVolumes[static_cast<size_t>(AudioBus::Master)]}, m_RampFrames);
+        const float Master = m_BusVolumes[static_cast<size_t>(AudioBus::Master)];
+        if (!std::exchange(m_HasRendered, true))
+        {
+            // Nothing was heard yet: the volume that a run starts with is there from the first sample
+            m_Master.Jump({Master});
+        }
+        m_Master.GoTo({Master}, m_RampFrames);
         for (uint32 i = 0; i < Samples; i += OutputChannels)
         {
             m_Master.Step();

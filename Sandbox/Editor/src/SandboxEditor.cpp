@@ -35,6 +35,7 @@ namespace Sandbox
         ImGui::Text("Press 'WASD' Move");
         ImGui::Text("Right Click and drag to rotate camera");
         ImGui::Text("Press 'F' to freeze the camera, 'G' for 2 s of stasis, '-' / '=' look speed");
+        ImGui::Text("Levels/AudioTest.json: 'C' plays a sound, 'P' opens a pause menu");
         DrawCameraStatus();
 
         // Gamma correction settings

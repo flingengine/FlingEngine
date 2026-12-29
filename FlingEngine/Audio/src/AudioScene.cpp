@@ -1,0 +1,371 @@
+#include "AudioScene.h"
+#include "Logger.h"
+#include "MathUtils.h"
+#include "PlatformTime.h"
+#include "ResourceManager.h"
+#include "SpatialMath.h"
+
+#include <cmath>
+#include <utility>
+
+namespace Fling
+{
+    namespace
+    {
+        /** How often the log can say that sounds are lost. */
+        constexpr int64 NoVoiceWarningNs = 1'000'000'000;
+
+        /** What AudioEmitter and SoundCue have in common. */
+        template <typename T>
+        SpatialMath::Settings SettingsOf(const T& t_Sound)
+        {
+            return {.SpatialBlend = t_Sound.SpatialBlend,
+                    .MinDistance = t_Sound.MinDistance,
+                    .MaxDistance = t_Sound.MaxDistance};
+        }
+
+        template <typename T>
+        bool IsOutOfRange(const T& t_Sound, const ListenerPose& t_Listener, const glm::vec3& t_Position)
+        {
+            const glm::vec3 Offset = t_Position - t_Listener.Position;
+            return SpatialMath::IsOutOfRange(SettingsOf(t_Sound), std::sqrt(glm::dot(Offset, Offset)));
+        }
+
+        /** The same volume in both channels. */
+        StereoGains FlatGains(const float t_Volume)
+        {
+            return {.LeftToLeft = t_Volume, .LeftToRight = 0.0f, .RightToLeft = 0.0f, .RightToRight = t_Volume};
+        }
+    } // namespace
+
+    AudioScene::AudioScene(AudioEngine& t_Engine, std::shared_ptr<AudioCueChannel> t_Cues)
+        : m_Engine(t_Engine), m_Channel(std::move(t_Cues))
+    {
+    }
+
+    AudioScene::~AudioScene()
+    {
+        StopAll();
+    }
+
+    void AudioScene::SetVolume(const AudioBus t_Bus, const float t_Volume)
+    {
+        m_UserVolumes[static_cast<size_t>(t_Bus)] = std::isfinite(t_Volume) ? Math::Clamp(t_Volume, 0.0f, 1.0f) : 1.0f;
+    }
+
+    void AudioScene::Update(const AudioSnapshot& t_Snapshot, const ListenerPose& t_Camera)
+    {
+        ++m_Frame;
+        m_Engine.CollectEnded();
+        UpdateVolumes(t_Snapshot.Volume);
+
+        const uint64 Session = m_Channel->Session.load(std::memory_order_acquire);
+        if (Session != m_Session)
+        {
+            // Play started or stopped. The entities and the ticks of the old session mean nothing now
+            StopAll();
+            m_Session = Session;
+        }
+        m_Channel->Cues.Drain(
+            [this](StampedCue& t_Cue)
+            {
+                if (t_Cue.Session == m_Session)
+                {
+                    m_Waiting.push_back(std::move(t_Cue));
+                }
+            });
+        if (!m_Channel->Playing.load(std::memory_order_acquire))
+        {
+            return;
+        }
+
+        m_Listener = t_Snapshot.HasListener ? t_Snapshot.Listener : t_Camera;
+        m_Pause = t_Snapshot.Pause;
+        UpdateMusic(t_Snapshot);
+        UpdateEmitters(t_Snapshot);
+        UpdateCues(t_Snapshot.Tick);
+    }
+
+    void AudioScene::UpdateVolumes(const AudioVolume& t_Gameplay)
+    {
+        const std::array<float, AudioBusCount> Gameplay{
+            t_Gameplay.Master, t_Gameplay.Music, t_Gameplay.Effects, t_Gameplay.Ui};
+        for (size_t i = 0; i < Gameplay.size(); ++i)
+        {
+            const float Wanted = std::isfinite(Gameplay[i]) ? Math::Max(Gameplay[i], 0.0f) : 1.0f;
+            const float Volume = m_UserVolumes[i] * Wanted;
+            if (Volume != m_SentVolumes[i])
+            {
+                m_SentVolumes[i] = Volume;
+                m_Engine.SetBusVolume(static_cast<AudioBus>(i), Volume);
+            }
+        }
+    }
+
+    void AudioScene::UpdateEmitters(const AudioSnapshot& t_Snapshot)
+    {
+        for (const AudioSnapshot::Item& Item : t_Snapshot.Emitters)
+        {
+            EmitterVoice& Voice = m_Emitters[Item.Key];
+            Voice.Frame = m_Frame;
+            UpdateEmitter(Voice, Item.Emitter, Item.Position);
+        }
+
+        // An entity that is gone takes its sound with it
+        for (auto It = m_Emitters.begin(); It != m_Emitters.end();)
+        {
+            if (It->second.Frame != m_Frame)
+            {
+                Stop(It->second.Playing, FadeSeconds);
+                It = m_Emitters.erase(It);
+            }
+            else
+            {
+                ++It;
+            }
+        }
+    }
+
+    void AudioScene::UpdateEmitter(EmitterVoice& t_Voice, const AudioEmitter& t_Emitter, const glm::vec3& t_Position)
+    {
+        if (!t_Emitter.Playing || t_Emitter.Clip.empty() || t_Voice.Clip != t_Emitter.Clip ||
+            t_Voice.Bus != t_Emitter.Bus || t_Voice.Loop != t_Emitter.Loop || t_Voice.PlayCount != t_Emitter.PlayCount)
+        {
+            Stop(t_Voice.Playing, FadeSeconds);
+            t_Voice.Started = false;
+            t_Voice.Clip = t_Emitter.Clip;
+            t_Voice.Bus = t_Emitter.Bus;
+            t_Voice.Loop = t_Emitter.Loop;
+            t_Voice.PlayCount = t_Emitter.PlayCount;
+        }
+        if (!t_Emitter.Playing || t_Emitter.Clip.empty())
+        {
+            return;
+        }
+
+        const bool bPaused = t_Emitter.Paused || IsHeld(t_Emitter.Bus);
+        const bool bOutOfRange = IsOutOfRange(t_Emitter, m_Listener, t_Position);
+        const StereoGains Gains = SpatialMath::Gains(SettingsOf(t_Emitter), m_Listener, t_Position, t_Emitter.Volume);
+        if (t_Voice.Started)
+        {
+            if (bOutOfRange && t_Emitter.Loop && !bPaused)
+            {
+                // Give the voice to a sound that can be heard. The loop starts again when it is near
+                Stop(t_Voice.Playing, FadeSeconds);
+                t_Voice.Started = false;
+                return;
+            }
+            Follow(t_Voice.Playing, Gains, t_Emitter.Pitch);
+            Hold(t_Voice.Playing, bPaused, FadeSeconds);
+            return;
+        }
+
+        if (bPaused || (bOutOfRange && t_Emitter.Loop))
+        {
+            return;
+        }
+        t_Voice.Started = true;
+        if (bOutOfRange)
+        {
+            // Too far away to hear it start. It does not start later, in the middle of something else
+            return;
+        }
+        const std::shared_ptr<AudioClip> Clip = AudioClip::Load(AssetPath(t_Emitter.Clip), AudioLoadMode::Decode);
+        if (!Clip || !Clip->IsLoaded())
+        {
+            return;
+        }
+        const bool bStarted = Start(
+            t_Voice.Playing,
+            VoiceDesc{
+                .Clip = Clip, .Bus = t_Emitter.Bus, .Gains = Gains, .Pitch = t_Emitter.Pitch, .Loop = t_Emitter.Loop});
+        // A loop tries again until a voice is free. A sound that plays one time is lost
+        t_Voice.Started = bStarted || !t_Emitter.Loop;
+    }
+
+    void AudioScene::UpdateCues(const uint64 t_ShownTick)
+    {
+        std::erase_if(m_Cues, [this](const CueVoice& t_Cue) { return !m_Engine.IsActive(t_Cue.Playing.Handle); });
+        for (CueVoice& Each : m_Cues)
+        {
+            Follow(Each.Playing,
+                   SpatialMath::Gains(SettingsOf(Each.Cue), m_Listener, Each.Cue.Position, Each.Cue.Volume),
+                   Each.Cue.Pitch);
+            Hold(Each.Playing, IsHeld(Each.Cue.Bus), FadeSeconds);
+        }
+
+        uint32 Held = 0;
+        std::erase_if(
+            m_Waiting,
+            [&](StampedCue& t_Waiting)
+            {
+                if (t_Waiting.Tick > t_ShownTick)
+                {
+                    return false;
+                }
+                SoundCue& Cue = t_Waiting.Cue;
+                if (IsHeld(Cue.Bus))
+                {
+                    return ++Held > MaxHeldCues;
+                }
+                if (Cue.Clip.empty() || IsOutOfRange(Cue, m_Listener, Cue.Position))
+                {
+                    return true;
+                }
+
+                const AssetPath Path(Cue.Clip);
+                if (!ResourceManager::Get().IsLoaded(Path.GetId()))
+                {
+                    F_LOG_WARN("Audio: {} loads when its first cue plays. Load it in Game::Init with AudioClip::Load",
+                               Cue.Clip);
+                }
+                const std::shared_ptr<AudioClip> Clip = AudioClip::Load(Path, AudioLoadMode::Decode);
+                if (!Clip || !Clip->IsLoaded())
+                {
+                    return true;
+                }
+                CueVoice Started;
+                if (Start(Started.Playing,
+                          VoiceDesc{.Clip = Clip,
+                                    .Bus = Cue.Bus,
+                                    .Gains = SpatialMath::Gains(SettingsOf(Cue), m_Listener, Cue.Position, Cue.Volume),
+                                    .Pitch = Cue.Pitch}))
+                {
+                    Started.Cue = std::move(Cue);
+                    m_Cues.push_back(std::move(Started));
+                }
+                return true;
+            });
+    }
+
+    void AudioScene::UpdateMusic(const AudioSnapshot& t_Snapshot)
+    {
+        const MusicOverlay& Overlay = t_Snapshot.Overlay;
+        const bool bOverlay = !Overlay.Clip.empty();
+        const bool bHeld = IsHeld(AudioBus::Music);
+        const bool bOverlayChanged = std::exchange(m_HadOverlay, bOverlay) != bOverlay;
+
+        UpdateTrack(m_Overlay, Overlay.Clip, Overlay.Volume, Overlay.FadeSeconds, bHeld, FadeSeconds);
+        UpdateTrack(m_Music,
+                    t_Snapshot.Music.Clip,
+                    t_Snapshot.Music.Volume,
+                    t_Snapshot.Music.FadeSeconds,
+                    bHeld || bOverlay,
+                    bOverlayChanged ? Overlay.FadeSeconds : FadeSeconds);
+    }
+
+    void AudioScene::UpdateTrack(MusicTrack& t_Track,
+                                 const String& t_Clip,
+                                 const float t_Volume,
+                                 const float t_Fade,
+                                 const bool t_Paused,
+                                 const float t_PauseFade)
+    {
+        if (t_Track.Clip != t_Clip)
+        {
+            Stop(t_Track.Playing, t_Fade);
+            t_Track.Clip = t_Clip;
+            t_Track.Started = false;
+        }
+        if (t_Clip.empty())
+        {
+            return;
+        }
+        if (t_Track.Started)
+        {
+            Follow(t_Track.Playing, FlatGains(t_Volume), 1.0f);
+            Hold(t_Track.Playing, t_Paused, t_PauseFade);
+            return;
+        }
+        if (t_Paused)
+        {
+            return;
+        }
+        const std::shared_ptr<AudioClip> Clip = AudioClip::Load(AssetPath(t_Clip), AudioLoadMode::Stream);
+        // A clip that is not loaded does not load later. With no free voice, the next frame tries again
+        t_Track.Started = !Clip || !Clip->IsLoaded() ||
+                          Start(t_Track.Playing,
+                                VoiceDesc{.Clip = Clip,
+                                          .Bus = AudioBus::Music,
+                                          .Gains = FlatGains(t_Volume),
+                                          .Loop = true,
+                                          .FadeInSeconds = t_Fade,
+                                          .IsMusic = true});
+    }
+
+    void AudioScene::StopAll()
+    {
+        for (auto& [Key, Each] : m_Emitters)
+        {
+            Stop(Each.Playing, FadeSeconds);
+        }
+        for (CueVoice& Each : m_Cues)
+        {
+            Stop(Each.Playing, FadeSeconds);
+        }
+        Stop(m_Music.Playing, FadeSeconds);
+        Stop(m_Overlay.Playing, FadeSeconds);
+        m_Emitters.clear();
+        m_Cues.clear();
+        m_Waiting.clear();
+        m_Music = {};
+        m_Overlay = {};
+        m_HadOverlay = false;
+    }
+
+    bool AudioScene::Start(Voice& t_Voice, const VoiceDesc& t_Desc)
+    {
+        t_Voice = Voice{.Handle = m_Engine.Play(t_Desc), .Gains = t_Desc.Gains, .Pitch = t_Desc.Pitch};
+        if (t_Voice.Handle.IsValid())
+        {
+            return true;
+        }
+        if (const int64 NowNs = PlatformTime::NowNanoseconds(); NowNs >= m_NextNoVoiceWarningNs)
+        {
+            m_NextNoVoiceWarningNs = NowNs + NoVoiceWarningNs;
+            F_LOG_WARN("Audio: too many sounds play at the same time. Some are not heard");
+        }
+        return false;
+    }
+
+    void AudioScene::Stop(Voice& t_Voice, const float t_Fade)
+    {
+        m_Engine.Stop(t_Voice.Handle, t_Fade);
+        t_Voice = {};
+    }
+
+    void AudioScene::Follow(Voice& t_Voice, const StereoGains& t_Gains, const float t_Pitch)
+    {
+        if (t_Voice.Gains != t_Gains || t_Voice.Pitch != t_Pitch)
+        {
+            t_Voice.Gains = t_Gains;
+            t_Voice.Pitch = t_Pitch;
+            m_Engine.SetGains(t_Voice.Handle, t_Gains, t_Pitch);
+        }
+    }
+
+    void AudioScene::Hold(Voice& t_Voice, const bool t_Paused, const float t_Fade)
+    {
+        if (t_Voice.Paused != t_Paused)
+        {
+            t_Voice.Paused = t_Paused;
+            m_Engine.SetPaused(t_Voice.Handle, t_Paused, t_Fade);
+        }
+    }
+
+    bool AudioScene::IsHeld(const AudioBus t_Bus) const
+    {
+        switch (t_Bus)
+        {
+        case AudioBus::Music:
+            return m_Held || m_Pause.Music;
+        case AudioBus::Effects:
+            return m_Held || m_Pause.Effects;
+        case AudioBus::Ui:
+            return m_Held || m_Pause.Ui;
+        case AudioBus::Master:
+            break;
+        }
+        return m_Held;
+    }
+} // namespace Fling

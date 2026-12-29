@@ -157,6 +157,7 @@ namespace Fling
         std::array<Voice, VoiceCount> m_Voices;
         std::array<float, AudioBusCount> m_BusVolumes{1.0f, 1.0f, 1.0f, 1.0f};
         GainRamp<1> m_Master;
+        bool m_HasRendered = false;
         std::vector<ReleasedVoice> m_Released;
     };
 } // namespace Fling
