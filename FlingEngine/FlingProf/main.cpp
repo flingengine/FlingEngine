@@ -1,3 +1,4 @@
+#include "MathUtils.h"
 #include "Profiling/ProfileCapture.h"
 #include "Profiling/ProfilerBackend.h"
 #include "Strings/String.h"
@@ -174,7 +175,9 @@ namespace
 
     void PrintScope(const ProfileCapture& t_Capture, const ProfileCapture::Scope& t_Scope, const int64 t_FromNs)
     {
-        const String Name = String(t_Scope.Depth * 2, ' ') + t_Capture.NameOf(t_Scope) +
+        // The depth is from the file: a damaged one must not make a line of gigabytes
+        constexpr uint32 MaxIndentDepth = 64;
+        const String Name = String(Math::Min(t_Scope.Depth, MaxIndentDepth) * 2, ' ') + t_Capture.NameOf(t_Scope) +
                             (t_Scope.Number != 0 ? " " + std::to_string(t_Scope.Number) : "");
         std::printf("  %9.4f  %9.4f  %9.4f  %7u  %s\n",
                     Ms(t_Scope.StartNs - t_FromNs),

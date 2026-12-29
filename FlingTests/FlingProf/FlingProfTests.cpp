@@ -133,3 +133,11 @@ TEST_CASE("frame leaves out the frame before that ends when it starts", "[FlingP
     REQUIRE_THAT(Output, !ContainsSubstring("Test.Earlier"));
     REQUIRE_THAT(Output, !ContainsSubstring("Frame 1"));
 }
+
+TEST_CASE("frame limits the indent of a scope with a damaged depth", "[FlingProf]")
+{
+    const CaptureFile Capture("prof_depth", {{Inner, 100, 100, 1u << 20}, {Frame, 0, 1000, 0, 1}});
+    const String Output = FlingProf({"frame", Capture.Path(), "1"});
+    REQUIRE_THAT(Output, ContainsSubstring("Test.Inner"));
+    REQUIRE(Output.size() < 2000);
+}
