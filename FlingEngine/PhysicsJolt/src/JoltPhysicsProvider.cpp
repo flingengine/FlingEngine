@@ -189,6 +189,9 @@ namespace Fling
                 Record(t_A, t_B, t_Manifold);
             }
 
+            /** The length of one collision step of the next Update. */
+            void SetCollisionStepTime(float t_Seconds) { m_CollisionStepTime = t_Seconds; }
+
             void Clear()
             {
                 ScopedLock Lock(m_Mutex);
@@ -204,21 +207,54 @@ namespace Fling
         private:
             void Record(const JPH::Body& t_A, const JPH::Body& t_B, const JPH::ContactManifold& t_Manifold)
             {
-                // A negative depth is a speculative contact: the bodies do not touch yet
-                if (t_Manifold.mPenetrationDepth < 0.0f || t_Manifold.mRelativeContactPointsOn1.empty())
+                const uint32 Count = static_cast<uint32>(t_Manifold.mRelativeContactPointsOn1.size());
+                for (uint32 i = 0; i < Count; ++i)
                 {
+                    if (!SolverPushes(t_A, t_B, t_Manifold, i))
+                    {
+                        continue;
+                    }
+
+                    PhysicsContact Contact;
+                    Contact.m_UserDataA = t_A.GetUserData();
+                    Contact.m_UserDataB = t_B.GetUserData();
+                    const JPH::RVec3 Point = t_Manifold.GetWorldSpaceContactPointOn1(i);
+                    Contact.m_Point = glm::vec3(float(Point.GetX()), float(Point.GetY()), float(Point.GetZ()));
+
+                    ScopedLock Lock(m_Mutex);
+                    m_Contacts.push_back(Contact);
                     return;
                 }
-
-                PhysicsContact Contact;
-                Contact.m_UserDataA = t_A.GetUserData();
-                Contact.m_UserDataB = t_B.GetUserData();
-                const JPH::RVec3 Point = t_Manifold.GetWorldSpaceContactPointOn1(0);
-                Contact.m_Point = glm::vec3(float(Point.GetX()), float(Point.GetY()), float(Point.GetZ()));
-
-                ScopedLock Lock(m_Mutex);
-                m_Contacts.push_back(Contact);
             }
+
+            /**
+             * True if the bodies touch at this point, or are so near that the solver must push them
+             * in this collision step. A negative depth is a gap (a speculative contact): the solver
+             * pushes only if the bodies approach each other fast enough to close the gap in the step.
+             * This is the test that Jolt uses to give restitution. The solver has not run yet, so a
+             * push that only another contact of the same step causes is not known here.
+             */
+            bool SolverPushes(const JPH::Body& t_A,
+                              const JPH::Body& t_B,
+                              const JPH::ContactManifold& t_Manifold,
+                              uint32 t_Point) const
+            {
+                if (t_Manifold.mPenetrationDepth >= 0.0f)
+                {
+                    return true;
+                }
+
+                const JPH::RVec3 OnA = t_Manifold.GetWorldSpaceContactPointOn1(t_Point);
+                const JPH::RVec3 OnB = t_Manifold.GetWorldSpaceContactPointOn2(t_Point);
+                const JPH::Vec3 Normal = t_Manifold.mWorldSpaceNormal; // From A to B
+                const JPH::RVec3 Middle = OnA + 0.5f * JPH::Vec3(OnB - OnA);
+                const float Depth = JPH::Vec3(OnA - OnB).Dot(Normal);
+                const float NormalVelocity = (t_B.GetPointVelocity(Middle) - t_A.GetPointVelocity(Middle)).Dot(Normal);
+                return NormalVelocity * m_CollisionStepTime < Depth;
+            }
+
+            // Set between steps, and only read by the job threads
+            float m_CollisionStepTime = 0.0f;
 
             // Jolt calls the listener from its job threads, in no fixed order. The
             // Physics module sorts the contacts, so the order does not matter here.
@@ -417,6 +453,7 @@ namespace Fling
                 // and the Update never returns. So a long step is more than one Update.
                 constexpr uint32 MaxCollisionStepsPerUpdate = 4;
                 const uint32 TotalSteps = PhysicsCollisionSteps(t_DeltaTime);
+                m_Contacts.SetCollisionStepTime(t_DeltaTime / static_cast<float>(TotalSteps));
                 JPH::EPhysicsUpdateError Error = JPH::EPhysicsUpdateError::None;
                 for (uint32 Done = 0; Done < TotalSteps;)
                 {

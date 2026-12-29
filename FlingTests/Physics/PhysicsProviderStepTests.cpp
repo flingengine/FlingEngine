@@ -46,11 +46,6 @@ namespace
 TEST_CASE("Provider: each bounce gives a contact event, in either collision step of a tick", "[physics][provider]")
 {
     const std::shared_ptr<PhysicsProvider> Provider = GetProviderOrSkip();
-    if (Provider->GetName() == "Jolt")
-    {
-        SKIP("Known: the Jolt provider drops a bounce that Jolt solves as a speculative contact");
-    }
-
     // The drop height sets the collision step of the 30 Hz tick in which the ball hits
     int Bounces = 0;
     int Missed = 0;
@@ -108,4 +103,23 @@ TEST_CASE("Provider: a body that slept through a gravity change uses the new gra
     }
 
     REQUIRE(Reg.Get<Transform>(Box).Position.y > 2.0f);
+}
+
+TEST_CASE("Provider: a body that passes close to another gives no contact event", "[physics][provider]")
+{
+    Fling::EntityStorage Reg;
+    PhysicsSettings Settings;
+    Settings.m_Gravity = glm::vec3(0.0f);
+    Physics::InitWorld(Reg, GetProviderOrSkip(), Settings);
+    AddFloor(Reg);
+
+    // 1 cm above the floor, flying along it and very slowly toward it
+    const Fling::Entity Ball = AddBody(Reg, ColliderShape::Sphere, 0.51f);
+    Reg.Get<RigidBody>(Ball).m_Velocity = glm::vec3(3.0f, -0.01f, 0.0f);
+
+    for (int Tick = 0; Tick < 30; ++Tick)
+    {
+        Physics::Tick(Reg, 1.0f / 60.0f);
+        REQUIRE(Reg.Singleton<ContactEvents>().m_Contacts.empty());
+    }
 }
