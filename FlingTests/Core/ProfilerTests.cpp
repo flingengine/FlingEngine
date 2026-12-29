@@ -647,7 +647,10 @@ TEST_CASE("A new thread does not take the track of a capture that is being writt
     REQUIRE_FALSE(Profiler::StartCapture(File.Path()).empty());
     // More than a pipe holds. The writer writes it again at the end
     ProfilerBackend::SetMetadata("test.big", String(1 << 20, 'x'));
-    const auto Work = []() { FLING_PROFILE_SCOPE("ProfilerTest.Reuse"); };
+    const auto Work = []()
+    {
+        FLING_PROFILE_SCOPE("ProfilerTest.Reuse");
+    };
     Thread::Create({.Name = "First"}, Work)->Join();
     Profiler::StopCapture();
 

@@ -32,27 +32,35 @@ namespace Fling {
 
 #if !FLING_WINDOWS
         /** The signal stack of one thread. It is taken down when the thread ends. */
-        struct SignalStack {
+        struct SignalStack
+        {
             void* Memory = nullptr;
 
-            SignalStack() {
+            SignalStack()
+            {
                 // Keep a stack that another tool gave this thread (a sanitizer)
                 stack_t Current = {};
-                if (sigaltstack(nullptr, &Current) != 0 || (Current.ss_flags & SS_DISABLE) == 0) {
+                if (sigaltstack(nullptr, &Current) != 0 || (Current.ss_flags & SS_DISABLE) == 0)
+                {
                     return;
                 }
                 stack_t Own = {};
                 Own.ss_sp = std::malloc(HandlerStackBytes);
                 Own.ss_size = HandlerStackBytes;
-                if (Own.ss_sp != nullptr && sigaltstack(&Own, nullptr) == 0) {
+                if (Own.ss_sp != nullptr && sigaltstack(&Own, nullptr) == 0)
+                {
                     Memory = Own.ss_sp;
-                } else {
+                }
+                else
+                {
                     std::free(Own.ss_sp);
                 }
             }
 
-            ~SignalStack() {
-                if (Memory != nullptr) {
+            ~SignalStack()
+            {
+                if (Memory != nullptr)
+                {
                     stack_t Off = {};
                     Off.ss_flags = SS_DISABLE;
                     sigaltstack(&Off, nullptr);
@@ -233,8 +241,10 @@ namespace Fling {
         PrepareThread();
     }
 
-    void CrashHandler::PrepareThread() {
-        if (!g_Installed.load(std::memory_order_acquire)) {
+    void CrashHandler::PrepareThread()
+    {
+        if (!g_Installed.load(std::memory_order_acquire))
+        {
             return;
         }
 #if FLING_WINDOWS

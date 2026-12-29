@@ -12,7 +12,8 @@
 #include <stdexcept>
 
 // Volatile, and used after the call, so the compiler cannot make this a loop
-static int Recurse(const int t_Depth) {
+static int Recurse(const int t_Depth)
+{
     volatile char Frame[4096];
     Frame[0] = static_cast<char>(t_Depth);
     return t_Depth < 0 ? 0 : Recurse(t_Depth + 1) + Frame[0];
@@ -40,11 +41,17 @@ int main(int argc, const char* argv[]) {
     } else if (std::strcmp(Mode, "segv") == 0) {
         volatile int* Null = nullptr;
         *Null = 1;
-    } else if (std::strcmp(Mode, "overflow") == 0) {
+    }
+    else if (std::strcmp(Mode, "overflow") == 0)
+    {
         return Recurse(0);
-    } else if (std::strcmp(Mode, "thread-overflow") == 0) {
+    }
+    else if (std::strcmp(Mode, "thread-overflow") == 0)
+    {
         Fling::Thread::Create({.Name = "Overflow"}, [] { Recurse(0); })->Join();
-    } else if (std::strcmp(Mode, "throw") == 0) {
+    }
+    else if (std::strcmp(Mode, "throw") == 0)
+    {
         throw std::runtime_error("CrashProbe uncaught exception");
     }
 
