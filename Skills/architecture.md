@@ -50,6 +50,11 @@ touching CMake targets or cross-folder includes.
   headers. Only the one picked by `FLING_PHYSICS_PROVIDER` is configured and
   compiled. A game can add its own provider folder the same way. See
   [`Plans/physics.md`](../Plans/physics.md).
+- `FlingEngine/Audio`: the `Audio` module (depends on Core, Resources, and Engine):
+  sound components, the mixer, the audio thread and the platform devices. The
+  decoders are in Resources (`AudioClip`), and dr_libs stays private to it. Only
+  Application drives the module. Engine and Graphics never include its headers.
+  See [`audio.md`](audio.md).
 - `FlingEngine/Graphics`: the `Graphics` module (depends on Core, Resources, and
   Engine): the Vulkan renderer, window, GPU resources, render components
   (`MeshRenderer`, lights), and the GLFW input backends (`GlfwInput`,
@@ -86,7 +91,7 @@ touching CMake targets or cross-folder includes.
   [`Plans/project-model.md`](../Plans/project-model.md).
 - `FlingTests/`: Catch2 tests, one executable per module that owns tests
   (`CoreTests`, `ResourcesTests`, `EngineTests`, `PhysicsTests`,
-  `GraphicsTests`, `ShaderReflectTests`, `RemoteTests`, `ApplicationTests`). Each links only
+  `AudioTests`, `GraphicsTests`, `ShaderReflectTests`, `RemoteTests`, `ApplicationTests`). Each links only
   `Fling::<Module>`. Editor has none. See [`testing.md`](testing.md).
 - `external/`: vendored third-party dependencies (submodules). Never modified.
 - `scripts/`: repo tooling (`check_comment_style.py`, the one-time

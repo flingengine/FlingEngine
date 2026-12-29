@@ -42,7 +42,7 @@ platform setup (Vulkan SDK, GLFW, etc.).
 
 - Tests use Catch2 3. Each module that owns tests has an executable
   (`CoreTests`, `ResourcesTests`, `EngineTests`, `GraphicsTests`, `PhysicsTests`,
-  `NetCoreTests`, `RemoteTests`, `ApplicationTests`, `EditorTests`) built from `FlingTests/<Module>/`. Each links only that module.
+  `AudioTests`, `NetCoreTests`, `RemoteTests`, `ApplicationTests`, `EditorTests`) built from `FlingTests/<Module>/`. Each links only that module.
   `SandboxExampleTests` (`FlingTests/SandboxExample/`) tests the Sandbox look
   camera and stasis; it links `Fling::Engine` and compiles those Sandbox systems.
 - Run them with CTest, e.g. `ctest --test-dir build` (add `-C <Debug|Release>` for
@@ -78,6 +78,8 @@ platform setup (Vulkan SDK, GLFW, etc.).
   module, any thread): `Fling::Screenshot::Request(path, callback)` in
   `Screenshot.h`; the editor's GPU Options window has a Take screenshot button. Detail:
   [`Skills/testing.md`](Skills/testing.md#seeing-the-game-without-a-window).
+- Sound: `--no-audio` runs with no sound device, `--volume 0.5` sets the master volume, and
+  `--dump-audio <file.wav>` writes the sound of a headless run. Detail: [`Skills/audio.md`](Skills/audio.md).
 - See where the time goes: add `--profile-capture <file>` to any run (it works with
   `--null-render`, `--offscreen` and a window), then run `FlingProf summary <file> --json`: frame, tick
   and GPU times, the slowest scopes and frames, allocations, and entity counts. `FlingProf`
@@ -124,6 +126,7 @@ platform setup (Vulkan SDK, GLFW, etc.).
   [`Skills/adding-modules.md`](Skills/adding-modules.md).
 - Threads, thread IDs and names, and command queues to subsystem threads, with
   the rules that keep them out of the ECS: [`Skills/threading.md`](Skills/threading.md).
+- Sound effects, music, pauses and volumes from gameplay code: [`Skills/audio.md`](Skills/audio.md).
 - ECS components, systems, groups, and the schedule (how to write and test a
   system, the update-rate rules, `--dump-schedule`): [`Skills/ecs.md`](Skills/ecs.md).
   A tutorial for people, with a tested worked example (a component, a system,

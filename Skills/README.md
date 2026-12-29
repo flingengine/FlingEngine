@@ -15,6 +15,7 @@ detail on a given topic. These files are meant to be read on demand, not all at 
 | [`adding-modules.md`](adding-modules.md) | How to add a new engine module (`fling_add_module`, UI example) |
 | [`strings.md`](strings.md) | `Name`, `String`/`StringView`, `DisplayText`, assets, localization (string tables, plurals, translator CSV, right-to-left), strings in simulation code |
 | [`ecs.md`](ecs.md) | ECS reference: storage, components (domain, rollback class), systems, hooks, groups, tools |
+| [`audio.md`](audio.md) | Play sound effects and music, pause, volumes, `--no-audio`, `--dump-audio`, how the audio thread works |
 | [`threading.md`](threading.md) | The Core thread layer: threads, queues, sync types, fixed-rate threads, lane tags, rules with the ECS |
 | [`../Docs/architecture-overview.md`](../Docs/architecture-overview.md) | Start here: the whole model on a few pages (declarations, the two roots and threads, the life of a tick and a frame, what crosses, exec modes, determinism rules) |
 | [`../Docs/system-order-api.md`](../Docs/system-order-api.md) | System order reference: groups (`.In`), `.After`/`.Before` with `SystemOf<T>`, order headers, the run order rules, every order error, the schedule dump, schedule tests |
