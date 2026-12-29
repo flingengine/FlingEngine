@@ -759,8 +759,9 @@ namespace Fling
         attachmentInfo.Format = VK_FORMAT_R16G16B16A16_SFLOAT;
         m_OffscreenFrameBuf->AddAttachment(attachmentInfo);
 
-        // Attachment 2: Albedo (color)
-        attachmentInfo.Format = VK_FORMAT_R8G8B8A8_UNORM;
+        // Attachment 2: Albedo (color). The shaders write and read linear light; the image holds sRGB, which keeps
+        // the dark colors apart
+        attachmentInfo.Format = VK_FORMAT_R8G8B8A8_SRGB;
         m_OffscreenFrameBuf->AddAttachment(attachmentInfo);
 
         // Attachment 3: Metal (x) and roughness (y)

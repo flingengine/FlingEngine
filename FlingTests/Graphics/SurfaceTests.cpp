@@ -292,3 +292,15 @@ TEST_CASE("A running game compiles a surface to the same files as the build", "[
         CHECK(Made.File.ToText() == Built.ToText());
     }
 }
+
+TEST_CASE("A texture is color unless its name says that it is data", "[surface]")
+{
+    const Material Rust(AssetPath("Materials/Rust.mat"));
+    CHECK(Rust.IsColorTexture("albedo"));
+    CHECK(Rust.IsColorTexture("baseMap"));
+    for (const char* Data : {"normal", "normalMap", "metal", "rough", "heightMap", "mask", "occlusion", "ao"})
+    {
+        INFO(Data);
+        CHECK_FALSE(Rust.IsColorTexture(Data));
+    }
+}
