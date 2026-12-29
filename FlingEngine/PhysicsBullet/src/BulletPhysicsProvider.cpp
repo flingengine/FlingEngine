@@ -147,12 +147,13 @@ namespace Fling
                 m_Gravity = Gravity;
                 m_World->setGravity(m_Gravity);
 
-                // setGravity skips sleeping bodies, and they would keep the old gravity when they wake
+                // setGravity skips sleeping bodies. Give them the new gravity and wake them, so that they move
                 for (BulletBodySlot& Slot : m_Slots)
                 {
                     if (Slot.m_InUse && !Slot.m_Body->isStaticOrKinematicObject())
                     {
                         Slot.m_Body->setGravity(m_Gravity);
+                        Slot.m_Body->activate();
                     }
                 }
             }

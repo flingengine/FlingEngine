@@ -102,10 +102,6 @@ TEST_CASE("Provider: a body that slept through a gravity change uses the new gra
     }
 
     Reg.Singleton<PhysicsSettings>().m_Gravity = glm::vec3(0.0f, 9.81f, 0.0f);
-    Physics::Tick(Reg, 1.0f / 60.0f);
-
-    // A very small push wakes it
-    Physics::ApplyImpulse(Reg, Box, glm::vec3(0.001f, 0.0f, 0.0f));
     for (int Tick = 0; Tick < 60; ++Tick)
     {
         Physics::Tick(Reg, 1.0f / 60.0f);
