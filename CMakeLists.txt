@@ -157,7 +157,7 @@ endforeach()
 
 # ImGUI
 # Built directly here (rather than via the submodule's own CMakeLists.txt) so that
-# the submodule can stay pinned to an unmodified upstream ocornut/imgui tag.
+# the submodule can stay pinned to an unmodified upstream ocornut/imgui commit.
 if( WITH_IMGUI_FLAG )
     add_library( ImGui STATIC
         external/imgui/imgui.cpp

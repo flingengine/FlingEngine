@@ -32,14 +32,15 @@ namespace Fling
 		static GLFWkeyfun           g_PrevUserCallbackKey = NULL;
 		static GLFWcharfun          g_PrevUserCallbackChar = NULL;
 
-		static const char* ImGui_ImplGlfw_GetClipboardText(void* user_data)
+		// The clipboard belongs to the whole desktop, so GLFW takes no window here.
+		static const char* ImGui_ImplGlfw_GetClipboardText(ImGuiContext*)
 		{
-			return glfwGetClipboardString((GLFWwindow*)user_data);
+			return glfwGetClipboardString(nullptr);
 		}
 
-		static void ImGui_ImplGlfw_SetClipboardText(void* user_data, const char* text)
+		static void ImGui_ImplGlfw_SetClipboardText(ImGuiContext*, const char* text)
 		{
-			glfwSetClipboardString((GLFWwindow*)user_data, text);
+			glfwSetClipboardString(nullptr, text);
 		}
 
 		// Maps a raw GLFW_KEY_* key code to the ImGuiKey enum required by the
@@ -237,9 +238,9 @@ namespace Fling
 				return;
 			}
 
-			io.SetClipboardTextFn = ImGui_ImplGlfw_SetClipboardText;
-			io.GetClipboardTextFn = ImGui_ImplGlfw_GetClipboardText;
-			io.ClipboardUserData = DesktopWin;
+			ImGuiPlatformIO& PlatformIO = ImGui::GetPlatformIO();
+			PlatformIO.Platform_SetClipboardTextFn = ImGui_ImplGlfw_SetClipboardText;
+			PlatformIO.Platform_GetClipboardTextFn = ImGui_ImplGlfw_GetClipboardText;
 
 			// Chain GLFW callbacks: our callbacks will call the user's previously installed callbacks, if any.
 			g_PrevUserCallbackMousebutton = nullptr;
