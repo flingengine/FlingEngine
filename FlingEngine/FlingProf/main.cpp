@@ -211,9 +211,16 @@ namespace
         for (const ProfileCapture::ThreadData& Thread : t_Capture.Threads)
         {
             bool bTitle = false;
-            for (const ProfileCapture::Scope& Each : Thread.Scopes)
+            // On the thread of the frame, the tree says what is in it: the frame before can end at the time
+            // that this one starts. Parents come first
+            const bool bOwn = std::ranges::any_of(
+                Thread.Scopes, [&](const ProfileCapture::Scope& t_Each) { return &t_Each == &Whole; });
+            std::vector<bool> Inside(Thread.Scopes.size(), false);
+            for (size_t i = 0; i < Thread.Scopes.size(); ++i)
             {
-                if (Each.StartNs <= Whole.EndNs() && Each.EndNs() >= Whole.StartNs)
+                const ProfileCapture::Scope& Each = Thread.Scopes[i];
+                Inside[i] = &Each == &Whole || (Each.Parent != ProfileCapture::NoParent && Inside[Each.Parent]);
+                if (bOwn ? Inside[i] : Each.StartNs <= Whole.EndNs() && Each.EndNs() >= Whole.StartNs)
                 {
                     if (!bTitle)
                     {

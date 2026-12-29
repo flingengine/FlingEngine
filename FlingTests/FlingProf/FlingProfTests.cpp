@@ -120,3 +120,16 @@ TEST_CASE("diff does not call a number that is 0 in both builds new", "[FlingPro
     REQUIRE_THAT(Output, ContainsSubstring("Frame (self, per frame)"));
     REQUIRE_THAT(Output, !ContainsSubstring("new"));
 }
+
+TEST_CASE("frame leaves out the frame before that ends when it starts", "[FlingProf]")
+{
+    // A coarse clock can give the end of a frame and the start of the next one the same time
+    const CaptureFile Capture(
+        "prof_frame",
+        {{Earlier, 900, 100, 1}, {Frame, 0, 1000, 0, 1}, {Inner, 1000, 100, 1}, {Frame, 1000, 1000, 0, 2}});
+    const String Output = FlingProf({"frame", Capture.Path(), "2"});
+    REQUIRE_THAT(Output, ContainsSubstring("Frame 2"));
+    REQUIRE_THAT(Output, ContainsSubstring("Test.Inner"));
+    REQUIRE_THAT(Output, !ContainsSubstring("Test.Earlier"));
+    REQUIRE_THAT(Output, !ContainsSubstring("Frame 1"));
+}
