@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AntiAliasingMethod.h"
 #include "Ecs/EntityStorage.h"
 #include "FlingTypes.h"
 #include "MeshCuller.h"
@@ -167,11 +168,11 @@ namespace Fling
         float GetGlowStrength() const { return m_GlowStrength; }
 
         /**
-         * Anti-aliasing on or off (RunSettings::AntiAliasing), from the next frame on. On: a post-process (FXAA)
-         * softens the edges of the scene before the editor UI is drawn. Engine::Present calls it before every frame.
-         * Main (render) thread only.
+         * How to soften the edges of the scene (RunSettings::AntiAliasing), from the next frame on. A post-process
+         * does it before the editor UI is drawn. Engine::Present calls it before every frame. Main (render) thread
+         * only.
          */
-        void SetAntiAliasing(const bool t_On) { m_AntiAliasing = t_On; }
+        void SetAntiAliasing(const AntiAliasingMethod t_Method) { m_AntiAliasing = t_Method; }
 
         /**
          * GPU blend on or off (RunSettings::GpuBlend) for the next frame. On: the matrix of a mesh that moves
@@ -289,7 +290,7 @@ namespace Fling
         float m_GlowStrength = 0.3f;
 
         /** @see SetAntiAliasing */
-        bool m_AntiAliasing = true;
+        AntiAliasingMethod m_AntiAliasing = AntiAliasingMethod::Fxaa;
 
         /** Null without a DEFERRED pipeline, which is what it reads. */
         std::unique_ptr<AntiAliasingSubpass> m_AntiAliasingPass;

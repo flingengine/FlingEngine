@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AntiAliasingMethod.h"
 #include "CoreAPI.h"
 #include "ExecMode.h"
 #include "FlingTypes.h"
@@ -95,7 +96,7 @@ namespace Fling
      * | FrustumCulling | [Engine] FrustumCulling | --frustum-culling | on |
      * | OcclusionCulling | [Engine] OcclusionCulling | --occlusion-culling | on |
      * | GpuBlend | [Engine] GpuBlend | --gpu-blend | on |
-     * | AntiAliasing | [Graphics] AntiAliasing | --anti-aliasing | on |
+     * | AntiAliasing | [Graphics] AntiAliasing | --anti-aliasing | fxaa; off, fxaa or fxaa-fast |
      *
      * The values here do not change after startup. The GPU Options window changes VSync, the
      * frame cap, the simulation rate, interpolation, frustum culling, occlusion culling and anti-aliasing while the
@@ -156,11 +157,8 @@ namespace Fling
         bool GpuBlend = true;
         SettingSource GpuBlendSource = SettingSource::Default;
 
-        /**
-         * The renderer softens the edges of the scene with a post-process (FXAA). Off: the pixels
-         * are those of the lit picture. Presentation only: the simulation never reads it.
-         */
-        bool AntiAliasing = true;
+        /** How the renderer softens the edges of the scene (AntiAliasingMethod). Presentation only. */
+        AntiAliasingMethod AntiAliasing = AntiAliasingMethod::Fxaa;
         SettingSource AntiAliasingSource = SettingSource::Default;
 
         /** The refresh rate of the window's monitor at startup (ResolveFrameCap). Empty when not known, and headless.

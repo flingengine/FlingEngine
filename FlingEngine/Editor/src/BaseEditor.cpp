@@ -474,10 +474,13 @@ namespace Fling
             m_ControlsError.clear();
             Controls.SetGpuCullStats(bGpuCullStats);
         }
-        bool bAntiAliasing = Controls.AntiAliasing();
-        if (ImGui::Checkbox("Anti-aliasing (FXAA)", &bAntiAliasing))
+        // In the order of AntiAliasingMethod
+        const char* AntiAliasingItems[] = {"Off", "FXAA", "FXAA fast"};
+        int AntiAliasingItem = static_cast<int>(Controls.AntiAliasing());
+        if (ImGui::Combo(
+                "Anti-aliasing", &AntiAliasingItem, AntiAliasingItems, static_cast<int>(std::size(AntiAliasingItems))))
         {
-            Controls.SetAntiAliasing(bAntiAliasing);
+            Controls.SetAntiAliasing(static_cast<AntiAliasingMethod>(AntiAliasingItem));
         }
         float GlowStrength = VulkanApp::Get().GetGlowStrength();
         if (ImGui::SliderFloat("Glow strength", &GlowStrength, 0.0f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))

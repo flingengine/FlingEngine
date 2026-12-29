@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AntiAliasingMethod.h"
 #include "FrameSync.h"
 #include "Shaders/PostProcess/fxaa.h"
 #include "Subpass.h"
@@ -13,7 +14,7 @@ namespace Fling
      * After the scene, Resolve draws that image into the swap chain image with one full screen triangle. What draws
      * after Resolve, the editor UI, stays sharp.
      *
-     * The image exists only while anti-aliasing is on. There is no history: the pixels of a frame come from that
+     * The image exists only while the method is not Off. There is no history: the pixels of a frame come from that
      * frame only.
      *
      * VulkanApp owns it, not a RenderPipeline, because it sits between two render passes.
@@ -28,17 +29,18 @@ namespace Fling
         ~AntiAliasingSubpass() override;
 
         /**
-         * Call once in each frame, before the scene is recorded. It makes the color image when anti-aliasing is
-         * turned on, and frees it when the frames that used it are done after it is turned off.
+         * Call once in each frame, before the scene is recorded. It makes the color image when the method stops being
+         * Off, and after it becomes Off again frees it when the frames that used it are done.
          *
-         * @param t_Enabled         Whether this frame has anti-aliasing
+         * @param t_Method          The method of this frame
          * @param t_SceneRenderPass Compatible with the global render pass. It leaves the color image in
          *                          COLOR_ATTACHMENT_OPTIMAL.
          * @param t_DepthView       The depth attachment of the scene
-         * @return The framebuffer for the scene, or VK_NULL_HANDLE when t_Enabled is false: the scene then draws
-         *         into the swap chain image, and Resolve must not be called.
+         * @return The framebuffer for the scene, or VK_NULL_HANDLE when t_Method is Off: the scene then draws into
+         *         the swap chain image, and Resolve must not be called.
          */
-        VkFramebuffer PrepareFrame(bool t_Enabled, VkRenderPass t_SceneRenderPass, VkImageView t_DepthView);
+        VkFramebuffer
+        PrepareFrame(AntiAliasingMethod t_Method, VkRenderPass t_SceneRenderPass, VkImageView t_DepthView);
 
         /**
          * End the render pass of the scene, begin t_ScreenPass, and draw the smoothed scene into it. t_ScreenPass
@@ -81,6 +83,8 @@ namespace Fling
 
         VkRenderPass m_GlobalRenderPass = VK_NULL_HANDLE;
 
+        /** The method of the current frame */
+        AntiAliasingMethod m_Method = AntiAliasingMethod::Off;
         Target m_Target;
         RetireList<Target> m_Retired;
         VkSampler m_Sampler = VK_NULL_HANDLE;

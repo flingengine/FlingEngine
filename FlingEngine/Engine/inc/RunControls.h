@@ -95,9 +95,9 @@ namespace Fling
         bool GpuBlend() const { return m_GpuBlend; }
         void SetGpuBlend(bool t_On);
 
-        /** Anti-aliasing in the renderer (RunSettings::AntiAliasing). */
-        bool AntiAliasing() const { return m_AntiAliasing; }
-        void SetAntiAliasing(bool t_On);
+        /** How the renderer smooths edges (RunSettings::AntiAliasing). */
+        AntiAliasingMethod AntiAliasing() const { return m_AntiAliasing; }
+        void SetAntiAliasing(AntiAliasingMethod t_Method);
 
         /**
          * Debug only: read the GPU's cull counts back to the CPU. Off at startup, and not a run
@@ -165,7 +165,7 @@ namespace Fling
         bool m_OcclusionCulling = true;
         bool m_GpuBlend = true;
         bool m_GpuCullStats = false;
-        bool m_AntiAliasing = true;
+        AntiAliasingMethod m_AntiAliasing = AntiAliasingMethod::Fxaa;
         uint32 m_MaxFps = 0;
 
         /** True while the cap is the monitor's refresh rate and no one has set it. */

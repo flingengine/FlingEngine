@@ -77,12 +77,12 @@ namespace Fling
         }
     }
 
-    void RunControls::SetAntiAliasing(const bool t_On)
+    void RunControls::SetAntiAliasing(const AntiAliasingMethod t_Method)
     {
-        if (t_On != m_AntiAliasing)
+        if (t_Method != m_AntiAliasing)
         {
-            m_AntiAliasing = t_On;
-            F_LOG_TRACE("Anti-aliasing {}", t_On ? "on" : "off");
+            m_AntiAliasing = t_Method;
+            F_LOG_TRACE("Anti-aliasing {}", AntiAliasingMethodName(t_Method));
         }
     }
 

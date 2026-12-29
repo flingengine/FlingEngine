@@ -35,17 +35,19 @@ namespace Fling
         vkDestroySampler(m_Device->GetVkDevice(), m_Sampler, nullptr);
     }
 
-    VkFramebuffer AntiAliasingSubpass::PrepareFrame(const bool t_Enabled,
+    VkFramebuffer AntiAliasingSubpass::PrepareFrame(const AntiAliasingMethod t_Method,
                                                     const VkRenderPass t_SceneRenderPass,
                                                     const VkImageView t_DepthView)
     {
         m_Retired.Release([this](const Target& t_Target) { Destroy(t_Target); });
+        m_Method = t_Method;
+        const bool bEnabled = t_Method != AntiAliasingMethod::Off;
         const bool bHasTarget = m_Target.FrameBuffer != VK_NULL_HANDLE;
-        if (t_Enabled && !bHasTarget)
+        if (bEnabled && !bHasTarget)
         {
             CreateTarget(t_SceneRenderPass, t_DepthView);
         }
-        else if (!t_Enabled && bHasTarget)
+        else if (!bEnabled && bHasTarget)
         {
             // A frame on the GPU may still read it, so it is not destroyed yet
             m_Retired.Add(m_Target);
@@ -140,6 +142,7 @@ namespace Fling
     {
         m_Program->BindSet(t_Cmd, m_Target.Set);
         m_GraphicsPipeline->Bind(t_Cmd);
+        m_Program->Push(t_Cmd, Fxaa::Settings{.fast = m_Method == AntiAliasingMethod::FxaaFast ? 1 : 0});
         vkCmdDraw(t_Cmd, 3, 1, 0, 0);
     }
 

@@ -86,15 +86,14 @@ namespace Fling
                        const StringView t_Key,
                        bool& t_Out,
                        SettingSource& t_OutSource,
-                       String& t_OutError,
-                       const StringView t_Section = "Engine")
+                       String& t_OutError)
         {
             if (!t_ConfigText.empty())
             {
                 if (!ParseOnOff(t_ConfigText, t_Out))
                 {
-                    t_OutError = "[" + String(t_Section) + "] " + String(t_Key) +
-                                 " in EngineConf.ini must be on or off, not '" + String(t_ConfigText) + "'";
+                    t_OutError = "[Engine] " + String(t_Key) + " in EngineConf.ini must be on or off, not '" +
+                                 String(t_ConfigText) + "'";
                     return false;
                 }
                 t_OutSource = SettingSource::Config;
@@ -121,6 +120,32 @@ namespace Fling
                     t_OutError = "[Engine] " + String(RunSettingsConfig::ExecKey) +
                                  " in EngineConf.ini must be direct, inline, or threaded, not '" +
                                  String(t_ConfigText) + "'";
+                    return false;
+                }
+                t_OutSource = SettingSource::Config;
+            }
+            if (t_Flag)
+            {
+                t_Out = *t_Flag;
+                t_OutSource = SettingSource::CommandLine;
+            }
+            return true;
+        }
+
+        /** As PickNumber, for [Graphics] AntiAliasing. */
+        bool PickAntiAliasing(const std::optional<AntiAliasingMethod>& t_Flag,
+                              const StringView t_ConfigText,
+                              AntiAliasingMethod& t_Out,
+                              SettingSource& t_OutSource,
+                              String& t_OutError)
+        {
+            if (!t_ConfigText.empty())
+            {
+                if (!ParseAntiAliasingMethod(t_ConfigText, t_Out))
+                {
+                    t_OutError = "[Graphics] " + String(RunSettingsConfig::AntiAliasingKey) +
+                                 " in EngineConf.ini must be off, fxaa, or fxaa-fast, not '" + String(t_ConfigText) +
+                                 "'";
                     return false;
                 }
                 t_OutSource = SettingSource::Config;
@@ -210,13 +235,11 @@ namespace Fling
                        t_Out.GpuBlend,
                        t_Out.GpuBlendSource,
                        t_OutError) ||
-            !PickOnOff(t_Options.AntiAliasing,
-                       t_Config.AntiAliasing,
-                       Keys::AntiAliasingKey,
-                       t_Out.AntiAliasing,
-                       t_Out.AntiAliasingSource,
-                       t_OutError,
-                       "Graphics"))
+            !PickAntiAliasing(t_Options.AntiAliasing,
+                              t_Config.AntiAliasing,
+                              t_Out.AntiAliasing,
+                              t_Out.AntiAliasingSource,
+                              t_OutError))
         {
             return false;
         }
@@ -292,10 +315,10 @@ namespace Fling
         String CapSource = SettingSourceName(MaxFpsSource);
         if (MaxFpsSource == SettingSource::Default)
         {
-            CapSource = Headless ? String("default for ") + HeadlessFlag
-                        : VSync
-                            ? String("default: the monitor refresh rate is not known, so the display paces the frames")
-                            : String("default: the monitor refresh rate is not known");
+            CapSource =
+                Headless ? String("default for ") + HeadlessFlag :
+                       VSync ? String("default: the monitor refresh rate is not known, so the display paces the frames") :
+                               String("default: the monitor refresh rate is not known");
         }
         else if (MaxFpsSource == SettingSource::Monitor)
         {
@@ -308,7 +331,7 @@ namespace Fling
                OnOffName(FrustumCulling) + " (" + SettingSourceName(FrustumCullingSource) + "), occlusion culling " +
                OnOffName(OcclusionCulling) + " (" + SettingSourceName(OcclusionCullingSource) + "), gpu blend " +
                OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + "), anti-aliasing " +
-               OnOffName(AntiAliasing) + " (" + SettingSourceName(AntiAliasingSource) + ")";
+               AntiAliasingMethodName(AntiAliasing) + " (" + SettingSourceName(AntiAliasingSource) + ")";
     }
 
     uint32 LimiterFps(const uint32 t_MaxFps,

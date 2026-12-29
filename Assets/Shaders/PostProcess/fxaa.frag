@@ -1,13 +1,21 @@
 #version 450
 
 // Fast approximate anti-aliasing (AntiAliasingSubpass): a post-process that softens the steps of an edge. It finds a
-// pixel on an edge by the contrast of its neighbors, walks along the edge to find where the step ends, and reads the
-// picture a part of a pixel toward the other side of the edge. See Skills/shaders.md.
+// pixel on an edge by the contrast of its neighbors. Then, for the method "fxaa", it walks along the edge to find where
+// the step ends, and reads the picture a part of a pixel toward the other side of the edge. For "fxaa-fast" it blurs a
+// little along the edge, from the pixels next to it only. See Skills/shaders.md.
 //
 // The picture is already in display colors (tone mapping and gamma are done), so the luma comes from it as it is. A
 // pixel with little contrast around it keeps its exact value.
 
 layout(set = 0, binding = 0) uniform sampler2D sceneColor;
+
+layout(push_constant) uniform Settings
+{
+    // 0: fxaa, 1: fxaa-fast
+    int fast;
+}
+settings;
 
 layout(location = 0) out vec4 outColor;
 
@@ -16,6 +24,8 @@ const float EdgeContrastMin = 0.0312;
 const float EdgeContrastRelative = 0.125;
 // How much a detail that is smaller than a pixel is softened, 0 to 1. Higher values blur textures
 const float SubpixelAmount = 0.5;
+// fxaa-fast: the longest blur along an edge, in pixels
+const float FastSpan = 8.0;
 // How far each step of the walk along an edge goes, in pixels. Longer steps at the end reach long, flat edges
 const int WalkSteps = 12;
 const float WalkStep[WalkSteps] = float[](1.0, 1.0, 1.0, 1.0, 1.0, 1.5, 2.0, 2.0, 2.0, 2.0, 4.0, 8.0);
@@ -30,24 +40,26 @@ float LumaAt(ivec2 pixel)
     return Luma(texelFetch(sceneColor, clamp(pixel, ivec2(0), textureSize(sceneColor, 0) - 1), 0).rgb);
 }
 
-void main()
+bool LowContrast(float brightest, float darkest)
 {
-    ivec2 pixel = ivec2(gl_FragCoord.xy);
-    vec4 center = texelFetch(sceneColor, pixel, 0);
+    return brightest - darkest < max(EdgeContrastMin, brightest * EdgeContrastRelative);
+}
 
-    float m = Luma(center.rgb);
+// The method "fxaa". m is the luma of center
+vec3 SmoothToEdgeEnds(ivec2 pixel, vec3 center, float m)
+{
     float n = LumaAt(pixel + ivec2(0, -1));
     float s = LumaAt(pixel + ivec2(0, 1));
     float w = LumaAt(pixel + ivec2(-1, 0));
     float e = LumaAt(pixel + ivec2(1, 0));
 
     float brightest = max(m, max(max(n, s), max(w, e)));
-    float contrast = brightest - min(m, min(min(n, s), min(w, e)));
-    if (contrast < max(EdgeContrastMin, brightest * EdgeContrastRelative))
+    float darkest = min(m, min(min(n, s), min(w, e)));
+    if (LowContrast(brightest, darkest))
     {
-        outColor = center;
-        return;
+        return center;
     }
+    float contrast = brightest - darkest;
 
     float nw = LumaAt(pixel + ivec2(-1, -1));
     float ne = LumaAt(pixel + ivec2(1, -1));
@@ -104,5 +116,49 @@ void main()
     offset = max(offset, subpixel);
 
     vec2 uv = (vec2(pixel) + 0.5 + across * offset) * texel;
-    outColor = vec4(textureLod(sceneColor, uv, 0.0).rgb, center.a);
+    return textureLod(sceneColor, uv, 0.0).rgb;
+}
+
+vec3 ColorAt(vec2 uv)
+{
+    return textureLod(sceneColor, uv, 0.0).rgb;
+}
+
+// The method "fxaa-fast". m is the luma of center
+vec3 SmoothNearPixel(ivec2 pixel, vec3 center, float m)
+{
+    vec2 texel = 1.0 / vec2(textureSize(sceneColor, 0));
+    vec2 uv = (vec2(pixel) + 0.5) * texel;
+    // Each of the four corners of the pixel reads the average of the four pixels around it
+    float nw = Luma(ColorAt(uv + vec2(-0.5, -0.5) * texel));
+    float ne = Luma(ColorAt(uv + vec2(0.5, -0.5) * texel));
+    float sw = Luma(ColorAt(uv + vec2(-0.5, 0.5) * texel));
+    float se = Luma(ColorAt(uv + vec2(0.5, 0.5) * texel));
+
+    float brightest = max(m, max(max(nw, ne), max(sw, se)));
+    float darkest = min(m, min(min(nw, ne), min(sw, se)));
+    if (LowContrast(brightest, darkest))
+    {
+        return center;
+    }
+
+    // Along the edge, which is across the direction in which the luma changes
+    vec2 direction = vec2((sw + se) - (nw + ne), (nw + sw) - (ne + se));
+    float scale = 1.0 / (min(abs(direction.x), abs(direction.y)) + max((nw + ne + sw + se) / 32.0, 1.0 / 128.0));
+    direction = clamp(direction * scale, -FastSpan, FastSpan) * texel;
+
+    vec3 inner = 0.5 * (ColorAt(uv - direction / 6.0) + ColorAt(uv + direction / 6.0));
+    vec3 outer = 0.5 * inner + 0.25 * (ColorAt(uv - 0.5 * direction) + ColorAt(uv + 0.5 * direction));
+    // A longer blur that reads past the edge takes in a luma that is not around the pixel
+    float outerLuma = Luma(outer);
+    return outerLuma < darkest || outerLuma > brightest ? inner : outer;
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    vec4 center = texelFetch(sceneColor, pixel, 0);
+    float m = Luma(center.rgb);
+    vec3 color = settings.fast != 0 ? SmoothNearPixel(pixel, center.rgb, m) : SmoothToEdgeEnds(pixel, center.rgb, m);
+    outColor = vec4(color, center.a);
 }
