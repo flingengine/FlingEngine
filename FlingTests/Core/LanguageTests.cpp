@@ -193,6 +193,13 @@ TEST_CASE("DisplayText keeps text it cannot read as a form", "[Strings][Language
     CHECK(DisplayText::Format(DisplayText::AsInvariant("a } b"), {}).Resolve() == "a } b");
 }
 
+// CTest runs each test case in a process of its own, so this sees the value from static initialization
+TEST_CASE("The display language is English before a game sets one", "[Strings][Language]")
+{
+    CHECK(GetDisplayLanguage().Code == "en"_name);
+    CHECK(GetDisplayLanguage().DatePattern == "M/d/yyyy");
+}
+
 TEST_CASE("Plural categories of numbers too large for an integer", "[Strings][Language]")
 {
     constexpr double Infinity = std::numeric_limits<double>::infinity();
