@@ -47,9 +47,9 @@ TEST_CASE("Provider: each bounce gives a contact event, in either collision step
 {
     const std::shared_ptr<PhysicsProvider> Provider = GetProviderOrSkip();
     // The drop height sets the collision step of the 30 Hz tick in which the ball hits
-    int Bounces = 0;
-    int Missed = 0;
-    for (int Drop = 0; Drop < 16; ++Drop)
+    int32 Bounces = 0;
+    int32 Missed = 0;
+    for (int32 Drop = 0; Drop < 16; ++Drop)
     {
         Fling::EntityStorage Reg;
         Physics::InitWorld(Reg, Provider);
@@ -63,7 +63,7 @@ TEST_CASE("Provider: each bounce gives a contact event, in either collision step
         }
 
         float LastVelocity = 0.0f;
-        for (int Tick = 0; Tick < 30; ++Tick)
+        for (int32 Tick = 0; Tick < 30; ++Tick)
         {
             Physics::Tick(Reg, 1.0f / 30.0f);
             const float Velocity = Reg.Get<RigidBody>(Ball).m_Velocity.y;
@@ -91,13 +91,13 @@ TEST_CASE("Provider: a body that slept through a gravity change uses the new gra
     const Fling::Entity Box = AddBody(Reg, ColliderShape::Box, 0.5f);
 
     // Long enough to fall asleep
-    for (int Tick = 0; Tick < 300; ++Tick)
+    for (int32 Tick = 0; Tick < 300; ++Tick)
     {
         Physics::Tick(Reg, 1.0f / 60.0f);
     }
 
     Reg.Singleton<PhysicsSettings>().m_Gravity = glm::vec3(0.0f, 9.81f, 0.0f);
-    for (int Tick = 0; Tick < 60; ++Tick)
+    for (int32 Tick = 0; Tick < 60; ++Tick)
     {
         Physics::Tick(Reg, 1.0f / 60.0f);
     }
@@ -117,7 +117,7 @@ TEST_CASE("Provider: a body that passes close to another gives no contact event"
     const Fling::Entity Ball = AddBody(Reg, ColliderShape::Sphere, 0.51f);
     Reg.Get<RigidBody>(Ball).m_Velocity = glm::vec3(3.0f, -0.01f, 0.0f);
 
-    for (int Tick = 0; Tick < 30; ++Tick)
+    for (int32 Tick = 0; Tick < 30; ++Tick)
     {
         Physics::Tick(Reg, 1.0f / 60.0f);
         REQUIRE(Reg.Singleton<ContactEvents>().m_Contacts.empty());

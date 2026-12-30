@@ -1,6 +1,6 @@
 #include "Input/InputSlice.h"
+#include "MathUtils.h"
 
-#include <algorithm>
 #include <limits>
 
 namespace Fling
@@ -16,7 +16,7 @@ namespace Fling
                 Sum += Sample.*t_Delta;
             }
             return static_cast<int32>(
-                std::clamp<int64>(Sum, std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
+                Math::Clamp<int64>(Sum, std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
         }
     } // namespace
 

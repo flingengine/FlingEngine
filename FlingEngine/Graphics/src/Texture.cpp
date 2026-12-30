@@ -7,6 +7,7 @@
 #include "GraphicsHelpers.h"
 #include "Logger.h"
 #include "LogicalDevice.h"
+#include "MathUtils.h"
 #include "PhyscialDevice.h"
 #include "ResourceManager.h"
 #include "Strings/String.h"
@@ -60,7 +61,7 @@ namespace Fling
             m_Width = 1;
             m_Height = 1;
         }
-        m_MipLevels = static_cast<uint32>(std::floor(std::log2(std::max(m_Width, m_Height)))) + 1;
+        m_MipLevels = static_cast<uint32>(std::floor(std::log2(Math::Max(m_Width, m_Height)))) + 1;
 
         GraphicsHelpers::CreateVkImage(VulkanApp::Get().GetLogicalDevice()->GetVkDevice(),
                                        m_Width,

@@ -251,12 +251,12 @@ TEST_CASE("World play sessions reset the world when play stops", "[world][play]"
         TestWorld.SetGameQuitStopsPlay(true);
         Reg.Singleton<PlayTicks>().QuitEachTick = true;
 
-        for (int i = 0; i < 2; ++i)
+        for (int32 i = 0; i < 2; ++i)
         {
             TestWorld.RequestGameStart();
             // The Quit of the first play tick, then the stop on the frame after it. A session
             // after Edit ticks runs its first tick one frame after the start.
-            for (int Frame = 0; Frame < 4; ++Frame)
+            for (int32 Frame = 0; Frame < 4; ++Frame)
             {
                 TestWorld.Update(OneTickFrame);
             }

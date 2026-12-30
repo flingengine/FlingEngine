@@ -35,14 +35,14 @@ TEST_CASE("Physics: a provider wakes a sleeping body when its support is destroy
     const Fling::Entity Top = AddBox(glm::vec3(0.0f, 1.5f, 0.0f), glm::vec3(1.0f), 1.0f);
 
     // Long enough to fall asleep
-    for (int i = 0; i < 300; ++i)
+    for (int32 i = 0; i < 300; ++i)
     {
         Physics::Tick(Reg, Dt);
     }
     REQUIRE(Reg.Get<Transform>(Top).Position.y == Catch::Approx(1.5f).margin(0.05f));
 
     Reg.Destroy(Support);
-    for (int i = 0; i < 120; ++i)
+    for (int32 i = 0; i < 120; ++i)
     {
         Physics::Tick(Reg, Dt);
     }
@@ -78,13 +78,13 @@ TEST_CASE("Physics: a provider wakes sleeping bodies when gravity changes", "[Ph
     Reg.Add<Collider>(Box).m_Shape = ColliderShape::Box;
 
     // Long enough to fall asleep
-    for (int i = 0; i < 300; ++i)
+    for (int32 i = 0; i < 300; ++i)
     {
         Physics::Tick(Reg, Dt);
     }
 
     Reg.Singleton<PhysicsSettings>().m_Gravity = glm::vec3(0.0f, 9.81f, 0.0f);
-    for (int i = 0; i < 60; ++i)
+    for (int32 i = 0; i < 60; ++i)
     {
         Physics::Tick(Reg, Dt);
     }

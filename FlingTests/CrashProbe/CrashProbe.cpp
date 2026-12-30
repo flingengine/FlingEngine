@@ -12,7 +12,7 @@
 #include <stdexcept>
 
 // Volatile, and used after the call, so the compiler cannot make this a loop
-static int Recurse(const int t_Depth)
+static int32 Recurse(const int32 t_Depth)
 {
     volatile char Frame[4096];
     Frame[0] = static_cast<char>(t_Depth);

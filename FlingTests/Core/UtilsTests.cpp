@@ -326,14 +326,14 @@ TEST_CASE("Circular Buffer", "[utils]") {
 TEST_CASE("Moving average of a window that is not a power of two", "[utils]")
 {
     Fling::MovingAverage<float, 100> Average;
-    for (int i = 0; i < 100; ++i)
+    for (int32 i = 0; i < 100; ++i)
     {
         Average.Push(2.0f);
     }
     CHECK(Average.GetAverage() == 2.0f);
 
     // The window holds the newest 100 values
-    for (int i = 0; i < 100; ++i)
+    for (int32 i = 0; i < 100; ++i)
     {
         Average.Push(4.0f);
     }

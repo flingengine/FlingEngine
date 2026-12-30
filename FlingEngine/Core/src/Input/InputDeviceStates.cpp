@@ -1,6 +1,6 @@
 #include "Input/InputDeviceStates.h"
+#include "MathUtils.h"
 
-#include <algorithm>
 #include <limits>
 #include <set>
 
@@ -13,7 +13,7 @@ namespace Fling
         {
             const int64 Sum = int64{t_Sum} + t_Delta;
             return static_cast<int32>(
-                std::clamp<int64>(Sum, std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
+                Math::Clamp<int64>(Sum, std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
         }
     } // namespace
 

@@ -18,8 +18,8 @@ namespace
         String Name;
         std::filesystem::path File;
 
-        TempObj(const char* t_Name, const StringView t_Text)
-            : Name(t_Name), File(std::filesystem::path(FlingPaths::EngineAssetsDir()) / t_Name)
+        TempObj(const StringView t_Name, const StringView t_Text)
+            : Name(t_Name), File(PathFromUtf8(FlingPaths::EngineAssetsDir()) / PathFromUtf8(t_Name))
         {
             std::ofstream(File, std::ios::binary) << t_Text;
         }

@@ -75,7 +75,7 @@ namespace Fling
         const size_t InheritedCount = NoInput != INVALID_HANDLE_VALUE ? 2 : 1;
         SIZE_T ListSize = 0;
         InitializeProcThreadAttributeList(nullptr, 1, 0, &ListSize);
-        std::vector<unsigned char> ListStorage(ListSize);
+        std::vector<uint8> ListStorage(ListSize);
         const auto List = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(ListStorage.data());
         const bool bList = InitializeProcThreadAttributeList(List, 1, 0, &ListSize) != 0;
         const bool bHandles = bList && UpdateProcThreadAttribute(List,

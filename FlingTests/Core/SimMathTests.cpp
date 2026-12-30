@@ -300,7 +300,7 @@ TEST_CASE("SimMath handles zeros, infinities and NaN like std", "[math]")
 
 TEST_CASE("SimMath: sin and cos of a huge angle stay between -1 and 1", "[math]")
 {
-    for (int Exponent = 40; Exponent < 128; ++Exponent)
+    for (int32 Exponent = 40; Exponent < 128; ++Exponent)
     {
         for (const float Mantissa : {1.0f, 1.2345f, 1.5f, 1.999f})
         {

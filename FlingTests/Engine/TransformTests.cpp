@@ -299,7 +299,7 @@ TEST_CASE("A rebuild of Children does not change which handles come next", "[hie
     const Entity parent{0, 0};
     HierarchyUtil::DestroySubtree(attached, parent);
     HierarchyUtil::DestroySubtree(rebuilt, parent);
-    for (int i = 0; i < 3; ++i)
+    for (int32 i = 0; i < 3; ++i)
     {
         REQUIRE(attached.Create() == rebuilt.Create());
     }

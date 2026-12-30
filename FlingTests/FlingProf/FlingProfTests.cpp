@@ -59,7 +59,7 @@ namespace
             Writer Thread;
             Thread.Var(0);
             Thread.Text("Main");
-            for (int i = 0; i < 4; ++i)
+            for (int32 i = 0; i < 4; ++i)
             {
                 Thread.Var(0);
             }

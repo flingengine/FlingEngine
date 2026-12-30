@@ -51,9 +51,9 @@ namespace
         return Result;
     }
 
-    void TickFor(Fling::EntityStorage& t_Reg, int t_Ticks)
+    void TickFor(Fling::EntityStorage& t_Reg, int32 t_Ticks)
     {
-        for (int i = 0; i < t_Ticks; ++i)
+        for (int32 i = 0; i < t_Ticks; ++i)
         {
             Physics::Tick(t_Reg, Dt);
         }
