@@ -731,11 +731,16 @@ namespace Fling
 
             // Skybox pass ------
             // Draws before the geometry pass, which discards the pixels that have no geometry
+            std::shared_ptr<Cubemap> Sky;
             if (t_Conf & PipelineFlags::CUBEMAP)
             {
                 const String SkyboxPath = FlingConfig::GetString("Graphics", "Skybox", "Textures/Skybox/Garden");
-                std::shared_ptr<Cubemap> Sky = SkyboxPath.empty() ? nullptr : Cubemap::Create(AssetPath(SkyboxPath));
-                if (Sky && Sky->IsValid())
+                Sky = SkyboxPath.empty() ? nullptr : Cubemap::Create(AssetPath(SkyboxPath));
+                if (Sky && !Sky->IsValid())
+                {
+                    Sky.reset();
+                }
+                if (Sky)
                 {
                     F_LOG_TRACE("Add skybox {} to the DEFERRED render pipeline", SkyboxPath);
                     Subpasses.emplace_back(std::make_unique<SkyboxSubpass>(
@@ -751,12 +756,14 @@ namespace Fling
                     F_LOG_ERROR("Skybox {} did not load, so the DEFERRED render pipeline has no skybox", SkyboxPath);
                 }
             }
+            m_AmbientStrength = std::max(FlingConfig::GetFloat("Graphics", "AmbientStrength", m_AmbientStrength), 0.0f);
             auto Lit = std::make_unique<GeometrySubpass>(
                 m_LogicalDevice,
                 m_SwapChain,
                 Offscreen->GetTargets().GetScenePass(),
                 m_Camera,
                 Offscreen,
+                Sky.get(),
                 ShaderProgram::Create(Shaders::Deferred::deferred::Desc(), m_LogicalDevice));
             GeometrySubpass* Lighting = Lit.get();
             Subpasses.emplace_back(std::move(Lit));

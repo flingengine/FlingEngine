@@ -2,6 +2,7 @@
 
 #include "FlingVulkan.h"
 #include "Resource.h"
+#include "SphericalHarmonics.h"
 
 #include <memory>
 
@@ -28,6 +29,9 @@ namespace Fling
 
         FORCEINLINE const VkDescriptorImageInfo* GetDescriptorInfo() const { return &m_ImageInfo; }
 
+        /** The diffuse light that this sky gives */
+        const SphericalHarmonics& GetIrradiance() const { return m_Irradiance; }
+
         /** Release the Vulkan resources of this cube map */
         void Release();
 
@@ -41,6 +45,8 @@ namespace Fling
 
         /** Width and height of each face, in pixels */
         uint32 m_FaceSize = 0;
+        uint32 m_MipLevels = 1;
+        SphericalHarmonics m_Irradiance;
 
         VkImage m_Image = VK_NULL_HANDLE;
 

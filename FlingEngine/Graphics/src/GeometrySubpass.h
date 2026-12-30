@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Shaders/Deferred/deferred.h"
+#include "SkyLight.h"
 #include "Subpass.h"
 
 #include <map>
@@ -10,6 +11,7 @@
 namespace Fling
 {
     class CommandBuffer;
+    class Cubemap;
     class LogicalDevice;
     class FrameBuffer;
     class OffscreenSubpass;
@@ -28,6 +30,7 @@ namespace Fling
                         VkRenderPass t_ScenePass,
                         FirstPersonCamera* t_Cam,
                         const OffscreenSubpass* t_Offscreen,
+                        const Cubemap* t_Sky,
                         std::shared_ptr<ShaderProgram> t_Program);
 
         virtual ~GeometrySubpass();
@@ -83,6 +86,10 @@ namespace Fling
         std::vector<std::unique_ptr<TypedBuffer<Shaders::Deferred::deferred::ShadowData>>> m_ShadowUboBuffers;
 
         Shaders::Deferred::deferred::LightingData m_LightingUBO;
+
+        /** The light from all around, and its uniform buffer for each frame slot */
+        std::unique_ptr<SkyLight> m_SkyLight;
+        std::vector<std::unique_ptr<TypedBuffer<Shaders::Deferred::deferred::FlingSky>>> m_SkyUboBuffers;
 
         /** By program. A reloaded surface has a new program, and gets new sets */
         std::map<const ShaderProgram*, LightSets> m_LightSets;

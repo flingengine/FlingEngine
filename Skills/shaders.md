@@ -80,6 +80,13 @@ particles are only a picture: each frame makes them again from the emitter and t
 hash. They are sorted with the transparent meshes, fade where they meet geometry, and glow when they give light.
 `Assets/Levels/TransparencyTest.json` has a campfire. They are not lit by the lights of the level.
 
+### Light from all around
+
+Every surface also reflects the light of the skybox: a soft part by its normal, and a mirror part that blurs with
+`Roughness` (`SkyLight`, `Lighting/Scene.h`). In a level with no skybox that light has one color, `[Graphics]
+AmbientColor`. `[Graphics] AmbientStrength` scales it, and 0 turns it off. It is the same everywhere: a closed room is
+as bright inside as the open air.
+
 ### Light and glow
 
 `o.Emissive` is the light that a pixel gives by itself, for lava, lamps and screens. No light or shadow changes it, and it

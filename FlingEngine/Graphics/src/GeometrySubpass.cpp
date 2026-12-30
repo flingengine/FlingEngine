@@ -1,5 +1,6 @@
 #include "CommandBuffer.h"
 #include "FirstPersonCamera.h"
+#include "FlingConfig.h"
 #include "FrameBuffer.h"
 #include "FrameSync.h"
 #include "GeometrySubpass.h"
@@ -7,6 +8,7 @@
 #include "Lighting/DeferredLightSettings.h"
 #include "Lighting/DirectionalLight.hpp"
 #include "Lighting/PointLight.hpp"
+#include "Logger.h"
 #include "LogicalDevice.h"
 #include "OffscreenSubpass.h"
 #include "PhyscialDevice.h"
@@ -14,7 +16,9 @@
 #include "VulkanApp.h"
 #include "VulkanAppState.h"
 
+#include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 
 namespace Fling
@@ -41,11 +45,36 @@ namespace Fling
                   std::size(decltype(Lit::ShadowData::pointViewProjection){}) == ShadowSetup::MaxPointShadows * 6 &&
                   ShadowSetup::MaxPointShadows == 4);
 
+    namespace
+    {
+        /** Three numbers with spaces between them, each 0 or more. False leaves t_Out as it was */
+        bool ReadColor(const StringView t_Text, glm::vec3& t_Out)
+        {
+            // strtof needs a text that ends with a zero
+            const String Text(t_Text);
+            const char* At = Text.c_str();
+            glm::vec3 Color{0.0f};
+            for (int i = 0; i < 3; ++i)
+            {
+                char* End = nullptr;
+                Color[i] = std::strtof(At, &End);
+                if (End == At || !(Color[i] >= 0.0f) || !std::isfinite(Color[i]))
+                {
+                    return false;
+                }
+                At = End;
+            }
+            t_Out = Color;
+            return true;
+        }
+    } // namespace
+
     GeometrySubpass::GeometrySubpass(const LogicalDevice* t_Dev,
                                      const Swapchain* t_Swap,
                                      VkRenderPass t_ScenePass,
                                      FirstPersonCamera* t_Cam,
                                      const OffscreenSubpass* t_Offscreen,
+                                     const Cubemap* t_Sky,
                                      std::shared_ptr<ShaderProgram> t_Program)
         : Subpass(t_Dev, t_Swap, std::move(t_Program)),
           m_ScenePass(t_ScenePass),
@@ -69,7 +98,18 @@ namespace Fling
             m_ShadowUboBuffers.push_back(
                 std::make_unique<TypedBuffer<Lit::ShadowData>>(1, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, HostVisible));
             m_ShadowUboBuffers.back()->MapMemory();
+            m_SkyUboBuffers.push_back(
+                std::make_unique<TypedBuffer<Lit::FlingSky>>(1, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, HostVisible));
+            m_SkyUboBuffers.back()->MapMemory();
         }
+
+        glm::vec3 Color(0.15f, 0.17f, 0.2f);
+        const String Configured = FlingConfig::GetString("Graphics", "AmbientColor", "");
+        if (!Configured.empty() && !ReadColor(Configured, Color))
+        {
+            F_LOG_ERROR("[Graphics] AmbientColor must be three numbers, 0 or more: {}", Configured);
+        }
+        m_SkyLight = std::make_unique<SkyLight>(m_Device, t_Sky, Color);
     }
 
     GeometrySubpass::~GeometrySubpass()
@@ -87,6 +127,14 @@ namespace Fling
     {
         UpdateLightingUBO(t_Snapshot, FrameSync::Slot());
         UpdateShadowUBO(FrameSync::Slot());
+
+        Lit::FlingSky Sky = {};
+        for (uint32 i = 0; i < 9; ++i)
+        {
+            Sky.irradiance[i] = glm::vec4(m_SkyLight->GetIrradiance().Coefficients[i], 0.0f);
+        }
+        Sky.ambient = glm::vec4(VulkanApp::Get().GetAmbientStrength(), SkyLight::ReflectionMips - 1, 0.0f, 0.0f);
+        *m_SkyUboBuffers[FrameSync::Slot()]->Mapped() = Sky;
 
         Lit::FlingCamera Camera;
         Camera.projection = m_Camera->GetProjectionMatrix();
@@ -124,6 +172,18 @@ namespace Fling
             else if (Each.Name == "flingShadows")
             {
                 Writer.Add(Each.Binding, UniformRef<Lit::ShadowData>(*m_ShadowUboBuffers[t_Slot]));
+            }
+            else if (Each.Name == "flingSky")
+            {
+                Writer.Add(Each.Binding, UniformRef<Lit::FlingSky>(*m_SkyUboBuffers[t_Slot]));
+            }
+            else if (Each.Name == "flingReflectionMap")
+            {
+                Writer.Add(Each.Binding, SampledRef(m_SkyLight->GetSampler(), m_SkyLight->GetReflectionView()));
+            }
+            else if (Each.Name == "flingBrdfTable")
+            {
+                Writer.Add(Each.Binding, SampledRef(m_SkyLight->GetSampler(), m_SkyLight->GetBrdfTableView()));
             }
             else if (Each.Name == "flingCascadeMap")
             {

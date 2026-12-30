@@ -518,6 +518,11 @@ namespace Fling
         {
             VulkanApp::Get().SetGlowStrength(GlowStrength);
         }
+        float AmbientStrength = VulkanApp::Get().GetAmbientStrength();
+        if (ImGui::SliderFloat("Ambient light", &AmbientStrength, 0.0f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+        {
+            VulkanApp::Get().SetAmbientStrength(AmbientStrength);
+        }
         const CullStats Culled = VulkanApp::Get().GetCullStats();
         if (bGpuCullStats)
         {
