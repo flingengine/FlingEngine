@@ -1006,10 +1006,7 @@ namespace Fling
                     if (type.Has && type.Has(m_Storage, entity))
                     {
                         Json componentJson = Json::Object();
-                        if (type.GetConst)
-                        {
-                            SaveObject(type, type.GetConst(m_Storage, entity), componentJson, Context);
-                        }
+                        SaveComponent(type, m_Storage, entity, componentJson, Context);
                         entityJson.Set(type.Name, componentJson);
                     }
                 }
@@ -1144,10 +1141,7 @@ namespace Fling
                     continue;
                 }
                 Json ComponentJson = Json::Object();
-                if (!Type->IsTag() && Type->GetConst)
-                {
-                    SaveObject(*Type, Type->GetConst(m_Storage, Each), ComponentJson, Context);
-                }
+                SaveComponent(*Type, m_Storage, Each, ComponentJson, Context);
                 EntityJson.Set(Type->Name, ComponentJson);
             }
             EntitiesJson.PushBack(EntityJson);
@@ -1334,6 +1328,7 @@ namespace Fling
                     LoadObject(*t_Saved.Type, t_Object, ComponentJson, Context);
                 };
                 t_Saved.Type->Emplace(m_Storage, Each.Entity, t_Saved.Type->IsTag() ? nullptr : &Fill);
+                LoadEnabled(*t_Saved.Type, m_Storage, Each.Entity, ComponentJson, Context);
             };
 
             // A component loads after the components that it requires (a MeshRenderer after its

@@ -13,7 +13,8 @@ namespace Fling
 {
     namespace
     {
-        constexpr const char* VersionKey = "$v";
+        constexpr StringView VersionKey = "$v";
+        constexpr StringView EnabledKey = "$enabled";
 
         int64 ReadEnumValue(const FieldDesc& field, const void* address)
         {
@@ -248,7 +249,8 @@ namespace Fling
 
         bool IsKnownKey(const TypeDesc& type, const StringView key)
         {
-            if (key == VersionKey || type.FindField(key) != nullptr)
+            if (key == VersionKey || (key == EnabledKey && type.SetEnabled != nullptr) ||
+                type.FindField(key) != nullptr)
             {
                 return true;
             }
@@ -688,5 +690,36 @@ namespace Fling
         {
             type.AfterLoad(object);
         }
+    }
+
+    void SaveComponent(
+        const TypeDesc& type, const EntityStorage& storage, const Entity entity, Json& out, const SaveContext& context)
+    {
+        if (type.GetConst != nullptr)
+        {
+            SaveObject(type, type.GetConst(storage, entity), out, context);
+        }
+        if (type.IsEnabled != nullptr)
+        {
+            out.Set(EnabledKey, type.IsEnabled(storage, entity));
+        }
+    }
+
+    void LoadEnabled(
+        const TypeDesc& type, EntityStorage& storage, const Entity entity, const Json& in, const LoadContext& context)
+    {
+        if (type.SetEnabled == nullptr || !in.Contains(EnabledKey))
+        {
+            return;
+        }
+        if (!in.Get(EnabledKey).IsBool())
+        {
+            F_LOG_WARN("{}: '{}' has a '{}' that is not true or false. The component is on.",
+                       context.SourceName,
+                       type.Name,
+                       EnabledKey);
+            return;
+        }
+        type.SetEnabled(storage, entity, in.GetBool(EnabledKey));
     }
 } // namespace Fling

@@ -518,4 +518,9 @@ namespace Fling
     {
         return m_Impl->data.is_array();
     }
+
+    bool Json::IsBool() const
+    {
+        return m_Impl->data.is_boolean();
+    }
 } // namespace Fling

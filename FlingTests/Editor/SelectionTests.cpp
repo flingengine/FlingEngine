@@ -67,6 +67,10 @@ namespace
         /** As Click. False if the window has no such item. */
         bool TryClick(const ImGuiWindow* Window, const ImGuiID t_Item, const float t_X = 80.0f)
         {
+            // Off every window first, so the item under the mouse is not the one from an earlier click
+            ImGui::GetIO().AddMousePosEvent(-100.0f, -100.0f);
+            Frame();
+            Frame();
             for (float Y = Window->Pos.y + 4.0f; Y < Window->Pos.y + Window->Size.y; Y += 4.0f)
             {
                 ImGui::GetIO().AddMousePosEvent(Window->Pos.x + t_X, Y);
@@ -89,18 +93,30 @@ namespace
         EntityEditorPanel Editor;
     };
 
-    Entity MakeNamed(EntityStorage& t_Storage, const char* t_Name)
+    Entity MakeNamed(EntityStorage& t_Storage, const StringView t_Name)
     {
         const Entity Made = t_Storage.Create();
-        t_Storage.Add<NameComponent>(Made).Name = Name(StringView(t_Name));
+        t_Storage.Add<NameComponent>(Made).Name = Name(t_Name);
         return Made;
     }
+
+    /** A component that can be turned off. */
+    struct Stunned
+    {
+        static constexpr ComponentInfo Component{.Name = "Test.Stunned", .Storage = ComponentStorage::Enableable};
+        int32 Seconds = 3;
+    };
 
     class EmptyGame final : public Game
     {
     public:
         void Init(EntityStorage&) override {}
-        void Register(ModuleRegistration& t_Modules) override { RegisterEngine(t_Modules); }
+        void Register(ModuleRegistration& t_Modules) override
+        {
+            RegisterEngine(t_Modules);
+            t_Modules.Component<Stunned>([](TypeBuilder<Stunned>& t_Type)
+                                         { t_Type.Field("seconds", &Stunned::Seconds); });
+        }
         void OnStartGame(EntityStorage&) override {}
         void OnStopGame(EntityStorage&) override {}
         void Shutdown(EntityStorage&) override {}
@@ -108,7 +124,7 @@ namespace
 
     ImGuiID OutlineItem(const Entity t_Entity, const char* t_Label)
     {
-        const int Index = static_cast<int>(t_Entity.Index);
+        const int32 Index = static_cast<int32>(t_Entity.Index);
         const ImGuiID Seed = ImGui::FindWindowByName("World Outline")->ID;
         return ImHashStr(t_Label, 0, ImHashData(&Index, sizeof(Index), Seed));
     }
@@ -169,7 +185,7 @@ TEST_CASE("Editor: a number being typed does not go to the next selected entity"
     {
         Io.AddMousePosEvent(Window->Pos.x + 80.0f, Y);
         Ui.Frame();
-        for (int Click = 0; Click < 2; ++Click)
+        for (int32 Click = 0; Click < 2; ++Click)
         {
             Io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
             Ui.Frame();
@@ -245,4 +261,30 @@ TEST_CASE("Editor: the Entity Editor keeps Parent and Children in step", "[edito
         CHECK_FALSE(Ui.TryClick(Popup, ImHashStr("Parent", 0, Popup->ID), 20.0f));
         CHECK_FALSE(Ui.Storage.Has<Parent>(Root));
     }
+}
+
+TEST_CASE("Editor: the check box of an Enableable component turns it off and on", "[editor]")
+{
+    Logger::Get().Init();
+    Logger::GetCurrentConsole()->set_level(spdlog::level::off);
+    Logger::GetCurrentLogFile()->set_level(spdlog::level::off);
+    const std::shared_ptr<World> Level = std::make_shared<World>(std::make_shared<EmptyGame>());
+    REQUIRE(Level->Init());
+    EditorWidgets Widgets;
+
+    Panels Ui;
+    Ui.Editor.SetWorld(Level, &Widgets);
+    const Entity Target = MakeNamed(Ui.Storage, "Target");
+    Ui.Storage.Add<Stunned>(Target);
+    Ui.Outline.SetSelectedEntity(Target);
+    Ui.Frame();
+    Ui.Frame();
+
+    const ImGuiWindow* Window = ImGui::FindWindowByName("Entity Editor");
+    const ImGuiID Box = ImHashStr("##enabled", 0, ImHashStr("Test.Stunned", 0, Window->ID));
+    REQUIRE(Ui.TryClick(Window, Box, 36.0f));
+    CHECK_FALSE(Ui.Storage.IsEnabled<Stunned>(Target));
+    CHECK(Ui.Storage.Has<Stunned>(Target));
+    REQUIRE(Ui.TryClick(Window, Box, 36.0f));
+    CHECK(Ui.Storage.IsEnabled<Stunned>(Target));
 }

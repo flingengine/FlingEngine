@@ -152,6 +152,22 @@ namespace Fling
                     ImGui::SameLine();
                 }
 
+                if (type.IsEnabled && type.SetEnabled)
+                {
+                    bool bEnabled = type.IsEnabled(t_Reg, t_Entity);
+                    ImGui::BeginDisabled(type.Transient);
+                    if (ImGui::Checkbox("##enabled", &bEnabled))
+                    {
+                        type.SetEnabled(t_Reg, t_Entity, bEnabled);
+                    }
+                    ImGui::EndDisabled();
+                    if (ImGui::IsItemHovered())
+                    {
+                        ImGui::SetTooltip("Systems skip the component while it is off. A level saves this.");
+                    }
+                    ImGui::SameLine();
+                }
+
                 const String Header = type.Transient ? type.Name + " (transient)" : type.Name;
                 if (ImGui::CollapsingHeader(Header.c_str()))
                 {
