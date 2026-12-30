@@ -54,6 +54,7 @@ namespace Fling
             PhysicsSceneDesc SceneDesc;
             SceneDesc.m_Gravity = Settings.m_Gravity;
             SceneDesc.m_WorkerThreadCount = Settings.m_WorkerThreadCount;
+            SceneDesc.m_MaxContactConstraints = Settings.m_MaxContactConstraints;
             std::unique_ptr<PhysicsScene> Scene = t_Provider->CreateScene(SceneDesc);
 
             PhysicsWorld& World = t_Reg.SetSingleton<PhysicsWorld>();

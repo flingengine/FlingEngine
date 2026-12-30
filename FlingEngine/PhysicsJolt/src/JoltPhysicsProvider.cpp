@@ -5,6 +5,7 @@
 
 #include "JoltJobSystem.h"
 #include "Logger.h"
+#include "MathUtils.h"
 #include "PhysicsProvider.h"
 #include "Strings/String.h"
 #include "Threading/Mutex.h"
@@ -27,6 +28,7 @@
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/StateRecorderImpl.h>
 #include <Jolt/RegisterTypes.h>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -273,16 +275,30 @@ namespace Fling
                 constexpr JPH::uint MaxBodies = 65536;
                 constexpr JPH::uint NumBodyMutexes = 0; // 0 = Jolt picks
                 constexpr JPH::uint MaxBodyPairs = 65536;
-                constexpr JPH::uint MaxContactConstraints = 10240;
-                constexpr size_t TempAllocatorBytes = 10 * 1024 * 1024;
+                const uint32 MaxContactConstraints = Math::Clamp<uint32>(
+                    t_Desc.m_MaxContactConstraints, 1, JPH::PhysicsSystem::cMaxContactConstraintsLimit);
+                if (MaxContactConstraints != t_Desc.m_MaxContactConstraints)
+                {
+                    F_LOG_WARN("Jolt cannot have a limit of {} contact constraints. Using {}",
+                               t_Desc.m_MaxContactConstraints,
+                               MaxContactConstraints);
+                }
 
-                m_TempAllocator = std::make_unique<JPH::TempAllocatorImpl>(TempAllocatorBytes);
+                // Each step takes the memory for every contact constraint of the limit from here, so the size
+                // follows the limit. The rest is for islands and body pairs. A step that needs more uses malloc
+                constexpr uint64 BytesPerConstraint = JPH::ContactConstraintManager::cMaxConstraintSize + 64;
+                constexpr uint64 OtherBytes = 4 * 1024 * 1024;
+                const uint64 TempBytes = Math::Min<uint64>(MaxContactConstraints * BytesPerConstraint + OtherBytes,
+                                                           std::numeric_limits<uint32>::max());
+                m_TempAllocator =
+                    std::make_unique<JPH::TempAllocatorImplWithMallocFallback>(static_cast<uint32>(TempBytes));
 
                 // Jolt gives the same result with any number of workers. With 0, the
                 // game thread runs every job.
                 m_JobSystem = std::make_unique<JoltJobSystem>(
                     JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, t_Desc.m_WorkerThreadCount);
 
+                m_MaxContactConstraints = MaxContactConstraints;
                 m_System = std::make_unique<JPH::PhysicsSystem>();
                 m_System->Init(MaxBodies,
                                NumBodyMutexes,
@@ -458,7 +474,7 @@ namespace Fling
                 JPH::EPhysicsUpdateError Error = JPH::EPhysicsUpdateError::None;
                 for (uint32 Done = 0; Done < TotalSteps;)
                 {
-                    const uint32 Steps = std::min(TotalSteps - Done, MaxCollisionStepsPerUpdate);
+                    const uint32 Steps = Math::Min(TotalSteps - Done, MaxCollisionStepsPerUpdate);
                     Error |=
                         m_System->Update(t_DeltaTime * (static_cast<float>(Steps) / static_cast<float>(TotalSteps)),
                                          static_cast<int>(Steps),
@@ -470,8 +486,10 @@ namespace Fling
 
                 if (Error != JPH::EPhysicsUpdateError::None)
                 {
-                    F_LOG_WARN("Jolt step reported errors (0x{:x}). Raise the scene limits",
-                               static_cast<unsigned>(Error));
+                    F_LOG_WARN("Jolt ignored contacts in a step (error 0x{:x}), so the result can differ between runs. "
+                               "Raise [Physics] MaxContactConstraints in the config file, now {}",
+                               static_cast<uint32>(Error),
+                               m_MaxContactConstraints);
                 }
             }
 
@@ -637,7 +655,8 @@ namespace Fling
             ObjectPairFilter m_ObjectPairs;
             ContactCollector m_Contacts;
 
-            std::unique_ptr<JPH::TempAllocatorImpl> m_TempAllocator;
+            uint32 m_MaxContactConstraints = 0;
+            std::unique_ptr<JPH::TempAllocatorImplWithMallocFallback> m_TempAllocator;
             std::unique_ptr<JoltJobSystem> m_JobSystem;
             std::unique_ptr<JPH::PhysicsSystem> m_System;
         };

@@ -42,9 +42,16 @@ namespace Fling
          * Only read by Physics::InitWorld. 0 runs the step on the calling thread.
          */
         uint32 m_WorkerThreadCount = 0;
+
+        /**
+         * The most pairs of touching bodies in a step (PhysicsSceneDesc::m_MaxContactConstraints).
+         * Only read by Physics::InitWorld. Every machine of a networked game or a replay needs the same value.
+         */
+        uint32 m_MaxContactConstraints = DefaultMaxContactConstraints;
     };
     // The same layout on every platform: a build where this fails has drifted from the others
-    static_assert(sizeof(PhysicsSettings) == 16 && offsetof(PhysicsSettings, m_WorkerThreadCount) == 12);
+    static_assert(sizeof(PhysicsSettings) == 20 && offsetof(PhysicsSettings, m_WorkerThreadCount) == 12 &&
+                  offsetof(PhysicsSettings, m_MaxContactConstraints) == 16);
 
     enum class PhysicsCommandType : uint8
     {

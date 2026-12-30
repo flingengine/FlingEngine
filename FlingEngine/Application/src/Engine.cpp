@@ -425,10 +425,24 @@ namespace Fling
         // missing) runs the step on the game thread. The result is the same either way.
         PhysicsSettings InitialPhysicsSettings;
         InitialPhysicsSettings.m_WorkerThreadCount =
-            static_cast<uint32>(std::max(FlingConfig::GetInt("Physics", "WorkerThreads"), 0));
-        F_LOG_TRACE("Physics provider: {} ({} worker threads)",
+            static_cast<uint32>(Math::Max(FlingConfig::GetInt("Physics", "WorkerThreads"), 0));
+        // [Physics] MaxContactConstraints: the most pairs of touching bodies in a step
+        const int32 MaxContacts =
+            FlingConfig::GetInt("Physics", "MaxContactConstraints", static_cast<int32>(DefaultMaxContactConstraints));
+        if (MaxContacts > 0)
+        {
+            InitialPhysicsSettings.m_MaxContactConstraints = static_cast<uint32>(MaxContacts);
+        }
+        else
+        {
+            F_LOG_WARN("[Physics] MaxContactConstraints must be more than 0, not {}. Using {}",
+                       MaxContacts,
+                       DefaultMaxContactConstraints);
+        }
+        F_LOG_TRACE("Physics provider: {} ({} worker threads, at most {} contact constraints)",
                     PhysicsProviderToUse->GetName(),
-                    InitialPhysicsSettings.m_WorkerThreadCount);
+                    InitialPhysicsSettings.m_WorkerThreadCount,
+                    InitialPhysicsSettings.m_MaxContactConstraints);
 
         // The physics scene is in the registry context, so a level load (registry.reset) keeps it
         Physics::InitWorld(Storage, PhysicsProviderToUse, InitialPhysicsSettings);
