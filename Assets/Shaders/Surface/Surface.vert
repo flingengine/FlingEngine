@@ -24,7 +24,15 @@ layout(set = 0, binding = 1) uniform FlingFrame
     mat4 view;
     // x: the time of this frame in seconds, from the tick and the blend point
     vec4 time;
+    // The cameras of the shadow maps (ShadowPass)
+    mat4 shadowViews[27];
 } flingFrame;
+
+// Which camera a draw is for: 0 the game's, else shadowViews[view - 1]
+layout(push_constant) uniform FlingPass
+{
+    uint view;
+} flingPass;
 
 // The world matrix of every object, by slot. The CPU writes the matrix of an object that is
 // still, or when the GPU blend is off; the cull compute shader writes the matrix of an object that
@@ -99,5 +107,7 @@ void main()
     flingOutNormal = moved.Normal;
 #endif
 
-    gl_Position = flingFrame.projection * flingFrame.view * vec4(flingOutWorldPos, 1.0);
+    gl_Position = flingPass.view == 0u
+                      ? flingFrame.projection * flingFrame.view * vec4(flingOutWorldPos, 1.0)
+                      : flingFrame.shadowViews[flingPass.view - 1u] * vec4(flingOutWorldPos, 1.0);
 }

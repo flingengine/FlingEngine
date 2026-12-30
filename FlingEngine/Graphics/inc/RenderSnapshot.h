@@ -26,6 +26,9 @@ namespace Fling
         String Mesh;
         String Material;
 
+        /** MeshRenderer::CastShadows */
+        bool CastShadows = true;
+
         /** The world matrix. Not set when HasBlend is true: use ResolveWorld. */
         glm::mat4 World{1.0f};
 

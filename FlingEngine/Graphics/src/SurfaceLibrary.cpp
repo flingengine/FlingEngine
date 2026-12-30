@@ -21,13 +21,14 @@ namespace Fling
     {
     }
 
-    void SurfaceLibrary::SetRenderPass(const VkRenderPass t_RenderPass)
+    void SurfaceLibrary::SetRenderPasses(const VkRenderPass t_GBuffer, const VkRenderPass t_Shadow)
     {
-        m_RenderPass = t_RenderPass;
+        m_RenderPass = t_GBuffer;
+        m_ShadowRenderPass = t_Shadow;
         for (auto& [Name, Each] : m_Surfaces)
         {
             String Error;
-            if (!Each.Pipeline->Build(t_RenderPass, Error))
+            if (!Each.Pipeline->Build(t_GBuffer, Error) || !Each.ShadowPipeline->Build(t_Shadow, Error))
             {
                 F_LOG_ERROR("Cannot make the pipeline of {} again: {}", Name, Error);
                 F_LOG_FATAL("Failed to create a graphics pipeline");
@@ -121,6 +122,7 @@ namespace Fling
         const Surface* Fallback = Get(FallbackName);
         t_Surface.Program = Fallback->Program;
         t_Surface.Pipeline = Fallback->Pipeline;
+        t_Surface.ShadowPipeline = Fallback->ShadowPipeline;
         t_Surface.MaxOffset = Fallback->MaxOffset;
         t_Surface.HasEmissive = Fallback->HasEmissive;
         t_Surface.IsFallback = true;
@@ -145,12 +147,26 @@ namespace Fling
         {
             return false;
         }
+        // Both faces cast, and the bias keeps a lit surface from shadowing itself
+        const PipelineState ShadowState = {.Cull = VK_CULL_MODE_NONE,
+                                           .FragmentStage = false,
+                                           .DepthOnly = true,
+                                           .DepthBiasConstant = 1.25f,
+                                           .DepthBiasSlope = 1.75f,
+                                           .Vertices = &Vertex::Layout()};
+        auto ShadowPipeline = std::make_shared<GraphicsPipeline>(Program, ShadowState, m_Device->GetVkDevice());
+        if (!ShadowPipeline->Build(m_ShadowRenderPass, t_OutError))
+        {
+            return false;
+        }
         if (t_Surface.Pipeline)
         {
             m_Retired.Add(std::move(t_Surface.Pipeline));
+            m_Retired.Add(std::move(t_Surface.ShadowPipeline));
         }
         t_Surface.Program = std::move(Program);
         t_Surface.Pipeline = std::move(Pipeline);
+        t_Surface.ShadowPipeline = std::move(ShadowPipeline);
         t_Surface.MaxOffset = t_Program.File.MaxOffset;
         t_Surface.HasEmissive = t_Program.File.HasEmissive;
         t_Surface.IsFallback = false;
@@ -177,6 +193,7 @@ namespace Fling
                 if (Each.IsFallback)
                 {
                     m_Retired.Add(std::move(Each.Pipeline));
+                    m_Retired.Add(std::move(Each.ShadowPipeline));
                     UseFallback(Each);
                 }
             }

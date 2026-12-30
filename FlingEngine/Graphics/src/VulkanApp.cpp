@@ -570,6 +570,14 @@ namespace Fling
         }
     }
 
+    void VulkanApp::SetShadows(const bool t_On)
+    {
+        if (m_MeshPass != nullptr)
+        {
+            m_MeshPass->SetShadows(t_On);
+        }
+    }
+
     void VulkanApp::SetGpuCullStats(const bool t_On)
     {
         if (m_MeshPass != nullptr)

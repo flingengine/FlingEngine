@@ -90,6 +90,7 @@ namespace Fling
      *                       (off). Overrides [Engine] OcclusionCulling
      *   --gpu-blend on|off  Blend the meshes that move between two ticks on the GPU (on) or on the CPU
      *                       (off). Needs occlusion culling. Overrides [Engine] GpuBlend
+     *   --shadows on|off    Shadows of the sun and of point lights. Overrides [Graphics] Shadows
      *   --anti-aliasing off|fxaa|fxaa-fast
      *                       Soften the edges of the scene with FXAA (fxaa, fxaa-fast) or not (off). Overrides
      *                       [Graphics] AntiAliasing
@@ -202,6 +203,9 @@ namespace Fling
 
         /** --anti-aliasing off, fxaa or fxaa-fast. Empty: not on the command line. */
         std::optional<AntiAliasingMethod> AntiAliasing;
+
+        /** --shadows on or off. Empty: not on the command line. */
+        std::optional<bool> Shadows;
 
         /** --draw-colliders on or off. Empty: not on the command line. */
         std::optional<bool> DrawColliders;

@@ -21,6 +21,8 @@ namespace Fling
         String Name;
         std::shared_ptr<ShaderProgram> Program;
         std::shared_ptr<GraphicsPipeline> Pipeline;
+        /** Draws the same shape into a shadow map: the vertex shader alone (ShadowPass) */
+        std::shared_ptr<GraphicsPipeline> ShadowPipeline;
         /** How far it can move a vertex, in world units: culling grows the bounds of its meshes by this */
         float MaxOffset = 0.0f;
         /** True if it can give light by itself (SurfaceOutput.Emissive): the frame then needs GlowSubpass */
@@ -52,8 +54,8 @@ namespace Fling
                        const LogicalDevice* t_Device,
                        ShaderReloader* t_Reloader);
 
-        /** The render pass that the pipelines draw in. Makes them all again. */
-        void SetRenderPass(VkRenderPass t_RenderPass);
+        /** The render passes that the pipelines draw in: the G-buffer and a shadow map. Makes them all again. */
+        void SetRenderPasses(VkRenderPass t_GBuffer, VkRenderPass t_Shadow);
 
         /** Get a surface, and load it the first time. Never null, and valid as long as this library. */
         const Surface* Get(StringView t_Name);
@@ -87,6 +89,7 @@ namespace Fling
         const LogicalDevice* m_Device;
         ShaderReloader* m_Reloader;
         VkRenderPass m_RenderPass = VK_NULL_HANDLE;
+        VkRenderPass m_ShadowRenderPass = VK_NULL_HANDLE;
         /** The map never moves its values */
         std::map<String, Surface, std::less<>> m_Surfaces;
         RetireList<std::shared_ptr<GraphicsPipeline>> m_Retired;

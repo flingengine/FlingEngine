@@ -19,6 +19,7 @@ namespace Fling
                 t_Type.Category("Rendering");
                 t_Type.Field("mesh", &MeshRenderer::Mesh).Tooltip("A model, relative to the assets folder");
                 t_Type.Field("material", &MeshRenderer::Material).Tooltip("Empty uses the default material");
+                t_Type.Field("castShadows", &MeshRenderer::CastShadows);
             });
 
         t_Modules.Component<DirectionalLight>(
@@ -28,6 +29,7 @@ namespace Fling
                 t_Type.Field("color", &DirectionalLight::DiffuseColor).Color();
                 t_Type.Field("direction", &DirectionalLight::Direction);
                 t_Type.Field("intensity", &DirectionalLight::Intensity).Range(0.0f, 100.0f);
+                t_Type.Field("castShadows", &DirectionalLight::CastShadows);
             });
 
         t_Modules.Component<PointLight>(
@@ -39,6 +41,7 @@ namespace Fling
                 t_Type.Field("position", &PointLight::Pos).Transient().Hidden();
                 t_Type.Field("range", &PointLight::Range).Range(0.0f, 1000.0f);
                 t_Type.Field("intensity", &PointLight::Intensity).Range(0.0f, 1000.0f);
+                t_Type.Field("castShadows", &PointLight::CastShadows);
             });
 
         t_Modules.Component<RenderSnapshot>();

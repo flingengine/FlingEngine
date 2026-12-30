@@ -172,6 +172,12 @@ namespace Fling
         float GetGlowStrength() const { return m_GlowStrength; }
 
         /**
+         * Shadows on or off (RunSettings::Shadows), from the next frame on. Engine::Present calls it before every
+         * frame. Main (render) thread only.
+         */
+        void SetShadows(bool t_On);
+
+        /**
          * How to soften the edges of the scene (RunSettings::AntiAliasing), from the next frame on. A post-process
          * does it before the editor UI is drawn. Engine::Present calls it before every frame. Main (render) thread
          * only.

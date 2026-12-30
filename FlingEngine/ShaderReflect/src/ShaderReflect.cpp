@@ -656,7 +656,8 @@ namespace Fling::ShaderReflect
                 }
             }
         }
-        if (t_Desc.Push.Size != 0)
+        // The one push constant block is the engine's: which view the vertex shader draws for
+        if (t_Desc.Push.Size != 0 && (t_Desc.Push.StructName != "FlingPass" || t_Desc.Push.Size != sizeof(uint32)))
         {
             t_OutError = t_Desc.Name + ": a surface cannot have push constants";
             return false;

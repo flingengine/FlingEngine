@@ -40,6 +40,8 @@ layout (binding = 7) uniform UBO
     float exposure;
 } ubo;
 
+#include "Shadows.h"
+
 void main() 
 {
 	// Get G-Buffer values
@@ -84,7 +86,8 @@ void main()
 	// Directional lights -------------------------
     for(uint i = 0; i < DirLightCount; i++)
     {
-        LightColor += DirLightPBR( 
+        float reaches = int(i) == shadows.sun.x ? SunShadow(fragPos, normal) : 1.0;
+        LightColor += reaches * DirLightPBR( 
             lights.DirLights[i],
             normal, 
             fragPos, 
@@ -107,7 +110,15 @@ void main()
         // Only calculate lights that are in the range of this light
         if(dist < lights.PointLights[i].Range)
         {
-            LightColor += CalculatePointLight( 
+            float reaches = 1.0;
+            for (int k = 0; k < 4; ++k)
+            {
+                if (int(i) == shadows.pointLights[k])
+                {
+                    reaches = PointShadow(k, lights.PointLights[i].Pos.xyz, fragPos, normal);
+                }
+            }
+            LightColor += reaches * CalculatePointLight( 
                 lights.PointLights[ i ], 
                 normal, 
                 fragPos,

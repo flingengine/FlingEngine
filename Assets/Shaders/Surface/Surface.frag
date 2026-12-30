@@ -15,6 +15,7 @@ layout(set = 0, binding = 1) uniform FlingFrame
     mat4 projection;
     mat4 view;
     vec4 time;
+    mat4 shadowViews[27];
 } flingFrame;
 
 // The G-buffer

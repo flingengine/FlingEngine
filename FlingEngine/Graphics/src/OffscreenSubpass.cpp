@@ -6,6 +6,7 @@
 #include "FrameBuffer.h"
 #include "GpuProfiler.h"
 #include "GraphicsHelpers.h"
+#include "Lighting/DeferredLightSettings.h"
 #include "Logger.h"
 #include "LogicalDevice.h"
 #include "Material.h"
@@ -18,11 +19,21 @@
 #include "SwapChain.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <utility>
 
 namespace Fling
 {
+    namespace
+    {
+        /** The size in texels of one cascade of the sun, and of one face of a point light */
+        constexpr uint32 ShadowResolution = 2048;
+        constexpr uint32 PointShadowResolution = 512;
+        /** How far from the camera the sun has shadows */
+        constexpr float ShadowDistance = 60.0f;
+    } // namespace
+
     namespace Engine = Shaders::Materials::Default;
 
     OffscreenSubpass::OffscreenSubpass(const LogicalDevice* t_Dev,
@@ -60,6 +71,10 @@ namespace Fling
             assert(m_OffscreenCmdBufs[i] != nullptr);
         }
         m_RecordedDrawListVersions.resize(m_OffscreenCmdBufs.size(), 0);
+        for (size_t i = 0; i < m_OffscreenCmdBufs.size(); ++i)
+        {
+            m_ShadowCmdBufs.push_back(new Fling::CommandBuffer(m_Device, m_CommandPool));
+        }
 
         m_Uploader = std::make_unique<FrameUploader>(m_Device);
 
@@ -93,6 +108,11 @@ namespace Fling
             CmdBuf = nullptr;
         }
         m_OffscreenCmdBufs.clear();
+        for (CommandBuffer* CmdBuf : m_ShadowCmdBufs)
+        {
+            delete CmdBuf;
+        }
+        m_ShadowCmdBufs.clear();
 
         vkDestroyCommandPool(m_Device->GetVkDevice(), m_CommandPool, nullptr);
 
@@ -164,6 +184,8 @@ namespace Fling
             SyncProxies(t_Snapshot);
         }
 
+        MakeShadows(t_Snapshot);
+
         // The camera moves on most frames, but it is only one small write
         Engine::FlingFrame Frame;
         // Invert the project value to match the proper coordinate space compared to OpenGL
@@ -171,6 +193,10 @@ namespace Fling
         Frame.projection[1][1] *= -1.0f;
         Frame.view = m_Camera->GetViewMatrix();
         Frame.time = glm::vec4(t_Snapshot.Time, 0.0f, 0.0f, 0.0f);
+        for (uint32 i = 0; i < ShadowSetup::MaxViews; ++i)
+        {
+            Frame.shadowViews[i] = m_Shadows.Views[i];
+        }
         std::memcpy(m_Uploader->Stage(*m_FrameUboBuffer, 0, sizeof(Frame)), &Frame, sizeof(Frame));
 
         // The view volume of exactly the matrices the shader uses this frame
@@ -220,6 +246,17 @@ namespace Fling
         }
 
         m_UploadCmd = m_Uploader->Record();
+
+        // A command buffer of their own: this function runs inside the render pass of the frame, and the shadow maps
+        // have render passes of their own
+        m_ShadowCmd = nullptr;
+        if (m_Shadows.Any())
+        {
+            m_ShadowCmd = m_ShadowCmdBufs[FrameSync::Slot()];
+            m_ShadowCmd->Begin();
+            RecordShadows(*m_ShadowCmd, t_Snapshot);
+            m_ShadowCmd->End();
+        }
     }
 
     void OffscreenSubpass::SyncProxies(const RenderSnapshot& t_Snapshot)
@@ -416,6 +453,135 @@ namespace Fling
                       { return !m_View.IntersectsWorldBox(glm::vec3(t_Light.Pos), glm::vec3(t_Light.Range)); });
     }
 
+    void OffscreenSubpass::MakeShadows(const RenderSnapshot& t_Snapshot)
+    {
+        m_Shadows = {};
+        if (!m_ShadowsOn)
+        {
+            return;
+        }
+
+        const size_t DirCount =
+            std::min<size_t>(t_Snapshot.DirectionalLights.size(), DeferredLightSettings::MaxDirectionalLights);
+        for (size_t i = 0; i < DirCount && m_Shadows.Sun < 0; ++i)
+        {
+            m_Shadows.Sun = t_Snapshot.DirectionalLights[i].CastShadows ? static_cast<int32>(i) : -1;
+        }
+        if (m_Shadows.Sun >= 0)
+        {
+            // The shape of the view, from the projection (depth from 0 to 1)
+            const glm::mat4 Projection = m_Camera->GetProjectionMatrix();
+            const float Near = Projection[3][2] / Projection[2][2];
+            const float Far = Projection[3][2] / (Projection[2][2] + 1.0f);
+            const float FovY = 2.0f * std::atan(1.0f / std::abs(Projection[1][1]));
+            const float Aspect = std::abs(Projection[1][1] / Projection[0][0]);
+            const glm::vec3 Direction(t_Snapshot.DirectionalLights[m_Shadows.Sun].Direction);
+            m_Shadows.Splits = ShadowMath::CascadeSplits(Near, std::min(ShadowDistance, Far));
+            float Start = Near;
+            for (uint32 i = 0; i < ShadowMath::CascadeCount; ++i)
+            {
+                const ShadowMath::Cascade Cascade = ShadowMath::MakeCascade(
+                    m_Camera->GetViewMatrix(), FovY, Aspect, Start, m_Shadows.Splits[i], Direction, ShadowResolution);
+                m_Shadows.Views[i] = Cascade.ViewProjection;
+                m_Shadows.TexelSizes[i] = Cascade.TexelSize;
+                Start = m_Shadows.Splits[i];
+            }
+        }
+
+        // Only the lights that fit in the lighting data can be chosen
+        const size_t PointCount =
+            std::min<size_t>(t_Snapshot.PointLights.size(), DeferredLightSettings::MaxPointLights);
+        m_Shadows.PointLights = ShadowMath::ChoosePointShadows(
+            std::span(t_Snapshot.PointLights).first(PointCount), m_Camera->GetPosition(), ShadowSetup::MaxPointShadows);
+        for (size_t k = 0; k < m_Shadows.PointLights.size(); ++k)
+        {
+            const PointLight& Light = t_Snapshot.PointLights[m_Shadows.PointLights[k]];
+            const std::array<glm::mat4, 6> Faces = ShadowMath::PointViews(glm::vec3(Light.Pos), Light.Range);
+            std::ranges::copy(Faces, m_Shadows.Views.begin() + ShadowMath::CascadeCount + k * 6);
+        }
+    }
+
+    void OffscreenSubpass::RecordShadows(CommandBuffer& t_CmdBuf, const RenderSnapshot& t_Snapshot)
+    {
+        if (!m_Shadows.Any())
+        {
+            return;
+        }
+        FLING_PROFILE_SCOPE("Offscreen.RecordShadows");
+        const VkCommandBuffer Cmd = t_CmdBuf.GetHandle();
+
+        struct Caster
+        {
+            const GpuMesh* Mesh;
+            const Surface* Look;
+            glm::mat4 World;
+            uint32 Slot;
+        };
+        std::vector<Caster> Casters;
+        for (size_t i = 0; i < t_Snapshot.Meshes.size() && i < m_ItemSlots.size(); ++i)
+        {
+            const uint32 Slot = m_ItemSlots[i];
+            const GpuMesh& Mesh = m_GpuMeshes[Slot];
+            if (!IsDrawable(Mesh) || !t_Snapshot.Meshes[i].CastShadows)
+            {
+                continue;
+            }
+            Casters.push_back(
+                {&Mesh, Mesh.Shading->GetSurface(), t_Snapshot.Meshes[i].ResolveWorld(t_Snapshot.BlendAlpha), Slot});
+        }
+        // Each surface is bound once for each view
+        std::ranges::sort(Casters,
+                          [](const Caster& a, const Caster& b)
+                          { return std::pair(a.Look, a.Slot) < std::pair(b.Look, b.Slot); });
+
+        auto DrawView = [&](const uint32 t_View)
+        {
+            const Frustum View = Frustum::FromViewProjection(m_Shadows.Views[t_View]);
+            m_ShadowPass->Begin(Cmd, t_View);
+            const Surface* Bound = nullptr;
+            for (const Caster& Each : Casters)
+            {
+                Model* Shape = Each.Mesh->MeshModel;
+                if (!View.Intersects(Shape->GetLocalBounds(), Each.World, Each.Look->MaxOffset))
+                {
+                    continue;
+                }
+                if (Each.Look != Bound)
+                {
+                    Bound = Each.Look;
+                    Bound->ShadowPipeline->Bind(Cmd);
+                    // View 0 is the camera
+                    Bound->Program->Push(Cmd, Engine::FlingPass{.view = t_View + 1});
+                }
+                Bound->Program->BindSet(Cmd, Each.Mesh->Set);
+                if (Each.Mesh->Shading->GetSet() != VK_NULL_HANDLE)
+                {
+                    Bound->Program->BindSet(Cmd, Each.Mesh->Shading->GetSet(), 1);
+                }
+                const VkBuffer Vertices = Shape->GetVertexBuffer()->GetVkBuffer();
+                const VkDeviceSize Offset = 0;
+                vkCmdBindVertexBuffers(Cmd, 0, 1, &Vertices, &Offset);
+                vkCmdBindIndexBuffer(Cmd, Shape->GetIndexBuffer()->GetVkBuffer(), 0, Shape->GetIndexType());
+                vkCmdDrawIndexed(Cmd, Shape->GetIndexCount(), 1, 0, 0, 0);
+            }
+            vkCmdEndRenderPass(Cmd);
+        };
+
+        t_CmdBuf.BeginLabel("Shadows");
+        if (m_Shadows.Sun >= 0)
+        {
+            for (uint32 i = 0; i < ShadowMath::CascadeCount; ++i)
+            {
+                DrawView(i);
+            }
+        }
+        for (uint32 i = 0; i < m_Shadows.PointLights.size() * 6; ++i)
+        {
+            DrawView(ShadowMath::CascadeCount + i);
+        }
+        t_CmdBuf.EndLabel();
+    }
+
     void OffscreenSubpass::CullMeshes(const RenderSnapshot& t_Snapshot)
     {
         // A change of the visible set needs no new recording: WriteDrawCommands gives each
@@ -424,7 +590,9 @@ namespace Fling
         m_Culler.Cull(t_Snapshot.Meshes, m_ItemSlots, m_Worlds, m_FrustumCulling ? &View : nullptr);
         // The next frame's Graphics.PublishSnapshot skips the blend of what is far outside this view. The light of a
         // mesh can come into the view from farther away than the mesh
-        PreCullView::Set(m_FrustumCulling ? &View : nullptr, std::max(m_MaxOffset, m_LightReach));
+        // A mesh outside the view can also throw a shadow into it
+        const float ShadowReach = m_ShadowsOn ? ShadowDistance : 0.0f;
+        PreCullView::Set(m_FrustumCulling ? &View : nullptr, std::max({m_MaxOffset, m_LightReach, ShadowReach}));
     }
 
     void OffscreenSubpass::WriteOcclusionSlots(const RenderSnapshot& t_Snapshot)
@@ -539,8 +707,13 @@ namespace Fling
             const MeshDrawItem& Item = t_Snapshot.Meshes[i];
             const uint32 Slot = m_ItemSlots[i];
             GpuMesh& Mesh = m_GpuMeshes[Slot];
-            // A culled mesh keeps its last upload; its version shows that it is old when it is back in view
-            if (!Mesh.Drawn || Mesh.Ubo == nullptr || !m_Culler.IsVisible(Slot))
+            if (!Mesh.Drawn || Mesh.Ubo == nullptr)
+            {
+                continue;
+            }
+            // A culled mesh keeps its last upload; its version shows that it is old when it is back in view. A mesh
+            // outside the view can still throw a shadow
+            if (!m_Culler.IsVisible(Slot) && !(m_Shadows.Any() && Item.CastShadows))
             {
                 continue;
             }
@@ -644,6 +817,7 @@ namespace Fling
             if (Look != Bound)
             {
                 Look->Pipeline->Bind(t_CmdBuf.GetHandle());
+                Look->Program->Push(t_CmdBuf.GetHandle(), Engine::FlingPass{.view = 0});
                 Bound = Look;
             }
             Look->Program->BindSet(t_CmdBuf.GetHandle(), Mesh.Set);
@@ -813,7 +987,9 @@ namespace Fling
         VkRenderPass RenderPass = m_OffscreenFrameBuf->GetRenderPassHandle();
         assert(RenderPass != VK_NULL_HANDLE);
 
-        m_Surfaces->SetRenderPass(RenderPass);
+        m_ShadowPass = std::make_unique<ShadowPass>(
+            m_Device, ShadowResolution, PointShadowResolution, ShadowSetup::MaxPointShadows);
+        m_Surfaces->SetRenderPasses(RenderPass, m_ShadowPass->GetRenderPass());
     }
 
     void OffscreenSubpass::GatherPresentDependencies(std::vector<CommandBuffer*>& t_CmdBuffs,
@@ -824,6 +1000,11 @@ namespace Fling
         // The upload goes first: it copies this frame's data, after the frame before has finished
         t_CmdBuffs.emplace_back(m_UploadCmd);
         t_CmdBuffs.emplace_back(m_OffscreenCmdBufs[FrameSync::Slot()]);
+        // After the G-buffer pass, which blends the matrices of the meshes that move on the GPU
+        if (m_ShadowCmd != nullptr)
+        {
+            t_CmdBuffs.emplace_back(m_ShadowCmd);
+        }
         t_Deps.emplace_back(m_OffscreenSemaphores[t_CurrentFrameInFlight]);
     }
 

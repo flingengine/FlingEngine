@@ -92,9 +92,9 @@ if( FLING_BUILD_TESTS )
     if( NOT FLING_PHYSICS_PROVIDER STREQUAL "None" )
         list( APPEND _LevelDumpLevels "PhysicsTest|Levels/PhysicsTest.json" )
     endif()
-    set( _LevelDumpSha256_Default "f0ac084fee2b20fec916bd839644407d8116aac0aba69cd44f401021c3d149dd" )
-    set( _LevelDumpSha256_Level_1 "f938f973a3053505f3bced9746eeec216febdbca8d14f8116d457c6c2c765601" )
-    set( _LevelDumpSha256_PhysicsTest "63aa8b82e422d0017942260be9a32d92e2ff0d2aff32d398aee5b7ed58112d65" )
+    set( _LevelDumpSha256_Default "6dca3b561f4cae70effa74a151765100facf815afe4e1a304fc7664604e9f854" )
+    set( _LevelDumpSha256_Level_1 "1bedec32ea4cacd3d81aab30a53a3d147ee8d145e8f7f38d3066f4e62ae22ec0" )
+    set( _LevelDumpSha256_PhysicsTest "8cabd553d6c149ac09382798cd557273debe92a4a80c97b8ae15ebd13992ab3d" )
     foreach( _case IN LISTS _LevelDumpLevels )
         string( REPLACE "|" ";" _parts "${_case}" )
         list( GET _parts 0 _level )
@@ -268,7 +268,7 @@ if( FLING_BUILD_TESTS )
             # The look camera replay's 600-tick dump is pinned, as the level dumps above
             set( _pin "" )
             if( _name STREQUAL "time" AND FLING_PHYSICS_PROVIDER STREQUAL "Jolt" )
-                set( _pin -DEXPECT_SHA256=126564541f04c075050d1b438d053bee8183ebb1327f42e539793ec8b2d6dab2 )
+                set( _pin -DEXPECT_SHA256=0bd2b6cef5d4e9c9fb20ccbfccec1ea9440f9197af8a1fcc8b997a6e209605e9 )
             endif()
             add_test( NAME "Sandbox: tick dump exec modes ${_name}"
                 COMMAND ${CMAKE_COMMAND}
@@ -429,6 +429,20 @@ if( FLING_BUILD_TESTS )
                 TIMEOUT 600
             )
 
+            # --shadows: meshes block the light, and the picture is the same in every exec mode and with culling
+            # on or off (Sandbox/Tests/CheckShadows.cmake)
+            add_test( NAME "Sandbox: offscreen shadows"
+                COMMAND ${CMAKE_COMMAND}
+                    -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}>
+                    -DROOT=${FLING_ROOT_DIR}
+                    -DOUT=${CMAKE_BINARY_DIR}/TestOutput/Shadows
+                    -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckShadows.cmake"
+            )
+            set_tests_properties( "Sandbox: offscreen shadows" PROPERTIES
+                PASS_REGULAR_EXPRESSION "Shadows are the same in every exec mode and with culling on or off"
+                TIMEOUT 600
+            )
+
             # --screenshot-blend: one blend point gives the same pixels in every exec mode and
             # at every frame rate (Sandbox/Tests/CheckBlendCaptures.cmake)
             add_test( NAME "Sandbox: offscreen blend points"
@@ -440,7 +454,8 @@ if( FLING_BUILD_TESTS )
             )
             set_tests_properties( "Sandbox: offscreen blend points" PROPERTIES
                 PASS_REGULAR_EXPRESSION "Blend points are the same in every exec mode and at every frame rate"
-                TIMEOUT 600
+                # The start level has shadows, which are slow on a software driver
+                TIMEOUT 1200
             )
         endif()
     endif()

@@ -37,6 +37,9 @@ namespace Fling
                   sizeof(Lit::LightingData::PointLights) / sizeof(Lit::PointLight) ==
                       DeferredLightSettings::MaxPointLights);
     static_assert(sizeof(Lit::LightingData) < VULKAN_MAX_UBO_SIZE, "UBO size must be within the Vulkan Spec!");
+    static_assert(std::size(decltype(Lit::ShadowData::cascadeViewProjection){}) == ShadowMath::CascadeCount &&
+                  std::size(decltype(Lit::ShadowData::pointViewProjection){}) == ShadowSetup::MaxPointShadows * 6 &&
+                  ShadowSetup::MaxPointShadows == 4);
 
     GeometrySubpass::GeometrySubpass(const LogicalDevice* t_Dev,
                                      const Swapchain* t_Swap,
@@ -68,6 +71,9 @@ namespace Fling
             m_CameraUboBuffers.push_back(
                 std::make_unique<TypedBuffer<Lit::UBO>>(1, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, HostVisible));
             m_CameraUboBuffers.back()->MapMemory();
+            m_ShadowUboBuffers.push_back(
+                std::make_unique<TypedBuffer<Lit::ShadowData>>(1, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, HostVisible));
+            m_ShadowUboBuffers.back()->MapMemory();
         }
     }
 
@@ -79,6 +85,7 @@ namespace Fling
                                float DeltaTime)
     {
         UpdateLightingUBO(t_Snapshot, FrameSync::Slot());
+        UpdateShadowUBO(FrameSync::Slot());
 
         Lit::UBO Camera;
         Camera.projection = m_Camera->GetProjectionMatrix();
@@ -108,6 +115,11 @@ namespace Fling
             return SampledRef(m_OffscreenFrameBuf->GetSamplerHandle(),
                               m_OffscreenFrameBuf->GetAttachmentAtIndex(t_Index)->GetViewHandle());
         };
+        const ShadowPass& Shadows = m_Offscreen->GetShadowPass();
+        auto ShadowMap = [&](const VkImageView t_View)
+        {
+            return SampledRef(Shadows.GetSampler(), t_View, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+        };
         for (size_t i = 0; i < m_DescriptorSets.size(); ++i)
         {
             m_Program->Write(m_DescriptorSets[i],
@@ -117,7 +129,10 @@ namespace Fling
                                            .samplerMetalRoughness = Attachment(3),
                                            .samplerEmissive = Attachment(OffscreenSubpass::EmissiveAttachment),
                                            .lights = *m_LightingUboBuffers[i],
-                                           .ubo = *m_CameraUboBuffers[i]});
+                                           .ubo = *m_CameraUboBuffers[i],
+                                           .shadows = *m_ShadowUboBuffers[i],
+                                           .samplerCascadeShadows = ShadowMap(Shadows.GetCascadeView()),
+                                           .samplerPointShadows = ShadowMap(Shadows.GetPointView())});
         }
     }
 
@@ -137,6 +152,30 @@ namespace Fling
         m_GlobalRenderPass = VulkanApp::Get().GetState().m_RenderPass;
         CreateGraphicsPipeline();
         CreateDescriptorSets();
+    }
+
+    void GeometrySubpass::UpdateShadowUBO(const uint32 t_ActiveFrame)
+    {
+        const ShadowSetup& Shadows = m_Offscreen->GetShadows();
+        Lit::ShadowData Data = {};
+        Data.sun = glm::ivec4(Shadows.Sun, 0, 0, 0);
+        for (uint32 i = 0; i < ShadowMath::CascadeCount; ++i)
+        {
+            Data.cascadeSplits[i] = Shadows.Splits[i];
+            Data.cascadeTexel[i] = Shadows.TexelSizes[i];
+            Data.cascadeViewProjection[i] = Shadows.Views[i];
+        }
+        // The lights of the snapshot are first in LightingData, so their indices are the same there
+        Data.pointLights = glm::ivec4(-1);
+        for (uint32 k = 0; k < Shadows.PointLights.size(); ++k)
+        {
+            Data.pointLights[k] = static_cast<int32>(Shadows.PointLights[k]);
+        }
+        for (uint32 i = 0; i < Shadows.PointLights.size() * 6; ++i)
+        {
+            Data.pointViewProjection[i] = Shadows.Views[ShadowMath::CascadeCount + i];
+        }
+        *m_ShadowUboBuffers[t_ActiveFrame]->Mapped() = Data;
     }
 
     void GeometrySubpass::UpdateLightingUBO(const RenderSnapshot& t_Snapshot, uint32 t_ActiveFrame)

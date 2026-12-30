@@ -500,6 +500,11 @@ namespace Fling
             m_ControlsError.clear();
             Controls.SetGpuCullStats(bGpuCullStats);
         }
+        bool bShadows = Controls.Shadows();
+        if (ImGui::Checkbox("Shadows", &bShadows))
+        {
+            Controls.SetShadows(bShadows);
+        }
         // In the order of AntiAliasingMethod
         const char* AntiAliasingItems[] = {"Off", "FXAA", "FXAA fast"};
         int AntiAliasingItem = static_cast<int>(Controls.AntiAliasing());

@@ -9,6 +9,8 @@
 #include "MeshProxyTable.h"
 #include "OcclusionCuller.h"
 #include "Shaders/Materials/Default.h"
+#include "ShadowPass.h"
+#include "ShadowSetup.h"
 #include "Subpass.h"
 #include "SurfaceLibrary.h"
 
@@ -47,6 +49,14 @@ namespace Fling
         virtual ~OffscreenSubpass();
 
         FrameBuffer* GetOffscreenFrameBuffer() const { return m_OffscreenFrameBuf; }
+
+        const ShadowPass& GetShadowPass() const { return *m_ShadowPass; }
+
+        /** The shadows of this frame. Made in Draw */
+        const ShadowSetup& GetShadows() const { return m_Shadows; }
+
+        /** RunSettings::Shadows, from the next frame on */
+        void SetShadows(const bool t_On) { m_ShadowsOn = t_On; }
 
         /** The index of the image with SurfaceOutput.Emissive in the offscreen frame buffer */
         static constexpr uint32 EmissiveAttachment = 4;
@@ -170,6 +180,12 @@ namespace Fling
          */
         void CullMeshes(const RenderSnapshot& t_Snapshot);
 
+        /** Make m_Shadows: which lights cast, and their cameras */
+        void MakeShadows(const RenderSnapshot& t_Snapshot);
+
+        /** Draw the shadow maps into the frame's command buffer, after the meshes have their matrices */
+        void RecordShadows(CommandBuffer& t_CmdBuf, const RenderSnapshot& t_Snapshot);
+
         /** Make m_EmissiveLights and m_LightReach */
         void MakeEmissiveLights(const RenderSnapshot& t_Snapshot);
 
@@ -215,11 +231,19 @@ namespace Fling
         /** Make each offscreen command buffer record again on its next use */
         inline void InvalidateCommandBuffers() { ++m_DrawListVersion; }
 
+        std::unique_ptr<ShadowPass> m_ShadowPass;
+        ShadowSetup m_Shadows;
+        bool m_ShadowsOn = true;
+
         /** Sends the data that the CPU makes each frame to the GPU buffers of this pass and of the occlusion passes */
         std::unique_ptr<FrameUploader> m_Uploader;
 
         /** The upload command buffer of the current frame, which goes first in the submission. Set by Draw. */
         CommandBuffer* m_UploadCmd = nullptr;
+
+        /** The shadow maps of this frame, recorded each frame. Null when no light casts */
+        CommandBuffer* m_ShadowCmd = nullptr;
+        std::vector<CommandBuffer*> m_ShadowCmdBufs;
 
         // We need an offscreen semaphore for each possible frame in flight because the swap chain
         // presentation will depend on this command buffer being complete

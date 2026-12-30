@@ -47,6 +47,8 @@ namespace Fling
         virtual void OnSwapchainResized() override final;
 
     private:
+        void UpdateShadowUBO(uint32 t_ActiveFrame);
+
         void UpdateLightingUBO(const RenderSnapshot& t_Snapshot, uint32 t_ActiveFrame);
 
         VkRenderPass m_GlobalRenderPass = VK_NULL_HANDLE;
@@ -63,6 +65,7 @@ namespace Fling
         std::vector<VkDescriptorSet> m_DescriptorSets;
         std::vector<std::unique_ptr<TypedBuffer<Shaders::Deferred::deferred::LightingData>>> m_LightingUboBuffers;
         std::vector<std::unique_ptr<TypedBuffer<Shaders::Deferred::deferred::UBO>>> m_CameraUboBuffers;
+        std::vector<std::unique_ptr<TypedBuffer<Shaders::Deferred::deferred::ShadowData>>> m_ShadowUboBuffers;
 
         Shaders::Deferred::deferred::LightingData m_LightingUBO;
     };

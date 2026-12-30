@@ -128,6 +128,7 @@ platform setup (Vulkan SDK, GLFW, etc.).
   [`Docs/threading-model.md`](Docs/threading-model.md).
 - Occlusion culling in the G-buffer pass (a two phase Hi-Z pass on the GPU, its CPU twin
   and tests): [`Docs/occlusion-culling.md`](Docs/occlusion-culling.md).
+- Shadows of the sun and of point lights (`--shadows on|off`): [`Docs/shadows.md`](Docs/shadows.md).
 - Debug shapes (wireframes of physics colliders with `--draw-colliders on` or the editor menu Debug Draw, and how
   to draw a new kind of volume): [`Docs/debug-draw.md`](Docs/debug-draw.md).
 - Frame pipelining (the CPU records a frame while the GPU draws the one before: the fence at the start of the
