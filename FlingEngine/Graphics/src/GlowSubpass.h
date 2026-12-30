@@ -10,10 +10,11 @@
 
 namespace Fling
 {
+    class ForwardPass;
     class OffscreenSubpass;
 
     /**
-     * The glow (bloom) around emissive surfaces: the light that they give by themselves spreads over
+     * The glow (bloom) around emissive surfaces and particles: the light that they give by themselves spreads over
      * the pixels around them. See Skills/shaders.md.
      *
      * Two compute shaders blur the emissive image of the G-buffer: down to ever smaller images, then up again, adding
@@ -26,11 +27,13 @@ namespace Fling
     public:
         /**
          * @param t_Offscreen  Has the emissive image. It must be before this pass in the pipeline.
+         * @param t_Forward    Adds the light of the particles to the emissive image. It must be before this pass too
          * @param t_Program    The compute program that makes the smaller images
          */
         GlowSubpass(const LogicalDevice* t_Dev,
                     const Swapchain* t_Swap,
                     const OffscreenSubpass* t_Offscreen,
+                    const ForwardPass* t_Forward,
                     std::shared_ptr<ShaderProgram> t_Program);
         ~GlowSubpass() override;
 
@@ -73,6 +76,7 @@ namespace Fling
         void Dispatch(VkCommandBuffer t_Cmd, const Step& t_Step, size_t t_Level) const;
 
         const OffscreenSubpass* m_Offscreen;
+        const ForwardPass* m_Forward;
 
         Step m_Down;
         Step m_Up;

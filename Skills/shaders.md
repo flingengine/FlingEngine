@@ -73,6 +73,13 @@ A transparent surface has limits: it casts no shadow, its `Emissive` does not gl
 by the middle of its bounds. Its fragment shader also holds the engine's lighting code, so do not give your functions
 the names that `Assets/Shaders/Lighting/Scene.h` uses.
 
+### Particles
+
+A `ParticleEmitter` component makes smoke, fire and sparks at its entity (`ParticleEmitter.h` has each value). The
+particles are only a picture: each frame makes them again from the emitter and the time, so they are not in the state
+hash. They are sorted with the transparent meshes, fade where they meet geometry, and glow when they give light.
+`Assets/Levels/TransparencyTest.json` has a campfire. They are not lit by the lights of the level.
+
 ### Light and glow
 
 `o.Emissive` is the light that a pixel gives by itself, for lava, lamps and screens. No light or shadow changes it, and it

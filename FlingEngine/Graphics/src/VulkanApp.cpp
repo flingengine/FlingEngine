@@ -9,6 +9,7 @@
 #include "FlingConfig.h"
 #include "FlingIntegers.h"
 #include "FlingWindow.h"
+#include "ForwardPass.h"
 #include "FrameCapture.h"
 #include "FrameSync.h"
 #include "GeometrySubpass.h"
@@ -750,13 +751,26 @@ namespace Fling
                     F_LOG_ERROR("Skybox {} did not load, so the DEFERRED render pipeline has no skybox", SkyboxPath);
                 }
             }
-            Subpasses.emplace_back(std::make_unique<GeometrySubpass>(
+            auto Lit = std::make_unique<GeometrySubpass>(
                 m_LogicalDevice,
                 m_SwapChain,
                 Offscreen->GetTargets().GetScenePass(),
                 m_Camera,
                 Offscreen,
-                ShaderProgram::Create(Shaders::Deferred::deferred::Desc(), m_LogicalDevice)));
+                ShaderProgram::Create(Shaders::Deferred::deferred::Desc(), m_LogicalDevice));
+            GeometrySubpass* Lighting = Lit.get();
+            Subpasses.emplace_back(std::move(Lit));
+
+            // Glass, smoke and particles, over the lit meshes
+            auto Transparent = std::make_unique<ForwardPass>(
+                m_LogicalDevice,
+                m_SwapChain,
+                m_Camera,
+                Offscreen,
+                Lighting,
+                ShaderProgram::Create(Shaders::Particles::particle::Desc(), m_LogicalDevice));
+            ForwardPass* Forward = Transparent.get();
+            Subpasses.emplace_back(std::move(Transparent));
 
             // Glow pass ------
             // The blur of the light that surfaces give by themselves
@@ -765,6 +779,7 @@ namespace Fling
                 std::make_unique<GlowSubpass>(m_LogicalDevice,
                                               m_SwapChain,
                                               Offscreen,
+                                              Forward,
                                               ShaderProgram::Create(Shaders::Glow::glow_down::Desc(), m_LogicalDevice));
             GlowSubpass* Glow = Bloom.get();
             Subpasses.emplace_back(std::move(Bloom));

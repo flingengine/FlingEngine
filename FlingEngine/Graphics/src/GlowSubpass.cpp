@@ -1,4 +1,5 @@
 #include "CommandBuffer.h"
+#include "ForwardPass.h"
 #include "FrameBuffer.h"
 #include "GlowSubpass.h"
 #include "GraphicsHelpers.h"
@@ -39,10 +40,11 @@ namespace Fling
     GlowSubpass::GlowSubpass(const LogicalDevice* t_Dev,
                              const Swapchain* t_Swap,
                              const OffscreenSubpass* t_Offscreen,
+                             const ForwardPass* t_Forward,
                              std::shared_ptr<ShaderProgram> t_Program)
-        : Subpass(t_Dev, t_Swap, std::move(t_Program)), m_Offscreen(t_Offscreen)
+        : Subpass(t_Dev, t_Swap, std::move(t_Program)), m_Offscreen(t_Offscreen), m_Forward(t_Forward)
     {
-        assert(m_Offscreen);
+        assert(m_Offscreen && m_Forward);
         MakeStep(m_Down, Down::Desc());
         MakeStep(m_Up, Up::Desc());
         m_Supported = m_Down.Pipeline != VK_NULL_HANDLE && m_Up.Pipeline != VK_NULL_HANDLE;
@@ -260,11 +262,16 @@ namespace Fling
 
         const float Strength = VulkanApp::Get().GetGlowStrength();
         m_Scale = 0.0f;
-        if (!m_Supported || Strength <= 0.0f || !m_Offscreen->HasEmissive())
+        const bool bParticles = m_Forward->HasGlow();
+        if (!m_Supported || Strength <= 0.0f || !(m_Offscreen->HasEmissive() || bParticles))
         {
             return;
         }
         FLING_PROFILE_SCOPE("Glow.Record");
+        if (bParticles)
+        {
+            m_Forward->RecordGlow(t_CmdBuf.GetHandle());
+        }
         RecordBlur(t_CmdBuf);
         m_Scale = Strength / static_cast<float>(m_Levels.size());
     }

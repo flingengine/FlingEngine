@@ -8,6 +8,7 @@
 #include "Interpolate.h"
 #include "Lighting/DirectionalLight.hpp"
 #include "Lighting/PointLight.hpp"
+#include "Particles/ParticleEmitter.h"
 #include "Strings/String.h"
 #include "TransformUtil.h"
 
@@ -52,6 +53,15 @@ namespace Fling
         }
     };
 
+    /** One source of particles this frame */
+    struct ParticleEmitterItem
+    {
+        /** The entity's bits: the order of equal emitters */
+        uint64 Key = 0;
+        glm::vec3 Position{0.0f};
+        ParticleEmitter Emitter;
+    };
+
     /**
      * Everything the renderer draws in one frame. The Graphics.PublishSnapshot system writes it
      * from the world at the end of each frame, and the renderer reads only this and the
@@ -71,6 +81,8 @@ namespace Fling
         std::vector<PointLight> PointLights;
 
         std::vector<DirectionalLight> DirectionalLights;
+
+        std::vector<ParticleEmitterItem> Emitters;
 
 #if WITH_DEBUG_DRAW
         /** The wireframe shapes of the frame (DebugDraw.h), drawn over the lit meshes. */

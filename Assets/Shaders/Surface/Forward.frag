@@ -3,7 +3,7 @@
 #extension GL_GOOGLE_cpp_style_line_directive : require
 
 // The fragment shader of a transparent surface (#pragma fling transparent): it lights the pixel itself and blends it
-// over what is behind. GeometrySubpass draws these after the deferred lighting. See Surface.vert.
+// over what is behind. ForwardPass draws these after the deferred lighting. See Surface.vert.
 
 #define LIGHT_SET 2
 #include "Lighting/Scene.h"

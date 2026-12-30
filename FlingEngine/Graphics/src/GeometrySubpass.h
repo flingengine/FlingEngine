@@ -17,9 +17,8 @@ namespace Fling
     class FirstPersonCamera;
 
     /**
-     * Lights the G-buffer with one full screen triangle (the Deferred shaders), then draws the meshes with a
-     * transparent surface over it, from far to near. It owns the buffers of the lights, which both read
-     * (Lighting/Scene.h).
+     * Lights the G-buffer with one full screen triangle (the Deferred shaders). It owns the buffers of the lights,
+     * which transparent surfaces read too (Lighting/Scene.h).
      */
     class GeometrySubpass : public Subpass
     {
@@ -48,6 +47,9 @@ namespace Fling
 
         virtual void OnSwapchainResized() override final;
 
+        /** The set 2 of a transparent surface for this frame slot, made the first time (ForwardPass) */
+        VkDescriptorSet LightSetFor(const std::shared_ptr<ShaderProgram>& t_Program, size_t t_Slot);
+
     private:
         /** The sets with the lights for one transparent surface: its program's set 2, one for each frame slot */
         struct LightSets
@@ -59,11 +61,6 @@ namespace Fling
 
         /** Write the bindings of the lights that t_Program has in set t_SetIndex, for one frame slot */
         void WriteLights(const ShaderProgram& t_Program, VkDescriptorSet t_Set, uint32 t_SetIndex, size_t t_Slot) const;
-
-        /** The set 2 of a transparent surface for this frame slot, made the first time */
-        VkDescriptorSet LightSetFor(const std::shared_ptr<ShaderProgram>& t_Program, size_t t_Slot);
-
-        void DrawTransparents(VkCommandBuffer t_Cmd);
 
         void UpdateShadowUBO(uint32 t_ActiveFrame);
 

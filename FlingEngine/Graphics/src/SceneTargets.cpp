@@ -6,10 +6,14 @@
 
 namespace Fling
 {
-    SceneTargets::SceneTargets(const LogicalDevice* t_Device, const VkFormat t_DepthFormat)
+    SceneTargets::SceneTargets(const LogicalDevice* t_Device,
+                               const VkFormat t_DepthFormat,
+                               const VkFormat t_EmissiveFormat)
         : m_Device(t_Device), m_DepthFormat(t_DepthFormat)
     {
-        MakePass();
+        m_Scene.Pass = MakePass(SceneFormat, VK_ATTACHMENT_LOAD_OP_CLEAR, VK_IMAGE_LAYOUT_UNDEFINED);
+        m_Emissive.Pass =
+            MakePass(t_EmissiveFormat, VK_ATTACHMENT_LOAD_OP_LOAD, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
         VkSamplerCreateInfo Info = {};
         Info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -22,20 +26,24 @@ namespace Fling
     {
         const VkDevice Dev = m_Device->GetVkDevice();
         DestroyImages();
-        vkDestroyRenderPass(Dev, m_Pass, nullptr);
+        for (const Target* Each : {&m_Scene, &m_Emissive})
+        {
+            vkDestroyRenderPass(Dev, Each->Pass, nullptr);
+        }
         vkDestroySampler(Dev, m_Sampler, nullptr);
     }
 
-    void SceneTargets::MakePass()
+    VkRenderPass
+    SceneTargets::MakePass(const VkFormat t_Color, const VkAttachmentLoadOp t_Load, const VkImageLayout t_Before) const
     {
         std::array<VkAttachmentDescription, 2> Attachments = {};
-        Attachments[0].format = SceneFormat;
+        Attachments[0].format = t_Color;
         Attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
-        Attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        Attachments[0].loadOp = t_Load;
         Attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         Attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         Attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        Attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        Attachments[0].initialLayout = t_Before;
         Attachments[0].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         // The depth of the G-buffer: read, and left as it was
         Attachments[1] = Attachments[0];
@@ -73,64 +81,80 @@ namespace Fling
         Info.pSubpasses = &Subpass;
         Info.dependencyCount = static_cast<uint32>(Dependencies.size());
         Info.pDependencies = Dependencies.data();
-        VK_CHECK_RESULT(vkCreateRenderPass(m_Device->GetVkDevice(), &Info, nullptr, &m_Pass));
+        VkRenderPass Out = VK_NULL_HANDLE;
+        VK_CHECK_RESULT(vkCreateRenderPass(m_Device->GetVkDevice(), &Info, nullptr, &Out));
+        return Out;
+    }
+
+    SceneTargets::Image SceneTargets::MakeImage(const VkFormat t_Format) const
+    {
+        const VkDevice Dev = m_Device->GetVkDevice();
+        Image Out;
+        GraphicsHelpers::CreateVkImage(Dev,
+                                       m_Size.width,
+                                       m_Size.height,
+                                       t_Format,
+                                       VK_IMAGE_TILING_OPTIMAL,
+                                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                       Out.Handle,
+                                       Out.Memory,
+                                       VK_SAMPLE_COUNT_1_BIT);
+        VkImageViewCreateInfo Info = {};
+        Info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        Info.image = Out.Handle;
+        Info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        Info.format = t_Format;
+        Info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VK_CHECK_RESULT(vkCreateImageView(Dev, &Info, nullptr, &Out.View));
+        return Out;
     }
 
     void SceneTargets::DestroyImages()
     {
         const VkDevice Dev = m_Device->GetVkDevice();
-        vkDestroyFramebuffer(Dev, m_Frame, nullptr);
-        m_Frame = VK_NULL_HANDLE;
+        for (Target* Each : {&m_Scene, &m_Emissive})
+        {
+            vkDestroyFramebuffer(Dev, Each->Frame, nullptr);
+            Each->Frame = VK_NULL_HANDLE;
+        }
         vkDestroyImageView(Dev, m_SceneImage.View, nullptr);
         vkDestroyImage(Dev, m_SceneImage.Handle, nullptr);
         vkFreeMemory(Dev, m_SceneImage.Memory, nullptr);
         m_SceneImage = {};
     }
 
-    void SceneTargets::Resize(const VkExtent2D t_Size, const VkImageView t_Depth)
+    void SceneTargets::Resize(const VkExtent2D t_Size, const VkImageView t_Depth, const VkImageView t_Emissive)
     {
         DestroyImages();
         m_Size = t_Size;
+        m_SceneImage = MakeImage(SceneFormat);
 
-        const VkDevice Dev = m_Device->GetVkDevice();
-        GraphicsHelpers::CreateVkImage(Dev,
-                                       m_Size.width,
-                                       m_Size.height,
-                                       SceneFormat,
-                                       VK_IMAGE_TILING_OPTIMAL,
-                                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                       m_SceneImage.Handle,
-                                       m_SceneImage.Memory,
-                                       VK_SAMPLE_COUNT_1_BIT);
-        VkImageViewCreateInfo View = {};
-        View.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-        View.image = m_SceneImage.Handle;
-        View.viewType = VK_IMAGE_VIEW_TYPE_2D;
-        View.format = SceneFormat;
-        View.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        VK_CHECK_RESULT(vkCreateImageView(Dev, &View, nullptr, &m_SceneImage.View));
-
-        const std::array<VkImageView, 2> Views = {m_SceneImage.View, t_Depth};
-        VkFramebufferCreateInfo Info = {};
-        Info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-        Info.renderPass = m_Pass;
-        Info.attachmentCount = static_cast<uint32>(Views.size());
-        Info.pAttachments = Views.data();
-        Info.width = m_Size.width;
-        Info.height = m_Size.height;
-        Info.layers = 1;
-        VK_CHECK_RESULT(vkCreateFramebuffer(Dev, &Info, nullptr, &m_Frame));
+        auto MakeFrame = [this](Target& t_Target, const VkImageView t_Color, const VkImageView t_With)
+        {
+            const std::array<VkImageView, 2> Views = {t_Color, t_With};
+            VkFramebufferCreateInfo Info = {};
+            Info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+            Info.renderPass = t_Target.Pass;
+            Info.attachmentCount = static_cast<uint32>(Views.size());
+            Info.pAttachments = Views.data();
+            Info.width = m_Size.width;
+            Info.height = m_Size.height;
+            Info.layers = 1;
+            VK_CHECK_RESULT(vkCreateFramebuffer(m_Device->GetVkDevice(), &Info, nullptr, &t_Target.Frame));
+        };
+        MakeFrame(m_Scene, m_SceneImage.View, t_Depth);
+        MakeFrame(m_Emissive, t_Emissive, t_Depth);
     }
 
-    void SceneTargets::BeginScene(const VkCommandBuffer t_Cmd) const
+    void SceneTargets::Begin(const VkCommandBuffer t_Cmd, const Target& t_Target) const
     {
         std::array<VkClearValue, 2> Clears = {};
         Clears[0].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
         VkRenderPassBeginInfo Info = {};
         Info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-        Info.renderPass = m_Pass;
-        Info.framebuffer = m_Frame;
+        Info.renderPass = t_Target.Pass;
+        Info.framebuffer = t_Target.Frame;
         Info.renderArea.extent = m_Size;
         Info.clearValueCount = static_cast<uint32>(Clears.size());
         Info.pClearValues = Clears.data();

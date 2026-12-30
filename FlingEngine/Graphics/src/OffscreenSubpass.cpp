@@ -1005,7 +1005,8 @@ namespace Fling
         F_LOG_TRACE("Offscreen render pass created...");
 
         // Before the pipelines: the passes that draw into the lit picture need its render pass
-        m_Targets = std::make_unique<SceneTargets>(m_Device, attDepthFormat);
+        m_Targets = std::make_unique<SceneTargets>(
+            m_Device, attDepthFormat, m_OffscreenFrameBuf->GetAttachmentAtIndex(EmissiveAttachment)->GetFormat());
         ResizeTargets();
 
         // Create the descriptor pool for off screen things. Each mesh holds one set, so
@@ -1033,7 +1034,8 @@ namespace Fling
     {
         m_Targets->Resize({static_cast<uint32>(m_OffscreenFrameBuf->GetWidth()),
                            static_cast<uint32>(m_OffscreenFrameBuf->GetHeight())},
-                          m_OffscreenFrameBuf->GetAttachmentAtIndex(DepthAttachment)->GetViewHandle());
+                          m_OffscreenFrameBuf->GetAttachmentAtIndex(DepthAttachment)->GetViewHandle(),
+                          m_OffscreenFrameBuf->GetAttachmentAtIndex(EmissiveAttachment)->GetViewHandle());
     }
 
     void OffscreenSubpass::GatherPresentDependencies(std::vector<CommandBuffer*>& t_CmdBuffs,

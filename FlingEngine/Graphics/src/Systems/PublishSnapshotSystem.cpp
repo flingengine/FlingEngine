@@ -93,6 +93,7 @@ namespace Fling
         size_t meshCount = 0;
         snapshot.PointLights.clear();
         snapshot.DirectionalLights.clear();
+        snapshot.Emitters.clear();
         ++snapshot.Frame;
         snapshot.BlendAlpha = alpha;
         // From the ticks, never from the clock: one blend point always gives one time
@@ -150,6 +151,14 @@ namespace Fling
         for (auto [entity, light] : ctx.Query<const DirectionalLight>())
         {
             snapshot.DirectionalLights.push_back(light);
+        }
+
+        for (auto [entity, transform, emitter] : ctx.Query<const Transform, const ParticleEmitter>())
+        {
+            glm::mat4 world{1.0f};
+            uint32 version = 0;
+            Interpolate::DrawnWorld(ctx, entity, transform, alpha, world, version);
+            snapshot.Emitters.push_back({entity.ToBits(), glm::vec3(world[3]), emitter});
         }
         snapshot.Meshes.resize(meshCount);
 

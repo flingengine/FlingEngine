@@ -8,27 +8,30 @@ namespace Fling
     class LogicalDevice;
 
     /**
-     * The image between the G-buffer and the screen: the lit picture, in linear light, in floats. The sky and the
-     * lighting draw into it, TonemapPass reads it. Its render pass can test against the depth of the G-buffer, which it
-     * does not write.
+     * The images between the G-buffer and the screen, and their render passes:
+     *
+     *  - scene: linear light in floats. The sky, the lighting and what is transparent draw into it, tested against
+     *    the depth of the G-buffer, which they do not write.
+     *  - emissive: the G-buffer image again, for the particles that glow.
      */
     class SceneTargets
     {
     public:
         static constexpr VkFormat SceneFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 
-        SceneTargets(const LogicalDevice* t_Device, VkFormat t_DepthFormat);
+        SceneTargets(const LogicalDevice* t_Device, VkFormat t_DepthFormat, VkFormat t_EmissiveFormat);
         ~SceneTargets();
         SceneTargets(const SceneTargets&) = delete;
         SceneTargets& operator=(const SceneTargets&) = delete;
 
-        /** Make the image and frame buffer for the G-buffer of this size. The device must be idle. */
-        void Resize(VkExtent2D t_Size, VkImageView t_Depth);
+        /** Make the images and frame buffers for the G-buffer of this size. The device must be idle. */
+        void Resize(VkExtent2D t_Size, VkImageView t_Depth, VkImageView t_Emissive);
 
-        VkRenderPass GetScenePass() const { return m_Pass; }
+        VkRenderPass GetScenePass() const { return m_Scene.Pass; }
+        VkRenderPass GetEmissivePass() const { return m_Emissive.Pass; }
 
-        /** Start the render pass of the lit picture, with the viewport and scissor of the whole image */
-        void BeginScene(VkCommandBuffer t_Cmd) const;
+        void BeginScene(VkCommandBuffer t_Cmd) const { Begin(t_Cmd, m_Scene); }
+        void BeginEmissive(VkCommandBuffer t_Cmd) const { Begin(t_Cmd, m_Emissive); }
 
         VkImageView GetSceneView() const { return m_SceneImage.View; }
         VkSampler GetSampler() const { return m_Sampler; }
@@ -42,15 +45,23 @@ namespace Fling
             VkImageView View = VK_NULL_HANDLE;
         };
 
+        struct Target
+        {
+            VkRenderPass Pass = VK_NULL_HANDLE;
+            VkFramebuffer Frame = VK_NULL_HANDLE;
+        };
+
+        Image MakeImage(VkFormat t_Format) const;
         void DestroyImages();
-        void MakePass();
+        void Begin(VkCommandBuffer t_Cmd, const Target& t_Target) const;
+        VkRenderPass MakePass(VkFormat t_Color, VkAttachmentLoadOp t_Load, VkImageLayout t_Before) const;
 
         const LogicalDevice* m_Device;
         VkFormat m_DepthFormat;
         VkExtent2D m_Size{0, 0};
         Image m_SceneImage;
-        VkRenderPass m_Pass = VK_NULL_HANDLE;
-        VkFramebuffer m_Frame = VK_NULL_HANDLE;
+        Target m_Scene;
+        Target m_Emissive;
         VkSampler m_Sampler = VK_NULL_HANDLE;
     };
 } // namespace Fling

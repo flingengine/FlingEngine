@@ -8,15 +8,12 @@
 #include "Lighting/DirectionalLight.hpp"
 #include "Lighting/PointLight.hpp"
 #include "LogicalDevice.h"
-#include "Model.h"
 #include "OffscreenSubpass.h"
 #include "PhyscialDevice.h"
-#include "Profiler.h"
 #include "SwapChain.h"
 #include "VulkanApp.h"
 #include "VulkanAppState.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <cstring>
 
@@ -101,46 +98,6 @@ namespace Fling
         m_Program->BindSet(t_CmdBuf.GetHandle(), m_DescriptorSets[FrameSync::Slot()]);
         m_GraphicsPipeline->Bind(t_CmdBuf.GetHandle());
         vkCmdDraw(t_CmdBuf.GetHandle(), 3, 1, 0, 0);
-
-        DrawTransparents(t_CmdBuf.GetHandle());
-    }
-
-    void GeometrySubpass::DrawTransparents(const VkCommandBuffer t_Cmd)
-    {
-        const std::vector<TransparentDraw>& Meshes = m_Offscreen->GetTransparents();
-        FLING_PROFILE_COUNTER("Render.TransparentMeshes", Meshes.size());
-
-        // From far to near. Equal distances go by the key of the mesh, so a picture does not flicker
-        const glm::vec3 Eye = m_Camera->GetPosition();
-        std::vector<std::pair<float, const TransparentDraw*>> Order;
-        Order.reserve(Meshes.size());
-        for (const TransparentDraw& Each : Meshes)
-        {
-            const glm::vec3 To = Each.Center - Eye;
-            Order.emplace_back(glm::dot(To, To), &Each);
-        }
-        std::ranges::sort(Order,
-                          [](const auto& a, const auto& b)
-                          { return a.first != b.first ? a.first > b.first : a.second->Key < b.second->Key; });
-
-        for (const auto& [Distance, Draw] : Order)
-        {
-            const Surface* Look = Draw->Look;
-            Look->Pipeline->Bind(t_Cmd);
-            // View 0 is the camera
-            Look->Program->Push(t_Cmd, Shaders::Materials::Default::FlingPass{.view = 0});
-            Look->Program->BindSet(t_Cmd, Draw->MeshSet);
-            if (Draw->MaterialSet != VK_NULL_HANDLE)
-            {
-                Look->Program->BindSet(t_Cmd, Draw->MaterialSet, 1);
-            }
-            Look->Program->BindSet(t_Cmd, LightSetFor(Look->Program, FrameSync::Slot()), 2);
-            const VkBuffer Vertices = Draw->Mesh->GetVertexBuffer()->GetVkBuffer();
-            const VkDeviceSize Offset = 0;
-            vkCmdBindVertexBuffers(t_Cmd, 0, 1, &Vertices, &Offset);
-            vkCmdBindIndexBuffer(t_Cmd, Draw->Mesh->GetIndexBuffer()->GetVkBuffer(), 0, Draw->Mesh->GetIndexType());
-            vkCmdDrawIndexed(t_Cmd, Draw->Mesh->GetIndexCount(), 1, 0, 0, 0);
-        }
     }
 
     void GeometrySubpass::WriteLights(const ShaderProgram& t_Program,

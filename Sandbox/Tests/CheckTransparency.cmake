@@ -1,4 +1,4 @@
-# Transparent and cutout surfaces, rendered offscreen. Fails unless the same blend points give the same bytes in every
+# Transparent and cutout surfaces and particles, rendered offscreen. Fails unless the same blend points give the same bytes in every
 # exec mode, and with frustum and occlusion culling off.
 #
 # Needs a Vulkan driver (a software one, such as llvmpipe, is enough) but no display.
@@ -14,7 +14,7 @@ endforeach()
 file( REMOVE_RECURSE "${OUT}" )
 file( MAKE_DIRECTORY "${OUT}" )
 
-# A transparent cube and a cutout cube that fall, so both move between ticks
+# A transparent cube and a cutout cube that fall, so both move between ticks, and a campfire
 set( _points 10:0.5,45:0.25 )
 set( _ticks 10 45 )
 function( capture _name )

@@ -29,7 +29,7 @@ namespace Fling
 
     class ShaderReloader;
 
-    /** One mesh with a transparent surface in this frame, which GeometrySubpass draws */
+    /** One mesh with a transparent surface in this frame, which ForwardPass draws */
     struct TransparentDraw
     {
         const Surface* Look = nullptr;
