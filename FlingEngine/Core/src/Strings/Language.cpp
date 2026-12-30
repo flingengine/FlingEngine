@@ -90,8 +90,15 @@ namespace Fling
         // the number has a fraction. Rules are for whole numbers; a fraction is Other
         // unless the language says more.
         const double Absolute = std::fabs(t_Number);
-        const int64 I = static_cast<int64>(Absolute);
-        const bool V = Absolute != static_cast<double>(I);
+        if (!std::isfinite(Absolute))
+        {
+            return PluralCategory::Other;
+        }
+        // Too large for int64 (a cast is undefined): a whole number. The rules read only its last two digits, and that
+        // it is not 0, 1 or 2
+        const bool bLarge = Absolute >= 0x1p63;
+        const int64 I = bLarge ? 100 + static_cast<int64>(std::fmod(Absolute, 100.0)) : static_cast<int64>(Absolute);
+        const bool V = !bLarge && Absolute != static_cast<double>(I);
         const int64 Mod10 = I % 10;
         const int64 Mod100 = I % 100;
         const StringView Code = BaseLanguage(t_Language);
@@ -273,7 +280,13 @@ namespace Fling
     String FormatNumber(const double t_Number, const NumberFormat& t_Format)
     {
         char Buffer[64] = {};
-        const std::to_chars_result Result = std::to_chars(Buffer, Buffer + sizeof(Buffer), t_Number);
+        // With no format, to_chars picks the shorter form: 100000.0 is "1e+05". So ask for
+        // the fixed form in the range that a player reads as digits.
+        const double Magnitude = std::fabs(t_Number);
+        const bool bFixed = Magnitude >= 1e-7 && Magnitude < 1e21;
+        const std::to_chars_result Result =
+            bFixed ? std::to_chars(Buffer, Buffer + sizeof(Buffer), t_Number, std::chars_format::fixed)
+                   : std::to_chars(Buffer, Buffer + sizeof(Buffer), t_Number);
         StringView Text(Buffer, static_cast<std::size_t>(Result.ptr - Buffer));
 
         // Exponent form ("1e+30"), infinity, and NaN are written as they are.

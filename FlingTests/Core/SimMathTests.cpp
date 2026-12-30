@@ -297,3 +297,18 @@ TEST_CASE("SimMath handles zeros, infinities and NaN like std", "[math]")
     CHECK(SimMath::Pow(0.5f, Infinity) == 0.0f);
     CHECK(SimMath::Pow(-1.0f, Infinity) == 1.0f);
 }
+
+TEST_CASE("SimMath: sin and cos of a huge angle stay between -1 and 1", "[math]")
+{
+    for (int32 Exponent = 40; Exponent < 128; ++Exponent)
+    {
+        for (const float Mantissa : {1.0f, 1.2345f, 1.5f, 1.999f})
+        {
+            const float x = std::ldexp(Mantissa, Exponent);
+            CAPTURE(x);
+            REQUIRE(std::fabs(SimMath::Sin(x)) <= 1.0f);
+            REQUIRE(std::fabs(SimMath::Cos(-x)) <= 1.0f);
+            REQUIRE_FALSE(std::isnan(SimMath::Tan(x)));
+        }
+    }
+}

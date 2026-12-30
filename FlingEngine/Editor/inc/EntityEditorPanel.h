@@ -37,6 +37,9 @@ namespace Fling
 
     private:
         Fling::Entity m_TargetEntity = Fling::Entity::Null;
+
+        /** The target of the last Draw. */
+        Fling::Entity m_ShownEntity = Fling::Entity::Null;
         std::weak_ptr<const World> m_World;
         const EditorWidgets* m_Widgets = nullptr;
     };

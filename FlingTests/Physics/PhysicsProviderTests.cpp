@@ -422,6 +422,33 @@ TEST_CASE("Provider: a restored state gives the same future", "[physics][provide
     }
 }
 
+TEST_CASE("Provider: a restored state keeps the requests that waited at the save", "[physics][provider][determinism]")
+{
+    const std::shared_ptr<PhysicsProvider> Provider = GetProviderOrSkip();
+    if (!HasCapability(Provider->GetCapabilities(), PhysicsCapability::SaveRestore))
+    {
+        SKIP("The provider cannot save and restore a scene");
+    }
+
+    Fling::EntityStorage Reg;
+    Physics::InitWorld(Reg, Provider);
+    const Fling::Entity Ball = AddBody(Reg, ColliderShape::Sphere, glm::vec3(0.0f, 5.0f, 0.0f), 1.0f);
+    TickFor(Reg, 1);
+
+    // Requested before the save, applied by the tick after it
+    Physics::ApplyImpulse(Reg, Ball, glm::vec3(4.0f, 0.0f, 0.0f));
+    PhysicsSnapshot Saved;
+    REQUIRE(Physics::SaveState(Reg, Saved));
+    TickFor(Reg, 1);
+    const uint64 First = HashBodies(Reg);
+
+    // A request made after the save is not part of the restored state
+    Physics::ApplyImpulse(Reg, Ball, glm::vec3(0.0f, 0.0f, 9.0f));
+    REQUIRE(Physics::RestoreState(Reg, Saved));
+    TickFor(Reg, 1);
+    REQUIRE(HashBodies(Reg) == First);
+}
+
 TEST_CASE("Provider: worker threads give the same bits as one thread", "[physics][provider][determinism][Threading]")
 {
     const std::shared_ptr<PhysicsProvider> Provider = GetProviderOrSkip();

@@ -3,13 +3,21 @@
 #include "Ecs/Component.h"
 #include "Ecs/EntityStorage.h"
 #include "Ecs/Reflection.h"
+#include "Strings/String.h"
 
+#include <filesystem>
 #include <functional>
 #include <unordered_map>
 #include <utility>
 
 namespace Fling
 {
+    /**
+     * The path of a picked file as a level stores it: relative to the engine's Assets
+     * folder, with '/' on every platform. False for a file that is not in that folder.
+     */
+    bool ToAssetPath(const std::filesystem::path& t_File, String& t_OutPath);
+
     /**
      * How the editor draws a component. By default the inspector is made from the
      * type's reflected fields (DrawReflected). A type that needs more (a file picker,

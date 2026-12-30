@@ -320,6 +320,37 @@ TEST_CASE("Physics sorts and merges contacts, whatever order the provider gives"
     }
 }
 
+TEST_CASE("Physics orders contacts by entity index, whatever the generations are", "[physics]")
+{
+    auto Log = std::make_shared<RecordingLog>();
+    Fling::EntityStorage Reg;
+    Physics::InitWorld(Reg, std::make_shared<RecordingProvider>(Log));
+
+    // Index 0 gets a second generation, as a slot does after its first entity is destroyed
+    Reg.Destroy(Reg.Create());
+    const Fling::Entity A = Reg.Create();
+    const Fling::Entity B = Reg.Create();
+    const Fling::Entity C = Reg.Create();
+    REQUIRE(A < B);
+    REQUIRE(A.ToBits() > B.ToBits());
+
+    PhysicsContact BC;
+    BC.m_UserDataA = B.ToBits();
+    BC.m_UserDataB = C.ToBits();
+    PhysicsContact BA;
+    BA.m_UserDataA = B.ToBits();
+    BA.m_UserDataB = A.ToBits();
+    Log->m_ContactsToReport = {BC, BA};
+    Physics::Tick(Reg, Dt);
+
+    const std::vector<ContactEvent>& Events = Reg.Singleton<ContactEvents>().m_Contacts;
+    REQUIRE(Events.size() == 2);
+    REQUIRE(Events[0].m_A == A);
+    REQUIRE(Events[0].m_B == B);
+    REQUIRE(Events[1].m_A == B);
+    REQUIRE(Events[1].m_B == C);
+}
+
 TEST_CASE("Physics removes the body of a destroyed entity", "[physics]")
 {
     auto Log = std::make_shared<RecordingLog>();

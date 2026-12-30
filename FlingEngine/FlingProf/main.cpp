@@ -1,3 +1,4 @@
+#include "MathUtils.h"
 #include "Profiling/ProfileCapture.h"
 #include "Profiling/ProfilerBackend.h"
 #include "Strings/String.h"
@@ -174,7 +175,9 @@ namespace
 
     void PrintScope(const ProfileCapture& t_Capture, const ProfileCapture::Scope& t_Scope, const int64 t_FromNs)
     {
-        const String Name = String(t_Scope.Depth * 2, ' ') + t_Capture.NameOf(t_Scope) +
+        // The depth is from the file: a damaged one must not make a line of gigabytes
+        constexpr uint32 MaxIndentDepth = 64;
+        const String Name = String(Math::Min(t_Scope.Depth, MaxIndentDepth) * 2, ' ') + t_Capture.NameOf(t_Scope) +
                             (t_Scope.Number != 0 ? " " + std::to_string(t_Scope.Number) : "");
         std::printf("  %9.4f  %9.4f  %9.4f  %7u  %s\n",
                     Ms(t_Scope.StartNs - t_FromNs),
@@ -211,9 +214,16 @@ namespace
         for (const ProfileCapture::ThreadData& Thread : t_Capture.Threads)
         {
             bool bTitle = false;
-            for (const ProfileCapture::Scope& Each : Thread.Scopes)
+            // On the thread of the frame, the tree says what is in it: the frame before can end at the time
+            // that this one starts. Parents come first
+            const bool bOwn = std::ranges::any_of(
+                Thread.Scopes, [&](const ProfileCapture::Scope& t_Each) { return &t_Each == &Whole; });
+            std::vector<bool> Inside(Thread.Scopes.size(), false);
+            for (size_t i = 0; i < Thread.Scopes.size(); ++i)
             {
-                if (Each.StartNs <= Whole.EndNs() && Each.EndNs() >= Whole.StartNs)
+                const ProfileCapture::Scope& Each = Thread.Scopes[i];
+                Inside[i] = &Each == &Whole || (Each.Parent != ProfileCapture::NoParent && Inside[Each.Parent]);
+                if (bOwn ? Inside[i] : Each.StartNs <= Whole.EndNs() && Each.EndNs() >= Whole.StartNs)
                 {
                     if (!bTitle)
                     {
@@ -380,9 +390,10 @@ namespace
                 break;
             }
             char Percent[16] = "new";
-            if (Row.A != 0.0)
+            if (Row.A != 0.0 || Row.B == 0.0)
             {
-                std::snprintf(Percent, sizeof(Percent), "%+.1f%%", (Row.B - Row.A) / Row.A * 100.0);
+                const double Ratio = Row.A != 0.0 ? (Row.B - Row.A) / Row.A : 0.0;
+                std::snprintf(Percent, sizeof(Percent), "%+.1f%%", Ratio * 100.0);
             }
             std::printf("%-9s %-52s %12.4f %12.4f %8s %s\n",
                         String(Word).c_str(),

@@ -45,6 +45,9 @@ namespace Fling
         return Steps < 1.0 ? 1u : static_cast<uint32>(Steps);
     }
 
+    /** The contact limit of a scene that does not set one (PhysicsSceneDesc::m_MaxContactConstraints). */
+    inline constexpr uint32 DefaultMaxContactConstraints = 10240;
+
     /** A provider's ID for a body. Only the provider that made it knows what the value means. */
     struct PhysicsBodyId
     {
@@ -193,6 +196,13 @@ namespace Fling
          * provider without PhysicsCapability::Multithreaded ignores it.
          */
         uint32 m_WorkerThreadCount = 0;
+
+        /**
+         * The most pairs of touching bodies that one collision step can solve. Above it, contacts
+         * are ignored, and which ones can depend on thread timing: the result is then not
+         * deterministic. A provider with no such limit (Bullet) ignores it.
+         */
+        uint32 m_MaxContactConstraints = DefaultMaxContactConstraints;
     };
 
     /**

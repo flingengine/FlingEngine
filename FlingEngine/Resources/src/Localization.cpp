@@ -492,6 +492,19 @@ namespace Fling
 
     bool Localization::ImportCsv(const StringView t_Csv, String& t_OutError, std::vector<Name>* t_OutLanguages)
     {
+        // The tables are JSON, which holds only UTF-8. Check before anything changes.
+        try
+        {
+            Json Probe = Json::Object();
+            Probe.Set("csv", t_Csv);
+            Probe.Dump(-1);
+        }
+        catch (const std::exception&)
+        {
+            t_OutError = "The file is not UTF-8. Save it as \"CSV UTF-8\".";
+            return false;
+        }
+
         std::vector<std::vector<String>> Rows;
         if (!ParseCsv(t_Csv, Rows, t_OutError))
         {

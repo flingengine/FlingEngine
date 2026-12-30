@@ -88,7 +88,8 @@ namespace Fling
 
         try
         {
-            ifs >> m_Impl->data;
+            // Not operator>>: it stops after the first value and ignores the rest of the file
+            m_Impl->data = nlohmann::json::parse(ifs);
             return true;
         }
         catch (const std::exception& e)
@@ -101,6 +102,19 @@ namespace Fling
 
     bool Json::SaveToFile(StringView path) const
     {
+        // Make the text before the file is opened: the open empties the file, and Dump throws
+        // for a string that is not UTF-8
+        String Text;
+        try
+        {
+            Text = Dump(4);
+        }
+        catch (const std::exception& e)
+        {
+            F_LOG_ERROR("Failed to save JSON file {}: {}", path, e.what());
+            return false;
+        }
+
         std::ofstream ofs(PathFromUtf8(path));
         if (!ofs.is_open())
         {
@@ -108,7 +122,14 @@ namespace Fling
             return false;
         }
 
-        ofs << Dump(4) << std::endl;
+        ofs << Text << std::endl;
+        // Close here: a full disk can show only when the last bytes are written
+        ofs.close();
+        if (!ofs)
+        {
+            F_LOG_ERROR("Failed to write JSON file {}", path);
+            return false;
+        }
         return true;
     }
 
@@ -496,5 +517,10 @@ namespace Fling
     bool Json::IsArray() const
     {
         return m_Impl->data.is_array();
+    }
+
+    bool Json::IsBool() const
+    {
+        return m_Impl->data.is_boolean();
     }
 } // namespace Fling

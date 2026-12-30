@@ -124,4 +124,18 @@ namespace Fling
      * Runs AfterLoad last.
      */
     void LoadObject(const TypeDesc& type, void* object, const Json& in, const LoadContext& context);
+
+    /**
+     * Write the entity's component of the type to out: SaveObject, and for an Enableable type
+     * "$enabled", on or off. The entity must have the component. A tag writes nothing.
+     */
+    void SaveComponent(
+        const TypeDesc& type, const EntityStorage& storage, Entity entity, Json& out, const SaveContext& context);
+
+    /**
+     * Turn the entity's component on or off as "$enabled" in its saved object says. Call it after
+     * the component is on the entity. With no "$enabled" it stays on. Does nothing for a type that is not Enableable.
+     */
+    void LoadEnabled(
+        const TypeDesc& type, EntityStorage& storage, Entity entity, const Json& in, const LoadContext& context);
 } // namespace Fling

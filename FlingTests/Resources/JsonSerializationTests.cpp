@@ -3,6 +3,8 @@
 #include "Strings/String.h"
 
 #include <catch2/catch_all.hpp>
+#include <filesystem>
+#include <fstream>
 
 using Fling::String;
 using Fling::StringView;
@@ -152,4 +154,55 @@ TEST_CASE("Fling::Json reads a number or a list of numbers", "[json]")
     }
     REQUIRE(doc.GetNumbers("empty", out));
     CHECK(out.empty());
+}
+
+TEST_CASE("Fling::Json does not damage a file when the text is not UTF-8", "[json]")
+{
+    using Fling::Json;
+    InitLogger();
+
+    const std::filesystem::path Path = std::filesystem::temp_directory_path() / "FlingJsonNotUtf8.json";
+    const String PathText = Fling::PathToUtf8(Path);
+    Json Good = Json::Object();
+    Good.Set("name", "kept");
+    REQUIRE(Good.SaveToFile(PathText));
+
+    // 0xE9 alone is "é" in Windows-1252, and is not UTF-8
+    Json Bad = Json::Object();
+    Bad.Set("name", "Caf\xE9");
+    bool bSaved = true;
+    CHECK_NOTHROW(bSaved = Bad.SaveToFile(PathText));
+    CHECK_FALSE(bSaved);
+
+    Json Loaded;
+    REQUIRE(Loaded.LoadFromFile(PathText));
+    CHECK(Loaded.GetString("name") == "kept");
+    std::filesystem::remove(Path);
+}
+
+#if defined(__linux__)
+TEST_CASE("Fling::Json reports a file that could not be written", "[json]")
+{
+    InitLogger();
+    Fling::Json Doc = Fling::Json::Object();
+    Doc.Set("name", "hero");
+    // Every write to /dev/full fails as on a full disk
+    CHECK_FALSE(Doc.SaveToFile("/dev/full"));
+}
+#endif
+
+TEST_CASE("Fling::Json does not load a file with text after the value", "[json]")
+{
+    InitLogger();
+    const std::filesystem::path Path = std::filesystem::temp_directory_path() / "FlingJsonTrailing.json";
+    {
+        std::ofstream File(Path);
+        // One brace too many ends the document early
+        File << R"({"a": 1}}, "b": 2})";
+    }
+
+    Fling::Json Loaded;
+    CHECK_FALSE(Loaded.LoadFromFile(Fling::PathToUtf8(Path)));
+    CHECK(Loaded.IsNull());
+    std::filesystem::remove(Path);
 }

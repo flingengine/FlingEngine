@@ -218,9 +218,10 @@ namespace Fling
 
         /**
          * Number the ticks from 1 again, on a timeline that starts at t_StartNs, with an empty
-         * ledger, SimTime::ElapsedNs from 0, and a tick on the next FramesPerTick frame. World::StartGame calls it
-         * after Edit ticks, so a play session gets the same tick numbers (and so the same SimRandom draws and dumps)
-         * however long the editor stayed in Edit. Not while paused.
+         * ledger, SimTime as before the first tick, an empty InputState, and a tick on the next
+         * FramesPerTick frame. World::StartGame calls it after Edit ticks, so a play session
+         * gets the same tick numbers (and so the same SimRandom draws and dumps) however long
+         * the editor stayed in Edit. Not while paused.
          */
         void RestartTicks(int64 t_StartNs);
 

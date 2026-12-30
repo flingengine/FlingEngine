@@ -54,3 +54,14 @@ TEST_CASE("FlingPaths::SaveFile says why it failed", "[FlingPaths]")
 
     std::filesystem::remove_all(Root, Ignored);
 }
+
+TEST_CASE("FlingPaths makes paths relative to the assets directory", "[FlingPaths]")
+{
+    const String& Assets = FlingPaths::EngineAssetsDir();
+    REQUIRE(FlingPaths::ConvertAbsolutePathToRelative(Assets + "/Levels/a.json") == "Levels/a.json");
+
+    // A file outside the assets directory stays as it is, also when its path is the shorter one
+    REQUIRE(FlingPaths::ConvertAbsolutePathToRelative("/a.json") == "/a.json");
+    const String Outside = Assets + "-other/a.json";
+    REQUIRE(FlingPaths::ConvertAbsolutePathToRelative(Outside) == Outside);
+}

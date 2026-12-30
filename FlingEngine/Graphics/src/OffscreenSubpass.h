@@ -213,8 +213,9 @@ namespace Fling
         /** True if the mesh has what a draw of it needs */
         static bool HasResources(const GpuMesh& t_Mesh)
         {
-            return t_Mesh.Drawn && t_Mesh.MeshModel != nullptr && t_Mesh.Shading != nullptr &&
-                   t_Mesh.Set != VK_NULL_HANDLE;
+            // A model that did not load, or that has no triangle, has no buffers
+            return t_Mesh.Drawn && t_Mesh.MeshModel != nullptr && t_Mesh.MeshModel->GetVertexBuffer() != nullptr &&
+                   t_Mesh.Shading != nullptr && t_Mesh.Set != VK_NULL_HANDLE;
         }
 
         /** Make m_EmissiveLights and m_LightReach */

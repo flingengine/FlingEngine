@@ -44,7 +44,8 @@ namespace Fling
                 const size_t Found = Out.find(bLine ? "\n" : "*/", i + 2);
                 const size_t End = Found == String::npos ? Out.size() : Found + (bLine ? 0 : 2);
                 Blank(Out, i, End);
-                i = End;
+                // ++i then looks at End: another comment can start there
+                i = End - 1;
             }
             return Out;
         }
@@ -220,6 +221,11 @@ namespace Fling
         // The same text on a machine where Git writes CRLF
         String Text(t_Text);
         std::erase(Text, '\r');
+        // Some Windows editors write a byte order mark. GLSL does not take it after the first line.
+        if (Text.starts_with("\xEF\xBB\xBF"))
+        {
+            Text.erase(0, 3);
+        }
         const String Code = WithoutComments(Text);
         bool bHasOffset = false;
         if (!ReadPragmas(

@@ -155,6 +155,10 @@ namespace Fling
                     continue;
                 }
                 Hash.U64(Each.ToBits());
+                if (Type->IsEnabled != nullptr)
+                {
+                    Hash.U64(Type->IsEnabled(t_Storage, Each) ? 1 : 0);
+                }
                 if (!Type->IsTag() && Type->GetConst != nullptr)
                 {
                     HashObject(Hash, *Type, Type->GetConst(t_Storage, Each));

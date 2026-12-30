@@ -54,10 +54,13 @@ namespace Fling
                 s_FileDialog.Display();
                 if (s_FileDialog.HasSelected())
                 {
-                    t_Path = FlingPaths::ConvertAbsolutePathToRelative(s_FileDialog.GetSelected().string());
+                    bPicked = ToAssetPath(s_FileDialog.GetSelected(), t_Path);
+                    if (!bPicked)
+                    {
+                        F_LOG_WARN("Pick a file in the Assets folder");
+                    }
                     s_FileDialog.ClearSelected();
                     s_OpenFor = nullptr;
-                    bPicked = true;
                 }
             }
             ImGui::PopID();
@@ -292,9 +295,12 @@ namespace Fling
                 fileDialog.Display();
                 if (fileDialog.HasSelected())
                 {
-                    String SelectedAsset = FlingPaths::ConvertAbsolutePathToRelative(fileDialog.GetSelected().string());
-
-                    if (ShouldLoadLevel)
+                    String SelectedAsset;
+                    if (!ToAssetPath(fileDialog.GetSelected(), SelectedAsset))
+                    {
+                        F_LOG_WARN("Pick a level file in the Assets folder");
+                    }
+                    else if (ShouldLoadLevel)
                     {
                         OnLoadLevel(SelectedAsset);
                         ShouldLoadLevel = false;

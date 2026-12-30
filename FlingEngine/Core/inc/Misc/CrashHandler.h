@@ -23,12 +23,21 @@ namespace Fling {
         void InstallUnattended();
 
         /**
+         * Give the calling thread what the crash handler needs to report a stack overflow: a stack of its own for
+         * the signal handler (Linux), or room kept at the end of the stack (Windows). InstallUnattended does it for
+         * its thread, and Thread for each engine thread. Nothing when the handler is not installed.
+         */
+        void PrepareThread();
+
+        /**
          * Write the stack of the calling thread to t_File. It is safe to call this
          * from a crash handler, but symbol names can be missing.
          */
         void PrintStackTrace(std::FILE* t_File);
 #else
         inline void InstallUnattended() {}
+
+        inline void PrepareThread() {}
 
         inline void PrintStackTrace(std::FILE*) {}
 #endif

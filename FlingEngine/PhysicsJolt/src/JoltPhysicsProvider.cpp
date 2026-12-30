@@ -5,6 +5,7 @@
 
 #include "JoltJobSystem.h"
 #include "Logger.h"
+#include "MathUtils.h"
 #include "PhysicsProvider.h"
 #include "Strings/String.h"
 #include "Threading/Mutex.h"
@@ -14,15 +15,20 @@
 #include <cassert>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseQuery.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/TransformedShape.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/StateRecorderImpl.h>
 #include <Jolt/RegisterTypes.h>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -186,6 +192,9 @@ namespace Fling
                 Record(t_A, t_B, t_Manifold);
             }
 
+            /** The length of one collision step of the next Update. */
+            void SetCollisionStepTime(float t_Seconds) { m_CollisionStepTime = t_Seconds; }
+
             void Clear()
             {
                 ScopedLock Lock(m_Mutex);
@@ -201,21 +210,54 @@ namespace Fling
         private:
             void Record(const JPH::Body& t_A, const JPH::Body& t_B, const JPH::ContactManifold& t_Manifold)
             {
-                // A negative depth is a speculative contact: the bodies do not touch yet
-                if (t_Manifold.mPenetrationDepth < 0.0f || t_Manifold.mRelativeContactPointsOn1.empty())
+                const uint32 Count = static_cast<uint32>(t_Manifold.mRelativeContactPointsOn1.size());
+                for (uint32 i = 0; i < Count; ++i)
                 {
+                    if (!SolverPushes(t_A, t_B, t_Manifold, i))
+                    {
+                        continue;
+                    }
+
+                    PhysicsContact Contact;
+                    Contact.m_UserDataA = t_A.GetUserData();
+                    Contact.m_UserDataB = t_B.GetUserData();
+                    const JPH::RVec3 Point = t_Manifold.GetWorldSpaceContactPointOn1(i);
+                    Contact.m_Point = glm::vec3(float(Point.GetX()), float(Point.GetY()), float(Point.GetZ()));
+
+                    ScopedLock Lock(m_Mutex);
+                    m_Contacts.push_back(Contact);
                     return;
                 }
-
-                PhysicsContact Contact;
-                Contact.m_UserDataA = t_A.GetUserData();
-                Contact.m_UserDataB = t_B.GetUserData();
-                const JPH::RVec3 Point = t_Manifold.GetWorldSpaceContactPointOn1(0);
-                Contact.m_Point = glm::vec3(float(Point.GetX()), float(Point.GetY()), float(Point.GetZ()));
-
-                ScopedLock Lock(m_Mutex);
-                m_Contacts.push_back(Contact);
             }
+
+            /**
+             * True if the bodies touch at this point, or are so near that the solver must push them
+             * in this collision step. A negative depth is a gap (a speculative contact): the solver
+             * pushes only if the bodies approach each other fast enough to close the gap in the step.
+             * This is the test that Jolt uses to give restitution. The solver has not run yet, so a
+             * push that only another contact of the same step causes is not known here.
+             */
+            bool SolverPushes(const JPH::Body& t_A,
+                              const JPH::Body& t_B,
+                              const JPH::ContactManifold& t_Manifold,
+                              uint32 t_Point) const
+            {
+                if (t_Manifold.mPenetrationDepth >= 0.0f)
+                {
+                    return true;
+                }
+
+                const JPH::RVec3 OnA = t_Manifold.GetWorldSpaceContactPointOn1(t_Point);
+                const JPH::RVec3 OnB = t_Manifold.GetWorldSpaceContactPointOn2(t_Point);
+                const JPH::Vec3 Normal = t_Manifold.mWorldSpaceNormal; // From A to B
+                const JPH::RVec3 Middle = OnA + 0.5f * JPH::Vec3(OnB - OnA);
+                const float Depth = JPH::Vec3(OnA - OnB).Dot(Normal);
+                const float NormalVelocity = (t_B.GetPointVelocity(Middle) - t_A.GetPointVelocity(Middle)).Dot(Normal);
+                return NormalVelocity * m_CollisionStepTime < Depth;
+            }
+
+            // Set between steps, and only read by the job threads
+            float m_CollisionStepTime = 0.0f;
 
             // Jolt calls the listener from its job threads, in no fixed order. The
             // Physics module sorts the contacts, so the order does not matter here.
@@ -233,16 +275,30 @@ namespace Fling
                 constexpr JPH::uint MaxBodies = 65536;
                 constexpr JPH::uint NumBodyMutexes = 0; // 0 = Jolt picks
                 constexpr JPH::uint MaxBodyPairs = 65536;
-                constexpr JPH::uint MaxContactConstraints = 10240;
-                constexpr size_t TempAllocatorBytes = 10 * 1024 * 1024;
+                const uint32 MaxContactConstraints = Math::Clamp<uint32>(
+                    t_Desc.m_MaxContactConstraints, 1, JPH::PhysicsSystem::cMaxContactConstraintsLimit);
+                if (MaxContactConstraints != t_Desc.m_MaxContactConstraints)
+                {
+                    F_LOG_WARN("Jolt cannot have a limit of {} contact constraints. Using {}",
+                               t_Desc.m_MaxContactConstraints,
+                               MaxContactConstraints);
+                }
 
-                m_TempAllocator = std::make_unique<JPH::TempAllocatorImpl>(TempAllocatorBytes);
+                // Each step takes the memory for every contact constraint of the limit from here, so the size
+                // follows the limit. The rest is for islands and body pairs. A step that needs more uses malloc
+                constexpr uint64 BytesPerConstraint = JPH::ContactConstraintManager::cMaxConstraintSize + 64;
+                constexpr uint64 OtherBytes = 4 * 1024 * 1024;
+                const uint64 TempBytes = Math::Min<uint64>(MaxContactConstraints * BytesPerConstraint + OtherBytes,
+                                                           std::numeric_limits<uint32>::max());
+                m_TempAllocator =
+                    std::make_unique<JPH::TempAllocatorImplWithMallocFallback>(static_cast<uint32>(TempBytes));
 
                 // Jolt gives the same result with any number of workers. With 0, the
                 // game thread runs every job.
                 m_JobSystem = std::make_unique<JoltJobSystem>(
                     JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, t_Desc.m_WorkerThreadCount);
 
+                m_MaxContactConstraints = MaxContactConstraints;
                 m_System = std::make_unique<JPH::PhysicsSystem>();
                 m_System->Init(MaxBodies,
                                NumBodyMutexes,
@@ -331,6 +387,7 @@ namespace Fling
             void DestroyBodies(std::span<const PhysicsBodyId> t_Ids) override
             {
                 JPH::BodyInterface& Interface = m_System->GetBodyInterface();
+                std::vector<JPH::AABox> Freed;
                 for (const PhysicsBodyId& Id : t_Ids)
                 {
                     if (!Id.IsValid())
@@ -341,10 +398,13 @@ namespace Fling
                     const JPH::BodyID BodyId(static_cast<JPH::uint32>(Id.m_Value));
                     if (Interface.IsAdded(BodyId))
                     {
+                        Freed.push_back(Interface.GetTransformedShape(BodyId).GetWorldSpaceBounds());
                         Interface.RemoveBody(BodyId);
                         Interface.DestroyBody(BodyId);
                     }
                 }
+
+                WakeBodiesAt(Freed);
             }
 
             void ApplyCommands(std::span<const PhysicsBodyCommand> t_Commands) override
@@ -380,7 +440,23 @@ namespace Fling
                 }
             }
 
-            void SetGravity(const glm::vec3& t_Gravity) override { m_System->SetGravity(ToJolt(t_Gravity)); }
+            void SetGravity(const glm::vec3& t_Gravity) override
+            {
+                const JPH::Vec3 Gravity = ToJolt(t_Gravity);
+                if (Gravity == m_System->GetGravity())
+                {
+                    return;
+                }
+                m_System->SetGravity(Gravity);
+
+                // Jolt does not wake a sleeping body for a new gravity
+                JPH::BodyIDVector Bodies;
+                m_System->GetBodies(Bodies);
+                if (!Bodies.empty())
+                {
+                    m_System->GetBodyInterface().ActivateBodies(Bodies.data(), static_cast<int>(Bodies.size()));
+                }
+            }
 
             void Step(float t_DeltaTime) override
             {
@@ -388,17 +464,32 @@ namespace Fling
 
                 // Bodies awake before or after the step can have moved
                 AddActiveBodies();
-                const JPH::EPhysicsUpdateError Error =
-                    m_System->Update(t_DeltaTime,
-                                     static_cast<int>(PhysicsCollisionSteps(t_DeltaTime)),
-                                     m_TempAllocator.get(),
-                                     m_JobSystem.get());
-                AddActiveBodies();
+
+                // One Update makes the jobs of all its collision steps before it runs them, and keeps
+                // them until it returns. With many steps and workers they do not fit in the job system,
+                // and the Update never returns. So a long step is more than one Update.
+                constexpr uint32 MaxCollisionStepsPerUpdate = 4;
+                const uint32 TotalSteps = PhysicsCollisionSteps(t_DeltaTime);
+                m_Contacts.SetCollisionStepTime(t_DeltaTime / static_cast<float>(TotalSteps));
+                JPH::EPhysicsUpdateError Error = JPH::EPhysicsUpdateError::None;
+                for (uint32 Done = 0; Done < TotalSteps;)
+                {
+                    const uint32 Steps = Math::Min(TotalSteps - Done, MaxCollisionStepsPerUpdate);
+                    Error |=
+                        m_System->Update(t_DeltaTime * (static_cast<float>(Steps) / static_cast<float>(TotalSteps)),
+                                         static_cast<int>(Steps),
+                                         m_TempAllocator.get(),
+                                         m_JobSystem.get());
+                    Done += Steps;
+                    AddActiveBodies();
+                }
 
                 if (Error != JPH::EPhysicsUpdateError::None)
                 {
-                    F_LOG_WARN("Jolt step reported errors (0x{:x}). Raise the scene limits",
-                               static_cast<unsigned>(Error));
+                    F_LOG_WARN("Jolt ignored contacts in a step (error 0x{:x}), so the result can differ between runs. "
+                               "Raise [Physics] MaxContactConstraints in the config file, now {}",
+                               static_cast<uint32>(Error),
+                               m_MaxContactConstraints);
                 }
             }
 
@@ -447,24 +538,105 @@ namespace Fling
 
             uint32 GetBodyCount() const override { return static_cast<uint32>(m_System->GetNumBodies()); }
 
+            // A saved state is: the size of Jolt's data, the number of bodies, the body IDs, and
+            // Jolt's data. Jolt cannot reject a bad state itself: it finds a missing body or the
+            // end of the data only after it changed the scene, or it stops a debug build.
+
             bool SaveState(std::vector<uint8>& t_Out) const override
             {
                 JPH::StateRecorderImpl Recorder;
                 m_System->SaveState(Recorder);
                 const String Data = Recorder.GetData();
-                t_Out.assign(Data.begin(), Data.end());
+
+                JPH::BodyIDVector Bodies;
+                m_System->GetBodies(Bodies);
+
+                const uint64 DataSize = Data.size();
+                const uint32 BodyCount = static_cast<uint32>(Bodies.size());
+                t_Out.clear();
+                const auto Append = [&t_Out](const void* t_Bytes, size_t t_Size)
+                {
+                    const uint8* Begin = static_cast<const uint8*>(t_Bytes);
+                    t_Out.insert(t_Out.end(), Begin, Begin + t_Size);
+                };
+                Append(&DataSize, sizeof(DataSize));
+                Append(&BodyCount, sizeof(BodyCount));
+                Append(Bodies.data(), Bodies.size() * sizeof(JPH::BodyID));
+                Append(Data.data(), Data.size());
                 return true;
             }
 
             bool RestoreState(std::span<const uint8> t_State) override
             {
+                uint64 DataSize = 0;
+                uint32 BodyCount = 0;
+                constexpr size_t HeaderSize = sizeof(DataSize) + sizeof(BodyCount);
+                if (t_State.size() < HeaderSize)
+                {
+                    return false;
+                }
+                std::memcpy(&DataSize, t_State.data(), sizeof(DataSize));
+                std::memcpy(&BodyCount, t_State.data() + sizeof(DataSize), sizeof(BodyCount));
+
+                const size_t IdBytes = size_t(BodyCount) * sizeof(JPH::BodyID);
+                if (t_State.size() - HeaderSize < IdBytes || t_State.size() - HeaderSize - IdBytes != DataSize)
+                {
+                    return false;
+                }
+
+                const JPH::BodyInterface& Interface = m_System->GetBodyInterface();
+                for (uint32 i = 0; i < BodyCount; ++i)
+                {
+                    JPH::BodyID Id;
+                    std::memcpy(&Id, t_State.data() + HeaderSize + i * sizeof(Id), sizeof(Id));
+                    if (!Interface.IsAdded(Id))
+                    {
+                        return false;
+                    }
+                }
+
                 JPH::StateRecorderImpl Recorder;
-                Recorder.WriteBytes(t_State.data(), t_State.size());
+                Recorder.WriteBytes(t_State.data() + HeaderSize + IdBytes, static_cast<size_t>(DataSize));
                 Recorder.Rewind();
                 return m_System->RestoreState(Recorder);
             }
 
         private:
+            /**
+             * Wake the sleeping bodies that touch the places of removed bodies. Jolt does not do
+             * it, so a sleeping body would stay in the air when its support goes away.
+             */
+            void WakeBodiesAt(std::vector<JPH::AABox>& t_Places)
+            {
+                JPH::BodyInterface& Interface = m_System->GetBodyInterface();
+                std::vector<JPH::BodyID> Sleeping;
+                for (JPH::AABox& Place : t_Places)
+                {
+                    Place.ExpandBy(JPH::Vec3::sReplicate(m_System->GetPhysicsSettings().mSpeculativeContactDistance));
+
+                    JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> Near;
+                    m_System->GetBroadPhaseQuery().CollideAABox(Place, Near);
+                    for (const JPH::BodyID& Id : Near.mHits)
+                    {
+                        // The bounds in the broad phase can be too large, by an amount that a saved
+                        // state does not hold. Test the bounds of the body itself.
+                        if (!Interface.IsActive(Id) && Interface.GetMotionType(Id) == JPH::EMotionType::Dynamic &&
+                            Interface.GetTransformedShape(Id).GetWorldSpaceBounds().Overlaps(Place))
+                        {
+                            Sleeping.push_back(Id);
+                        }
+                    }
+                }
+
+                // The broad phase gives the bodies in the order of its tree. Wake them in one fixed order.
+                std::sort(Sleeping.begin(), Sleeping.end());
+                Sleeping.erase(std::unique(Sleeping.begin(), Sleeping.end()), Sleeping.end());
+                if (!Sleeping.empty())
+                {
+                    Interface.ActivateBodies(Sleeping.data(), static_cast<int>(Sleeping.size()));
+                }
+            }
+
             void AddActiveBodies()
             {
                 JPH::BodyIDVector Active;
@@ -483,7 +655,8 @@ namespace Fling
             ObjectPairFilter m_ObjectPairs;
             ContactCollector m_Contacts;
 
-            std::unique_ptr<JPH::TempAllocatorImpl> m_TempAllocator;
+            uint32 m_MaxContactConstraints = 0;
+            std::unique_ptr<JPH::TempAllocatorImplWithMallocFallback> m_TempAllocator;
             std::unique_ptr<JoltJobSystem> m_JobSystem;
             std::unique_ptr<JPH::PhysicsSystem> m_System;
         };

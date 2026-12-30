@@ -23,6 +23,7 @@ namespace Fling
     {
         assert(m_ScenePass != VK_NULL_HANDLE && m_Camera && m_Cubemap && m_Cubemap->IsValid());
 
+        // One per frame slot, not per swap chain image: a new swap chain can have more images
         m_UboBuffers.resize(FrameSync::FramesInFlight);
         for (auto& Buf : m_UboBuffers)
         {

@@ -212,3 +212,25 @@ TEST_CASE("A transparent surface and one with holes compile into their programs"
         CHECK_FALSE(Compile(Pragma, Wrong, Error));
     }
 }
+
+TEST_CASE("A comment directly after a comment is also a comment", "[shaders][surface]")
+{
+    const String Surface = "void Surface(in SurfaceInput i, inout SurfaceOutput o) {}\n";
+    const Assembled Vertex = Assemble("/* off *//* void Vertex(in VertexInput i) {} */\n" + Surface);
+    INFO(Vertex.Error);
+    CHECK(Vertex.Ok);
+    CHECK_FALSE(Vertex.Source.HasVertex);
+    const Assembled Light = Assemble("/* a */// o.Emissive = vec3(1);\n" + Surface);
+    CHECK_FALSE(Light.Source.HasEmissive);
+}
+
+TEST_CASE("A surface can start with a UTF-8 byte order mark", "[shaders][surface]")
+{
+    // Some Windows editors write one. GLSL does not take it in the middle of a file.
+    const String Text = "\xEF\xBB\xBF" + String(Moves);
+    const Assembled A = Assemble(Text);
+    INFO(A.Error);
+    REQUIRE(A.Ok);
+    CHECK(A.Source.Hash() == Assemble(Moves).Source.Hash());
+    CHECK(CompileErrors(Text).empty());
+}

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <nlohmann/json.hpp>
@@ -112,10 +113,8 @@ namespace Fling
                 }
             }
             const size_t Count = std::min(Frames.size(), WorstFrameCount);
-            std::partial_sort(Frames.begin(),
-                              Frames.begin() + static_cast<std::ptrdiff_t>(Count),
-                              Frames.end(),
-                              [](const Frame& A, const Frame& B) { return A.DurationNs > B.DurationNs; });
+            // Stable: frames with one duration stay in file order
+            std::ranges::stable_sort(Frames, std::greater{}, &Frame::DurationNs);
             Json Rows = Json::array();
             for (size_t f = 0; f < Count; ++f)
             {

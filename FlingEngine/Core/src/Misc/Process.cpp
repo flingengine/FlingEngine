@@ -62,25 +62,48 @@ namespace Fling
         HANDLE NoInput =
             CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &Inherit, OPEN_EXISTING, 0, nullptr);
 
-        STARTUPINFOW Startup = {};
-        Startup.cb = sizeof(Startup);
-        Startup.dwFlags = STARTF_USESTDHANDLES;
-        Startup.hStdInput = NoInput;
-        Startup.hStdOutput = Write;
-        Startup.hStdError = Write;
+        STARTUPINFOEXW Startup = {};
+        Startup.StartupInfo.cb = sizeof(Startup);
+        Startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        Startup.StartupInfo.hStdInput = NoInput;
+        Startup.StartupInfo.hStdOutput = Write;
+        Startup.StartupInfo.hStdError = Write;
+
+        // The child inherits these handles only. Without the list it also gets the pipes of the calls that other
+        // threads make now, and their reads do not end before this child does
+        HANDLE Inherited[] = {Write, NoInput};
+        const size_t InheritedCount = NoInput != INVALID_HANDLE_VALUE ? 2 : 1;
+        SIZE_T ListSize = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &ListSize);
+        std::vector<uint8> ListStorage(ListSize);
+        const auto List = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(ListStorage.data());
+        const bool bList = InitializeProcThreadAttributeList(List, 1, 0, &ListSize) != 0;
+        const bool bHandles = bList && UpdateProcThreadAttribute(List,
+                                                                 0,
+                                                                 PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                                                 Inherited,
+                                                                 InheritedCount * sizeof(HANDLE),
+                                                                 nullptr,
+                                                                 nullptr) != 0;
+        Startup.lpAttributeList = List;
+
         PROCESS_INFORMATION Info = {};
         const std::wstring Folder = PathFromUtf8(t_WorkingDir).wstring();
-        const BOOL bStarted = CreateProcessW(nullptr,
-                                             CommandLine.data(),
-                                             nullptr,
-                                             nullptr,
-                                             TRUE,
-                                             CREATE_NO_WINDOW,
-                                             nullptr,
-                                             Folder.empty() ? nullptr : Folder.c_str(),
-                                             &Startup,
-                                             &Info);
+        const BOOL bStarted = bHandles && CreateProcessW(nullptr,
+                                                         CommandLine.data(),
+                                                         nullptr,
+                                                         nullptr,
+                                                         TRUE,
+                                                         CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT,
+                                                         nullptr,
+                                                         Folder.empty() ? nullptr : Folder.c_str(),
+                                                         &Startup.StartupInfo,
+                                                         &Info);
         const DWORD Error = GetLastError();
+        if (bList)
+        {
+            DeleteProcThreadAttributeList(List);
+        }
         CloseHandle(Write);
         CloseHandle(NoInput);
         if (!bStarted)

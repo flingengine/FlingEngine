@@ -3,6 +3,7 @@
 #include "Strings/Language.h"
 
 #include <catch2/catch_all.hpp>
+#include <limits>
 
 using namespace Fling;
 
@@ -98,6 +99,12 @@ TEST_CASE("Numbers use the separators of the language", "[Strings][Language]")
     CHECK(FormatNumber(1234.5, English) == "1,234.5");
     CHECK(FormatNumber(1234.5, German) == "1.234,5");
     CHECK(FormatNumber(-0.25, German) == "-0,25");
+
+    // Round values keep their digits: no exponent form in the common range
+    CHECK(FormatNumber(100000.0, English) == "100,000");
+    CHECK(FormatNumber(-2000000.0, German) == "-2.000.000");
+    CHECK(FormatNumber(0.00001, English) == "0.00001");
+    CHECK(FormatNumber(1e30, English) == "1e+30");
 }
 
 TEST_CASE("Dates use the pattern of the language", "[Strings][Language]")
@@ -184,4 +191,23 @@ TEST_CASE("DisplayText keeps text it cannot read as a form", "[Strings][Language
     CHECK(DisplayText::Format(DisplayText::AsInvariant("{Count, plural, one {x}}"), {{"Count"_name, 2}}).Resolve() ==
           "{Count, plural, one {x}}");
     CHECK(DisplayText::Format(DisplayText::AsInvariant("a } b"), {}).Resolve() == "a } b");
+}
+
+// CTest runs each test case in a process of its own, so this sees the value from static initialization
+TEST_CASE("The display language is English before a game sets one", "[Strings][Language]")
+{
+    CHECK(GetDisplayLanguage().Code == "en"_name);
+    CHECK(GetDisplayLanguage().DatePattern == "M/d/yyyy");
+}
+
+TEST_CASE("Plural categories of numbers too large for an integer", "[Strings][Language]")
+{
+    constexpr double Infinity = std::numeric_limits<double>::infinity();
+    // 10^19 ends in 00, and is above the range of int64
+    CHECK(Category("ru", 1e19) == "many");
+    CHECK(Category("ar", 1e19) == "other");
+    CHECK(Category("pl", static_cast<double>(std::numeric_limits<int64>::max())) == "many");
+    CHECK(Category("en", Infinity) == "other");
+    CHECK(Category("en", std::numeric_limits<double>::quiet_NaN()) == "other");
+    CHECK(Category("fr", -Infinity) == "other");
 }

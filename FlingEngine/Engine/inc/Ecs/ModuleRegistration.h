@@ -161,6 +161,17 @@ namespace Fling
                 {
                     storage.RemoveIfPresent<T>(e);
                 };
+                if constexpr (info.Storage == ComponentStorage::Enableable)
+                {
+                    desc.IsEnabled = [](const EntityStorage& storage, const Entity e)
+                    {
+                        return storage.IsEnabled<T>(e);
+                    };
+                    desc.SetEnabled = [](EntityStorage& storage, const Entity e, const bool enabled)
+                    {
+                        storage.SetEnabled<T>(e, enabled);
+                    };
+                }
                 if constexpr (!std::is_empty_v<T>)
                 {
                     desc.Get = [](EntityStorage& storage, const Entity e) -> void*

@@ -47,7 +47,11 @@ Systems do not use `EntityStorage`. They use their typed context.
 - Set the storage in the declaration with `.Storage`:
   - `Table` (the default): the fastest to iterate.
   - `Enableable`: `SetEnabled<T>(e, false)` turns it off without a move.
-    Queries and views skip entities where it is off.
+    Queries and views skip entities where it is off. A level saves the state in the
+    component's object as `"$enabled": false` (or `true`). With no `"$enabled"`, the
+    component is on. The state hash, the play snapshot, and `--dump-state` have it
+    too, and the Entity Editor shows a check box. In a system, change it with
+    `ctx.Defer<T>([e](EntityStorage& s) { s.SetEnabled<T>(e, false); })`. It runs no hooks.
   - `Sparse`: beside the archetypes, at a stable address. Adding and removing it
     never moves the entity. For components that come and go often on few
     entities. A query that needs a Sparse component (`ctx.Query<Burning>()`, or

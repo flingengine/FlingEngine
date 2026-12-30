@@ -53,7 +53,7 @@ namespace Fling
         if (fs::is_regular_file(Path, Ec))
         {
             Dir = Path.parent_path();
-            m_Selected = Path.filename().string();
+            m_Selected = PathToUtf8(Path.filename());
         }
         else
         {
@@ -75,7 +75,7 @@ namespace Fling
         {
             Dir = fs::current_path(Ec);
         }
-        m_CurrentDir = Dir.string();
+        m_CurrentDir = PathToUtf8(Dir);
         m_OpenRequested = true;
         m_IsOpen = true;
         Refresh();
@@ -88,7 +88,7 @@ namespace Fling
         m_Error.clear();
 
         std::error_code Ec;
-        fs::directory_iterator It(fs::path(m_CurrentDir), fs::directory_options::skip_permission_denied, Ec);
+        fs::directory_iterator It(PathFromUtf8(m_CurrentDir), fs::directory_options::skip_permission_denied, Ec);
         if (Ec)
         {
             m_Error = "Cannot read folder: " + Ec.message();
@@ -99,7 +99,7 @@ namespace Fling
         while (It != End)
         {
             std::error_code EntryEc;
-            const String Name = It->path().filename().string();
+            const String Name = PathToUtf8(It->path().filename());
             if (It->is_directory(EntryEc))
             {
                 m_Folders.push_back(Name);
@@ -144,11 +144,11 @@ namespace Fling
 
             if (ImGui::Button("Up"))
             {
-                const fs::path Current(m_CurrentDir);
+                const fs::path Current = PathFromUtf8(m_CurrentDir);
                 const fs::path Parent = Current.parent_path();
                 if (!Parent.empty() && Parent != Current)
                 {
-                    m_CurrentDir = Parent.string();
+                    m_CurrentDir = PathToUtf8(Parent);
                     m_Selected.clear();
                     Refresh();
                 }
@@ -187,7 +187,7 @@ namespace Fling
 
                 if (!OpenFolder.empty())
                 {
-                    m_CurrentDir = (fs::path(m_CurrentDir) / OpenFolder).string();
+                    m_CurrentDir = PathToUtf8(PathFromUtf8(m_CurrentDir) / PathFromUtf8(OpenFolder));
                     m_Selected.clear();
                     Refresh();
                 }
@@ -214,13 +214,13 @@ namespace Fling
             if (Chosen && !m_Selected.empty())
             {
                 std::error_code Ec;
-                fs::path Result = fs::path(m_Selected);
+                fs::path Result = PathFromUtf8(m_Selected);
                 if (Result.is_relative())
                 {
-                    Result = fs::path(m_CurrentDir) / Result;
+                    Result = PathFromUtf8(m_CurrentDir) / Result;
                 }
                 Result = fs::absolute(Result, Ec).lexically_normal();
-                t_OutPath = Result.string();
+                t_OutPath = PathToUtf8(Result);
                 m_IsOpen = false;
                 ImGui::CloseCurrentPopup();
             }

@@ -62,7 +62,7 @@ if( FLING_BUILD_TESTS )
     # nothing moves, so there is no test.
     if( NOT FLING_PHYSICS_PROVIDER STREQUAL "None" )
         if( FLING_PHYSICS_PROVIDER STREQUAL "Jolt" )
-            set( _physics_result "PhysicsTest: ball hit cube on tick 78.*checksum 260.261339085.*Fling exit: code=0 ticks=300" )
+            set( _physics_result "PhysicsTest: ball hit cube on tick 76.*checksum 260.261339085.*Fling exit: code=0 ticks=300" )
         else()
             set( _physics_result "PhysicsTest: ball hit cube on tick.*Fling exit: code=0 ticks=300" )
         endif()
@@ -94,7 +94,7 @@ if( FLING_BUILD_TESTS )
     endif()
     set( _LevelDumpSha256_Default "d7144a3285ab1afc7a4eb3d5c4d4a7e735278b43c1d6838ed920f04136f7084c" )
     set( _LevelDumpSha256_Level_1 "94d131cd320c98fa990ef7a4a1cc25eb9b42f40232ff4a68f3d1aaee0db5240e" )
-    set( _LevelDumpSha256_PhysicsTest "9b5a2caac638a9a2dc09f449ca991b3f156bb5bd3d870d0bf3c3ca367349f3c5" )
+    set( _LevelDumpSha256_PhysicsTest "acfcf97360fb362abfb98129b4974fed5df6abdd7269bbe1a0a39d78d32daceb" )
     foreach( _case IN LISTS _LevelDumpLevels )
         string( REPLACE "|" ";" _parts "${_case}" )
         list( GET _parts 0 _level )
@@ -543,6 +543,21 @@ if( FLING_BUILD_TESTS )
             PASS_REGULAR_EXPRESSION "--replay-input is not available in shipping builds"
             TIMEOUT 120
         )
+    endif()
+
+    # A file that the run was asked to make and could not write fails the run. /dev/full
+    # opens, and every write to it fails
+    if( NOT DEFINE_SHIPPING AND EXISTS "/dev/full" )
+        foreach( _flag dump-ticks record-input )
+            add_test( NAME "Sandbox: ${_flag} write failure"
+                COMMAND ${PROJECT_NAME} --null-render --unattended --frames 10 --seed 1 --${_flag} /dev/full
+                WORKING_DIRECTORY "${FLING_ROOT_DIR}"
+            )
+            set_tests_properties( "Sandbox: ${_flag} write failure" PROPERTIES
+                PASS_REGULAR_EXPRESSION "Fling exit: code=1 "
+                TIMEOUT 120
+            )
+        endforeach()
     endif()
 
     set_tests_properties(

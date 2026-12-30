@@ -378,6 +378,10 @@ namespace Fling
         // editor starts play before any tick, so it is already there)
         if (m_Runner->TickCount() > 0)
         {
+            // The new tick numbers are lower than the old ones. Apply what the old ticks sent first,
+            // or ApplyTickOutbox takes a request of the new session (a Quit) for one that ran already.
+            ApplyTickOutbox();
+            m_LastAppliedOutboxTick = 0;
             m_Runner->RestartTicks(m_TickClock());
             m_TickCount.store(0, std::memory_order_release);
         }
@@ -1002,10 +1006,7 @@ namespace Fling
                     if (type.Has && type.Has(m_Storage, entity))
                     {
                         Json componentJson = Json::Object();
-                        if (type.GetConst)
-                        {
-                            SaveObject(type, type.GetConst(m_Storage, entity), componentJson, Context);
-                        }
+                        SaveComponent(type, m_Storage, entity, componentJson, Context);
                         entityJson.Set(type.Name, componentJson);
                     }
                 }
@@ -1140,10 +1141,7 @@ namespace Fling
                     continue;
                 }
                 Json ComponentJson = Json::Object();
-                if (!Type->IsTag() && Type->GetConst)
-                {
-                    SaveObject(*Type, Type->GetConst(m_Storage, Each), ComponentJson, Context);
-                }
+                SaveComponent(*Type, m_Storage, Each, ComponentJson, Context);
                 EntityJson.Set(Type->Name, ComponentJson);
             }
             EntitiesJson.PushBack(EntityJson);
@@ -1330,6 +1328,7 @@ namespace Fling
                     LoadObject(*t_Saved.Type, t_Object, ComponentJson, Context);
                 };
                 t_Saved.Type->Emplace(m_Storage, Each.Entity, t_Saved.Type->IsTag() ? nullptr : &Fill);
+                LoadEnabled(*t_Saved.Type, m_Storage, Each.Entity, ComponentJson, Context);
             };
 
             // A component loads after the components that it requires (a MeshRenderer after its

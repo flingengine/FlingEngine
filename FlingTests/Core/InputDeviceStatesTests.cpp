@@ -1,6 +1,8 @@
 #include "Input/InputDeviceStates.h"
+#include "Input/InputSlice.h"
 
 #include <catch2/catch_all.hpp>
+#include <limits>
 
 namespace
 {
@@ -138,6 +140,28 @@ TEST_CASE("Input device states mouse", "[Input]")
         REQUIRE(Device->MouseDeltaX == 0);
         REQUIRE(Device->MouseDeltaY == 0);
         REQUIRE(Device->PointerX == 14.0f);
+    }
+
+    SECTION("Deltas too large to sum stop at the limits of int32")
+    {
+        constexpr int32 Max = std::numeric_limits<int32>::max();
+        constexpr int32 Min = std::numeric_limits<int32>::min();
+        InputMessage Move = Msg(1, DeviceA, InputMessageType::MouseMove);
+        Move.DeltaX = Max;
+        Move.DeltaY = Min;
+        States.Apply(Move);
+        Move.Sequence = 2;
+        States.Apply(Move);
+
+        const InputDeviceState* Device = States.Find(DeviceA);
+        CHECK(Device->MouseDeltaX == Max);
+        CHECK(Device->MouseDeltaY == Min);
+
+        InputSlice Slice;
+        Slice.Append(Move, InputCapture::None);
+        Slice.Append(Move, InputCapture::None);
+        CHECK(Slice.MouseDeltaX() == Max);
+        CHECK(Slice.MouseDeltaY() == Min);
     }
 
     SECTION("Wheel sums")

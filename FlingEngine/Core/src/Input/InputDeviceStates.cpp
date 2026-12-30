@@ -1,9 +1,22 @@
 #include "Input/InputDeviceStates.h"
+#include "MathUtils.h"
 
+#include <limits>
 #include <set>
 
 namespace Fling
 {
+    namespace
+    {
+        /** A sum that stops at the limits of int32: a replay file can hold any deltas. */
+        int32 AddSaturated(const int32 t_Sum, const int32 t_Delta)
+        {
+            const int64 Sum = int64{t_Sum} + t_Delta;
+            return static_cast<int32>(
+                Math::Clamp<int64>(Sum, std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
+        }
+    } // namespace
+
     InputKeyState InputDeviceState::GetKeyState(InputKey t_Key) const
     {
         const auto Found = Keys.find(t_Key);
@@ -63,8 +76,8 @@ namespace Fling
             break;
         }
         case InputMessageType::MouseMove:
-            Device.MouseDeltaX += t_Message.DeltaX;
-            Device.MouseDeltaY += t_Message.DeltaY;
+            Device.MouseDeltaX = AddSaturated(Device.MouseDeltaX, t_Message.DeltaX);
+            Device.MouseDeltaY = AddSaturated(Device.MouseDeltaY, t_Message.DeltaY);
             Device.PointerX = t_Message.PositionX;
             Device.PointerY = t_Message.PositionY;
             break;
