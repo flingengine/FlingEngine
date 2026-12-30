@@ -1,5 +1,6 @@
 #include "AntiAliasingSubpass.h"
 #include "BuildConfig.h"
+#include "ClusterPass.h"
 #include "CommandBuffer.h"
 #include "Components/CameraView.h"
 #include "Cubemap.h"
@@ -580,6 +581,14 @@ namespace Fling
         }
     }
 
+    void VulkanApp::SetLightCulling(const bool t_On)
+    {
+        if (m_ClusterPass != nullptr)
+        {
+            m_ClusterPass->SetEnabled(t_On);
+        }
+    }
+
     void VulkanApp::SetGpuCullStats(const bool t_On)
     {
         if (m_MeshPass != nullptr)
@@ -757,6 +766,16 @@ namespace Fling
                 }
             }
             m_AmbientStrength = std::max(FlingConfig::GetFloat("Graphics", "AmbientStrength", m_AmbientStrength), 0.0f);
+            // Before the lighting: the point lights of the frame, and which of them each part of the view can see
+            auto Culling = std::make_unique<ClusterPass>(
+                m_LogicalDevice,
+                m_SwapChain,
+                m_Camera,
+                Offscreen,
+                ShaderProgram::Create(Shaders::Lighting::cluster::Desc(), m_LogicalDevice));
+            m_ClusterPass = Culling.get();
+            Subpasses.emplace_back(std::move(Culling));
+
             auto Lit = std::make_unique<GeometrySubpass>(
                 m_LogicalDevice,
                 m_SwapChain,
@@ -764,6 +783,7 @@ namespace Fling
                 m_Camera,
                 Offscreen,
                 Sky.get(),
+                m_ClusterPass,
                 ShaderProgram::Create(Shaders::Deferred::deferred::Desc(), m_LogicalDevice));
             GeometrySubpass* Lighting = Lit.get();
             Subpasses.emplace_back(std::move(Lit));

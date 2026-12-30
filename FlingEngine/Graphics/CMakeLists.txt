@@ -38,6 +38,7 @@ fling_add_shaders(Graphics
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.frag"
 		"${FLING_ENGINE_SHADER_DIR}/Ibl/brdf.comp"
 		"${FLING_ENGINE_SHADER_DIR}/Ibl/prefilter.comp"
+		"${FLING_ENGINE_SHADER_DIR}/Lighting/cluster.comp"
 		"${FLING_ENGINE_SHADER_DIR}/Particles/particle.vert"
 		"${FLING_ENGINE_SHADER_DIR}/Particles/particle.frag"
 		"${FLING_ENGINE_SHADER_DIR}/Glow/glow_down.comp"

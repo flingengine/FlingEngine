@@ -443,6 +443,19 @@ if( FLING_BUILD_TESTS )
                 TIMEOUT 600
             )
 
+            # Light culling changes no pixel (Sandbox/Tests/CheckLightCulling.cmake)
+            add_test( NAME "Sandbox: offscreen light culling"
+                COMMAND ${CMAKE_COMMAND}
+                    -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}>
+                    -DROOT=${FLING_ROOT_DIR}
+                    -DOUT=${CMAKE_BINARY_DIR}/TestOutput/LightCulling
+                    -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckLightCulling.cmake"
+            )
+            set_tests_properties( "Sandbox: offscreen light culling" PROPERTIES
+                PASS_REGULAR_EXPRESSION "Light culling changes no pixel"
+                TIMEOUT 900
+            )
+
             # Transparent and cutout surfaces are the same in every exec mode and with culling on or off
             # (Sandbox/Tests/CheckTransparency.cmake)
             add_test( NAME "Sandbox: offscreen transparency"

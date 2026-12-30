@@ -8,14 +8,18 @@
 #endif
 
 #include "Deferred/LightingCalc.h"
+#include "Lighting/Clusters.h"
 
 layout(set = LIGHT_SET, binding = LIGHT_BINDING) uniform LightingData
 {
     uint DirLightCount;
     uint PointLightCount;
+    // 1 to read the clusters, 0 to loop over every point light
+    uint Clustered;
+    // x: near, y: far of the cluster slices, z: width, w: height of the frame in pixels
+    vec4 clusterParams;
 
     DirLight DirLights[8];
-    PointLight PointLights[128];
 } flingLights;
 
 layout(set = LIGHT_SET, binding = LIGHT_BINDING + 1) uniform FlingCamera
@@ -37,6 +41,23 @@ layout(set = LIGHT_SET, binding = LIGHT_BINDING + 5) uniform FlingSky
 } flingSky;
 layout(set = LIGHT_SET, binding = LIGHT_BINDING + 6) uniform samplerCube flingReflectionMap;
 layout(set = LIGHT_SET, binding = LIGHT_BINDING + 7) uniform sampler2D flingBrdfTable;
+
+// The point lights, and the list of them for each cluster (ClusterPass)
+layout(std430, set = LIGHT_SET, binding = LIGHT_BINDING + 8) readonly buffer flingPointLights { PointLight pointLights[]; };
+layout(std430, set = LIGHT_SET, binding = LIGHT_BINDING + 9) readonly buffer flingClusters { uint clusterData[]; };
+
+// Where the list of the cluster of this pixel starts in clusterData
+uint ClusterOf(vec3 pos)
+{
+    const float nearDepth = flingLights.clusterParams.x;
+    const float viewDepth = -(flingCamera.modelview * vec4(pos, 1.0)).z;
+    vec2 tile = clamp(gl_FragCoord.xy / flingLights.clusterParams.zw, vec2(0.0), vec2(0.999999)) *
+                vec2(CLUSTER_X, CLUSTER_Y);
+    float slice = log(max(viewDepth, nearDepth) / nearDepth) / log(flingLights.clusterParams.y / nearDepth) *
+                  float(CLUSTER_Z);
+    uint z = uint(clamp(slice, 0.0, float(CLUSTER_Z - 1)));
+    return ((z * CLUSTER_Y + uint(tile.y)) * CLUSTER_X + uint(tile.x)) * CLUSTER_STRIDE;
+}
 
 vec3 Irradiance(vec3 n)
 {
@@ -75,9 +96,16 @@ vec3 ShadeScene(vec3 pos, vec3 normal, vec3 diffuseColor, vec3 specColor, float 
     // shader, so it pays nothing
     uint dirCount = flingLights.DirLightCount;
     uint pointCount = flingLights.PointLightCount;
+    const bool clustered = flingLights.Clustered != 0u;
+    uint first = 0u;
+    if (clustered)
+    {
+        first = ClusterOf(pos);
+        pointCount = clusterData[first];
+    }
     if (cpuDriver)
     {
-        const uint NotInlined = uint(textureSize(flingCascadeMap, 0).x) + 128u;
+        const uint NotInlined = uint(textureSize(flingCascadeMap, 0).x) + 1024u;
         dirCount = min(dirCount, NotInlined);
         pointCount = min(pointCount, NotInlined);
     }
@@ -98,11 +126,12 @@ vec3 ShadeScene(vec3 pos, vec3 normal, vec3 diffuseColor, vec3 specColor, float 
             specColor);
     }
 
-    for (uint i = 0; i < pointCount; i++)
+    for (uint n = 0; n < pointCount; n++)
     {
-        const vec3 lightPos = flingLights.PointLights[i].Pos.xyz;
+        const uint i = clustered ? clusterData[first + 1u + n] : n;
+        const vec3 lightPos = pointLights[i].Pos.xyz;
         // Only calculate lights that are in the range of this light
-        if (length(lightPos - pos) < flingLights.PointLights[i].Range)
+        if (length(lightPos - pos) < pointLights[i].Range)
         {
             float reaches = 1.0;
             for (int k = 0; k < 4; ++k)
@@ -113,7 +142,7 @@ vec3 ShadeScene(vec3 pos, vec3 normal, vec3 diffuseColor, vec3 specColor, float 
                 }
             }
             total += reaches * CalculatePointLight(
-                flingLights.PointLights[i],
+                pointLights[i],
                 normal,
                 pos,
                 flingCamera.camPos.xyz,

@@ -7,6 +7,7 @@
 #include "Shaders/Ibl/brdf.h"
 #include "Shaders/Ibl/prefilter.h"
 #include "Shaders/imgui/ui.h"
+#include "Shaders/Lighting/cluster.h"
 #include "Shaders/Occlusion/cull.h"
 #include "Shaders/Occlusion/hiz_downsample.h"
 #include "Shaders/Particles/particle.h"
@@ -64,6 +65,7 @@ TEST_CASE("Each generated header has the interface that reflection finds in its 
                                   &Shaders::Deferred::deferred::Desc(),
                                   &Shaders::Ibl::brdf::Desc(),
                                   &Shaders::Ibl::prefilter::Desc(),
+                                  &Shaders::Lighting::cluster::Desc(),
                                   &Shaders::Occlusion::cull::Desc(),
                                   &Shaders::Occlusion::hiz_downsample::Desc(),
                                   &Shaders::Particles::particle::Desc(),

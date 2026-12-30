@@ -505,6 +505,11 @@ namespace Fling
         {
             Controls.SetShadows(bShadows);
         }
+        bool bLightCulling = Controls.LightCulling();
+        if (ImGui::Checkbox("Light culling (same picture, faster with many lights)", &bLightCulling))
+        {
+            Controls.SetLightCulling(bLightCulling);
+        }
         // In the order of AntiAliasingMethod
         const char* AntiAliasingItems[] = {"Off", "FXAA", "FXAA fast"};
         int AntiAliasingItem = static_cast<int>(Controls.AntiAliasing());

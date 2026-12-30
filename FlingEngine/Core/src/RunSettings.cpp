@@ -244,6 +244,13 @@ namespace Fling
                        t_Out.ShadowsSource,
                        t_OutError,
                        "[Graphics]") ||
+            !PickOnOff(t_Options.LightCulling,
+                       t_Config.LightCulling,
+                       Keys::LightCullingKey,
+                       t_Out.LightCulling,
+                       t_Out.LightCullingSource,
+                       t_OutError,
+                       "[Graphics]") ||
             !PickAntiAliasing(t_Options.AntiAliasing,
                               t_Config.AntiAliasing,
                               t_Out.AntiAliasing,
@@ -285,6 +292,10 @@ namespace Fling
         if (t_Options.NullRender && t_Options.Shadows)
         {
             t_Out.Ignored.push_back("--shadows does nothing with --null-render: nothing is drawn");
+        }
+        if (t_Options.NullRender && t_Options.LightCulling)
+        {
+            t_Out.Ignored.push_back("--light-culling does nothing with --null-render: nothing is drawn");
         }
         if (t_Options.NullRender && t_Options.AntiAliasing)
         {
@@ -361,7 +372,8 @@ namespace Fling
                OnOffName(FrustumCulling) + " (" + SettingSourceName(FrustumCullingSource) + "), occlusion culling " +
                OnOffName(OcclusionCulling) + " (" + SettingSourceName(OcclusionCullingSource) + "), gpu blend " +
                OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + "), shadows " + OnOffName(Shadows) +
-               " (" + SettingSourceName(ShadowsSource) + "), anti-aliasing " + AntiAliasingMethodName(AntiAliasing) +
+               " (" + SettingSourceName(ShadowsSource) + "), light culling " + OnOffName(LightCulling) + " (" +
+               SettingSourceName(LightCullingSource) + "), anti-aliasing " + AntiAliasingMethodName(AntiAliasing) +
                " (" + SettingSourceName(AntiAliasingSource) + "), draw colliders " + OnOffName(DrawColliders) + " (" +
                SettingSourceName(DrawCollidersSource) + ")";
     }

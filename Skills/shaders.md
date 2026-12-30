@@ -118,7 +118,7 @@ move with it, so do not place them in the level:
 - `range` (5) is from the surface of the mesh, and `offset` (0) moves the lights, both in world units. A flat mesh on a floor
   needs an offset, or the light comes from inside the floor.
 - They are point lights, so they have no shadows, and shiny materials show a highlight and not a mirror image.
-- A frame has at most 128 point lights. The ones that are placed in the level go first. Those of emissive meshes that reach
+- A frame has at most 1024 point lights, and 255 can reach one part of the view (`--light-culling`). The ones that are placed in the level go first. Those of emissive meshes that reach
   nothing in the view do not count.
 - They are a stand-in until there is global illumination ([`Plans/live-iteration.md`](../Plans/live-iteration.md), step 10).
 

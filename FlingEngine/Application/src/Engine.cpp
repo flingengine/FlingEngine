@@ -888,6 +888,7 @@ namespace Fling
         VulkanApp::Get().SetOcclusionCulling(m_Controls->OcclusionCulling());
         VulkanApp::Get().SetGpuBlend(m_Controls->GpuBlend());
         VulkanApp::Get().SetShadows(m_Controls->Shadows());
+        VulkanApp::Get().SetLightCulling(m_Controls->LightCulling());
         VulkanApp::Get().SetAntiAliasing(m_Controls->AntiAliasing());
         // A profile capture has the counts too
         VulkanApp::Get().SetGpuCullStats(m_Controls->GpuCullStats() || Profiler::IsCapturing());

@@ -10,6 +10,7 @@
 
 namespace Fling
 {
+    class ClusterPass;
     class CommandBuffer;
     class Cubemap;
     class LogicalDevice;
@@ -31,6 +32,7 @@ namespace Fling
                         FirstPersonCamera* t_Cam,
                         const OffscreenSubpass* t_Offscreen,
                         const Cubemap* t_Sky,
+                        const ClusterPass* t_Clusters,
                         std::shared_ptr<ShaderProgram> t_Program);
 
         virtual ~GeometrySubpass();
@@ -72,6 +74,9 @@ namespace Fling
         VkRenderPass m_ScenePass = VK_NULL_HANDLE;
 
         const FirstPersonCamera* m_Camera;
+
+        /** Has the point lights of the frame. It draws before this pass */
+        const ClusterPass* m_Clusters;
 
         /** Has the lights of the emissive meshes. It draws before this pass. */
         const OffscreenSubpass* m_Offscreen = nullptr;

@@ -184,6 +184,9 @@ namespace Fling
          */
         void SetShadows(bool t_On);
 
+        /** Light culling on or off (RunSettings::LightCulling), from the next frame on */
+        void SetLightCulling(bool t_On);
+
         /**
          * How to soften the edges of the scene (RunSettings::AntiAliasing), from the next frame on. A post-process
          * does it before the editor UI is drawn. Engine::Present calls it before every frame. Main (render) thread
@@ -306,6 +309,8 @@ namespace Fling
         float m_GlowStrength = 0.3f;
         /** @see SetAmbientStrength */
         float m_AmbientStrength = 1.0f;
+        /** Null without the deferred pipeline */
+        class ClusterPass* m_ClusterPass = nullptr;
 
         /** @see SetAntiAliasing */
         AntiAliasingMethod m_AntiAliasing = AntiAliasingMethod::Fxaa;

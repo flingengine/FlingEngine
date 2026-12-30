@@ -1,3 +1,4 @@
+#include "ClusterPass.h"
 #include "CommandBuffer.h"
 #include "FirstPersonCamera.h"
 #include "FlingConfig.h"
@@ -31,15 +32,8 @@ namespace Fling
                   offsetof(DirectionalLight, DiffuseColor) == offsetof(Lit::DirLight, DiffuseColor) &&
                   offsetof(DirectionalLight, Direction) == offsetof(Lit::DirLight, Direction) &&
                   offsetof(DirectionalLight, Intensity) == offsetof(Lit::DirLight, Intensity));
-    static_assert(sizeof(PointLight) == sizeof(Lit::PointLight) &&
-                  offsetof(PointLight, DiffuseColor) == offsetof(Lit::PointLight, Color) &&
-                  offsetof(PointLight, Pos) == offsetof(Lit::PointLight, Pos) &&
-                  offsetof(PointLight, Intensity) == offsetof(Lit::PointLight, Intensity) &&
-                  offsetof(PointLight, Range) == offsetof(Lit::PointLight, Range));
     static_assert(sizeof(Lit::LightingData::DirLights) / sizeof(Lit::DirLight) ==
-                      DeferredLightSettings::MaxDirectionalLights &&
-                  sizeof(Lit::LightingData::PointLights) / sizeof(Lit::PointLight) ==
-                      DeferredLightSettings::MaxPointLights);
+                  DeferredLightSettings::MaxDirectionalLights);
     static_assert(sizeof(Lit::LightingData) < VULKAN_MAX_UBO_SIZE, "UBO size must be within the Vulkan Spec!");
     static_assert(std::size(decltype(Lit::ShadowData::cascadeViewProjection){}) == ShadowMath::CascadeCount &&
                   std::size(decltype(Lit::ShadowData::pointViewProjection){}) == ShadowSetup::MaxPointShadows * 6 &&
@@ -75,10 +69,12 @@ namespace Fling
                                      FirstPersonCamera* t_Cam,
                                      const OffscreenSubpass* t_Offscreen,
                                      const Cubemap* t_Sky,
+                                     const ClusterPass* t_Clusters,
                                      std::shared_ptr<ShaderProgram> t_Program)
         : Subpass(t_Dev, t_Swap, std::move(t_Program)),
           m_ScenePass(t_ScenePass),
           m_Camera(t_Cam),
+          m_Clusters(t_Clusters),
           m_Offscreen(t_Offscreen),
           m_OffscreenFrameBuf(t_Offscreen->GetOffscreenFrameBuffer())
     {
@@ -168,6 +164,15 @@ namespace Fling
             else if (Each.Name == "flingCamera")
             {
                 Writer.Add(Each.Binding, UniformRef<Lit::FlingCamera>(*m_CameraUboBuffers[t_Slot]));
+            }
+            else if (Each.Name == "flingPointLights")
+            {
+                Writer.Add(Each.Binding,
+                           StorageRef<Shaders::Lighting::cluster::PointLight>(m_Clusters->GetLights(t_Slot)));
+            }
+            else if (Each.Name == "flingClusters")
+            {
+                Writer.Add(Each.Binding, StorageRef<uint32>(m_Clusters->GetClusters()));
             }
             else if (Each.Name == "flingShadows")
             {
@@ -305,24 +310,12 @@ namespace Fling
 
         m_LightingUBO.DirLightCount = CurLightCount;
 
-        CurLightCount = 0;
-
-        // Point lights, with their world position already set by Graphics.PublishSnapshot
-        // Then the lights of the emissive meshes: when there are too many, a light that somebody placed stays
-        for (const std::vector<PointLight>* Lights : {&t_Snapshot.PointLights, &m_Offscreen->GetEmissiveLights()})
-        {
-            for (const PointLight& Light : *Lights)
-            {
-                if (CurLightCount < DeferredLightSettings::MaxPointLights)
-                {
-                    std::memcpy((m_LightingUBO.PointLights + (CurLightCount++)), &Light, sizeof(PointLight));
-                }
-            }
-        }
+        m_LightingUBO.PointLightCount = m_Clusters->GetLightCount();
+        m_LightingUBO.Clustered = m_Clusters->IsEnabled() ? 1u : 0u;
+        const VkExtent2D Size = m_SwapChain->GetExtents();
+        m_LightingUBO.clusterParams = glm::vec4(ClusterPass::NearDepth, ClusterPass::FarDepth, Size.width, Size.height);
 
         // Memcpy to the buffer
-        m_LightingUBO.PointLightCount = CurLightCount;
-
         *m_LightingUboBuffers[t_ActiveFrame]->Mapped() = m_LightingUBO;
     }
 } // namespace Fling
