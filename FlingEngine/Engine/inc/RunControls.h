@@ -3,6 +3,7 @@
 #include "FlingTypes.h"
 #include "RunSettings.h"
 #include "Strings/String.h"
+#include "WithDebugDraw.h"
 
 #include <optional>
 
@@ -47,6 +48,8 @@ namespace Fling
      * - FrustumCulling: Engine::Present gives it to VulkanApp::SetFrustumCulling, on the next frame.
      * - OcclusionCulling: Engine::Present gives it to VulkanApp::SetOcclusionCulling, on the next frame.
      * - GpuBlend: Engine::Present gives it to VulkanApp::SetGpuBlend, on the next frame.
+     * - AntiAliasing: Engine::Present gives it to VulkanApp::SetAntiAliasing, on the next frame.
+     * - DrawColliders: World::SetDebugDraw, which holds it, on the next frame.
      * - SimHz: World::RequestSimHz, a SetRate clock command applied between two ticks, at the
      *   next wake. The world holds the rate.
      *
@@ -93,6 +96,16 @@ namespace Fling
         /** Blend the meshes that move between two ticks on the GPU (RunSettings::GpuBlend). */
         bool GpuBlend() const { return m_GpuBlend; }
         void SetGpuBlend(bool t_On);
+
+        /** How the renderer smooths edges (RunSettings::AntiAliasing). */
+        AntiAliasingMethod AntiAliasing() const { return m_AntiAliasing; }
+        void SetAntiAliasing(AntiAliasingMethod t_Method);
+
+#if WITH_DEBUG_DRAW
+        /** Draw the wireframe of each physics collider, as the world has it (World::GetDebugDraw). */
+        bool DrawColliders() const;
+        void SetDrawColliders(bool t_On);
+#endif
 
         /**
          * Debug only: read the GPU's cull counts back to the CPU. Off at startup, and not a run
@@ -160,6 +173,7 @@ namespace Fling
         bool m_OcclusionCulling = true;
         bool m_GpuBlend = true;
         bool m_GpuCullStats = false;
+        AntiAliasingMethod m_AntiAliasing = AntiAliasingMethod::Fxaa;
         uint32 m_MaxFps = 0;
 
         /** True while the cap is the monitor's refresh rate and no one has set it. */

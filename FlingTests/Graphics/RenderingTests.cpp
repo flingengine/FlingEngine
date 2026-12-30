@@ -44,21 +44,21 @@ TEST_CASE("Render settings are read from text and keep to their limits", "[rende
 {
     RenderSettings Settings;
     String Error;
-    REQUIRE(Settings.Apply("Shadows=off,Fxaa=false,PointShadows=99,AmbientColor=0.1 0.2 0.3", Error));
+    REQUIRE(Settings.Apply("Shadows=off,LightCulling=false,PointShadows=99,AmbientColor=0.1 0.2 0.3", Error));
     CHECK_FALSE(Settings.Shadows);
-    CHECK_FALSE(Settings.Fxaa);
+    CHECK_FALSE(Settings.LightCulling);
     CHECK(Settings.PointShadows == RenderSettings::MaxPointShadows);
     CHECK(Near(Settings.AmbientColor, {0.1f, 0.2f, 0.3f}));
     CHECK(Settings.Apply("", Error));
 
-    for (const char* Wrong : {"Shadow=off", "Shadows=maybe", "ShadowResolution=big", "Fxaa"})
+    for (const char* Wrong : {"Shadow=off", "Shadows=maybe", "ShadowResolution=big", "LightCulling"})
     {
         INFO(Wrong);
         RenderSettings Same;
         CHECK_FALSE(Same.Apply(Wrong, Error));
         CHECK(Error == Wrong);
         CHECK(Same.Shadows);
-        CHECK(Same.Fxaa);
+        CHECK(Same.LightCulling);
     }
 }
 

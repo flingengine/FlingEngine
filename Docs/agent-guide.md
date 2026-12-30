@@ -761,7 +761,7 @@ out under `NDEBUG` or `FLING_SHIPPING`; `SimulationCheck` compiles out only unde
 ## 9. Settings and command line
 
 `RunSettings` (`Core/inc/RunSettings.h`) is read once at startup with one precedence:
-flag, then `[Engine]` in `Config/EngineConf.ini`, then default. Every key in the file is
+flag, then `[Engine]` in `Config/EngineConf.ini` (`[Graphics]` for anti-aliasing), then default. Every key in the file is
 checked in every run, even when a flag wins. A bad value exits with code 3 and names the
 flag or key. The startup line `Run settings: ...` names each value and its source.
 
@@ -774,6 +774,8 @@ flag or key. The startup line `Run settings: ...` names each value and its sourc
 | Interpolation | `--interpolation on\|off` | `Interpolation` | on | GPU Options |
 | Frustum culling | `--frustum-culling on\|off` | `FrustumCulling` | on | GPU Options |
 | Occlusion culling | `--occlusion-culling on\|off` | `OcclusionCulling` | on | GPU Options |
+| Anti-aliasing | `--anti-aliasing off\|fxaa\|fxaa-fast` | `[Graphics] AntiAliasing` | fxaa | GPU Options |
+| Draw colliders ([debug-draw.md](debug-draw.md)) | `--draw-colliders on\|off` | `DrawColliders` | off | menu Debug Draw |
 | Thread jitter (tests) | `--thread-jitter S:U` (threaded only; an error otherwise) | none | off | no |
 
 Other flags: `--null-render` (no window or GPU, virtual clock), `--offscreen` (render

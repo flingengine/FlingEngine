@@ -1,7 +1,7 @@
 #version 450
 
 // The one place where linear light becomes display color: add the glow, apply the exposure, tone map, and encode with
-// the gamma. Alpha gets the brightness of the result, for Post/fxaa.frag.
+// the gamma.
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 0, binding = 1) uniform sampler2D glow;
@@ -38,5 +38,5 @@ void main()
     }
     vec3 color = Uncharted2Tonemap(light * settings.exposure) / Uncharted2Tonemap(vec3(11.2));
     color = pow(clamp(color, 0.0, 1.0), vec3(1.0 / settings.gamma));
-    outColor = vec4(color, dot(color, vec3(0.299, 0.587, 0.114)));
+    outColor = vec4(color, 1.0);
 }

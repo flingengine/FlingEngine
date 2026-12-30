@@ -37,7 +37,8 @@ The frame is now GPU bound. `Vk.Acquire` (the render thread waits for an image) 
    (`FrameUploader::Record`) copies it into a buffer in GPU memory. Only the GPU writes those buffers, in
    the order of the submissions. They are also faster to read than host memory.
 
-4. **The GPU runs one frame at a time.** The frames share the G-buffer images, the depth buffers, the depth
+4. **The GPU runs one frame at a time.** The frames share the G-buffer images, the depth buffers, the
+   anti-aliasing image, the depth
    pyramid and the visibility flags. The first submission of a frame waits for the last one of the frame
    before (`VulkanApp::State::m_FrameChain`), and the upload command buffer starts with a full memory
    barrier. The CPU records ahead; the GPU frames do not overlap each other.

@@ -67,15 +67,14 @@ namespace Fling
             return true;
         }
 
-        constexpr std::array<const char*, 9> SettingKeys = {"Shadows",
-                                                            "ShadowResolution",
-                                                            "ShadowDistance",
-                                                            "PointShadows",
-                                                            "PointShadowResolution",
-                                                            "Fxaa",
-                                                            "LightCulling",
-                                                            "AmbientStrength",
-                                                            "AmbientColor"};
+        constexpr std::array SettingKeys = {"Shadows",
+                                            "ShadowResolution",
+                                            "ShadowDistance",
+                                            "PointShadows",
+                                            "PointShadowResolution",
+                                            "LightCulling",
+                                            "AmbientStrength",
+                                            "AmbientColor"};
     } // namespace
 
     bool RenderSettings::Set(const StringView t_Key, const StringView t_Value)
@@ -99,10 +98,6 @@ namespace Fling
         if (t_Key == "PointShadowResolution")
         {
             return ReadNumber<uint32>(t_Value, 64, 2048, PointShadowResolution);
-        }
-        if (t_Key == "Fxaa")
-        {
-            return ReadBool(t_Value, Fxaa);
         }
         if (t_Key == "LightCulling")
         {

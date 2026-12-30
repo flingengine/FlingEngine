@@ -1,11 +1,12 @@
 #pragma once
 
+#include "AntiAliasingMethod.h"
 #include "Ecs/EntityStorage.h"
 #include "FlingTypes.h"
+#include "GraphicsAPI.h"
 #include "MeshCuller.h"
 #include "PresentMode.h"
 #include "RenderSettings.h"
-#include "Singleton.hpp"
 #include "Strings/String.h"
 
 #include <memory>
@@ -22,6 +23,7 @@ namespace Fling
         IMGUI = (1u << 2),
         /** Draw a skybox behind the DEFERRED pipeline. The cube map folder is the [Graphics] Skybox config value. */
         CUBEMAP = (1u << 3),
+        /** Draw the debug lines (DebugDraw.h) over the DEFERRED pipeline. Does nothing when WITH_DEBUG_DRAW is 0. */
         DEBUG = (1u << 4),
         ALL = 0xff
     };
@@ -55,14 +57,23 @@ namespace Fling
     class IDebugUI;
     class OffscreenSubpass;
     class FrameCapturer;
+    class AntiAliasingSubpass;
 
     /**
      * Core rendering functionality of the Fling Engine. Controls what Render pipelines
      * are available
      */
-    class VulkanApp : public Singleton<VulkanApp>
+    class VulkanApp
     {
     public:
+        /** The one VulkanApp. */
+        GRAPHICS_API static VulkanApp& Get();
+
+        VulkanApp(const VulkanApp&) = delete;
+        VulkanApp& operator=(const VulkanApp&) = delete;
+        VulkanApp(VulkanApp&&) = delete;
+        VulkanApp& operator=(VulkanApp&&) = delete;
+
         /**
          * Vulkan objects owned by this app. The complete type is private to the
          * Graphics module, so this header does not include Vulkan.
@@ -101,11 +112,6 @@ namespace Fling
          */
         void FinishScreenshots();
 
-        /**
-         * Specify default constructible so that we have more explicit
-         * control with Init and Shutdown
-         */
-        VulkanApp();
         ~VulkanApp();
 
         /**
@@ -177,6 +183,13 @@ namespace Fling
         float GetGlowStrength() const { return m_GlowStrength; }
 
         /**
+         * How to soften the edges of the scene (RunSettings::AntiAliasing), from the next frame on. A post-process
+         * does it before the editor UI is drawn. Engine::Present calls it before every frame. Main (render) thread
+         * only.
+         */
+        void SetAntiAliasing(const AntiAliasingMethod t_Method) { m_AntiAliasing = t_Method; }
+
+        /**
          * GPU blend on or off (RunSettings::GpuBlend) for the next frame. On: the matrix of a mesh that moves
          * between two ticks is made by the occlusion culling pass (so that needs to be on and supported); off:
          * the CPU makes it. The mesh pass holds the value; Engine::Present calls it before every frame.
@@ -208,11 +221,10 @@ namespace Fling
         uint32 GetFrameWidth() const;
         uint32 GetFrameHeight() const;
 
-    protected:
-        void Init() override {}
-        void Shutdown() override {}
-
     private:
+        /** Private: Get() makes the only instance. */
+        VulkanApp();
+
         /**
          * Prepare logical, physical and swap chain devices.
          * Prepares window based on the Fling Config
@@ -294,6 +306,15 @@ namespace Fling
 
         /** @see SetGlowStrength */
         float m_GlowStrength = 0.3f;
+
+        /** @see SetAntiAliasing */
+        AntiAliasingMethod m_AntiAliasing = AntiAliasingMethod::Fxaa;
+
+        /** Null without a DEFERRED pipeline, which is what it reads. */
+        std::unique_ptr<AntiAliasingSubpass> m_AntiAliasingPass;
+
+        /** The DEFERRED pipeline, which anti-aliasing follows. Owned by m_RenderPipelines. */
+        RenderPipeline* m_ScenePipeline = nullptr;
 
         /** Keep a vector of command buffers that we want to use so that we can have one for each active frame */
         std::vector<CommandBuffer*> m_DrawCmdBuffers;

@@ -16,7 +16,7 @@ add_executable( ${PROJECT_NAME} ${_source_list} )
 fling_configure_target( ${PROJECT_NAME} )
 fling_set_bin_output( ${PROJECT_NAME} )
 fling_profile_memory( ${PROJECT_NAME} )
-fling_check_no_profiler( ${PROJECT_NAME} )
+fling_check_compiled_out( ${PROJECT_NAME} )
 
 target_include_directories( ${PROJECT_NAME} PRIVATE Gameplay/inc )
 
@@ -386,6 +386,21 @@ if( FLING_BUILD_TESTS )
             TIMEOUT 300
         )
         if( NOT DEFINE_SHIPPING )
+            # --draw-colliders: the shapes are drawn, the same in every exec mode, and the
+            # simulation does not see them (Sandbox/Tests/CheckDebugDraw.cmake)
+            add_test( NAME "Sandbox: offscreen debug draw"
+                COMMAND ${CMAKE_COMMAND}
+                    -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}>
+                    -DROOT=${FLING_ROOT_DIR}
+                    -DOUT=${CMAKE_BINARY_DIR}/TestOutput/DebugDraw
+                    -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckDebugDraw.cmake"
+            )
+            set_tests_properties( "Sandbox: offscreen debug draw" PROPERTIES
+                PASS_REGULAR_EXPRESSION "Debug shapes are drawn and do not change the simulation"
+                SKIP_REGULAR_EXPRESSION "This build has no debug shapes"
+                TIMEOUT 300
+            )
+
             # The surfaces of Levels/SurfaceTest.json: a mesh that moves its vertices is never culled while
             # it can be seen, and the picture is the same in every exec mode (Sandbox/Tests/CheckSurfaces.cmake)
             add_test( NAME "Sandbox: offscreen surfaces"
@@ -414,6 +429,21 @@ if( FLING_BUILD_TESTS )
                 TIMEOUT 600
             )
 
+            # --anti-aliasing: off draws the pixels from before there was anti-aliasing, and on gives the same
+            # pixels in every exec mode and at every frame rate (Sandbox/Tests/CheckAntiAliasing.cmake)
+            add_test( NAME "Sandbox: offscreen anti-aliasing"
+                COMMAND ${CMAKE_COMMAND}
+                    -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}>
+                    -DROOT=${FLING_ROOT_DIR}
+                    -DOUT=${CMAKE_BINARY_DIR}/TestOutput/AntiAliasing
+                    -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckAntiAliasing.cmake"
+            )
+            set_tests_properties( "Sandbox: offscreen anti-aliasing" PROPERTIES
+                PASS_REGULAR_EXPRESSION "Anti-aliasing captures are as expected"
+                # The sun shadow maps make each frame slow on a software driver
+                TIMEOUT 1200
+            )
+
             # --screenshot-blend: one blend point gives the same pixels in every exec mode and
             # at every frame rate (Sandbox/Tests/CheckBlendCaptures.cmake)
             add_test( NAME "Sandbox: offscreen blend points"
@@ -425,7 +455,8 @@ if( FLING_BUILD_TESTS )
             )
             set_tests_properties( "Sandbox: offscreen blend points" PROPERTIES
                 PASS_REGULAR_EXPRESSION "Blend points are the same in every exec mode and at every frame rate"
-                TIMEOUT 600
+                # The sun shadow maps make each frame slow on a software driver
+                TIMEOUT 1200
             )
         endif()
     endif()

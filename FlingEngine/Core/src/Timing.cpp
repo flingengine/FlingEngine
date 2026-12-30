@@ -7,6 +7,12 @@
 
 namespace Fling
 {
+    Timing& Timing::Get()
+    {
+        static Timing Instance;
+        return Instance;
+    }
+
     std::chrono::high_resolution_clock::time_point sStartTime;
 
     void Timing::Init()

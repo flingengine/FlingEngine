@@ -3,6 +3,12 @@
 
 namespace Fling
 {
+    ResourceManager& ResourceManager::Get()
+    {
+        static ResourceManager Instance;
+        return Instance;
+    }
+
     void ResourceManager::Init()
     {
         // Ensure "Current Directory" (relative path) is always the .exe's folder

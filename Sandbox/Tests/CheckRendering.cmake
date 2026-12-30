@@ -2,7 +2,7 @@
 # fails unless:
 #  - the clusters give the picture that a loop over every light gives,
 #  - culling and the exec mode do not change the picture,
-#  - turning shadows or FXAA off does change it.
+#  - turning shadows or anti-aliasing off does change it.
 #
 # It also fails when a run logs an error.
 #
@@ -24,7 +24,7 @@ set( _same
 )
 set( _different
 	"no-shadows|--exec direct --graphics Shadows=off"
-	"no-fxaa|--exec direct --graphics Fxaa=off"
+	"no-anti-aliasing|--exec direct --anti-aliasing off"
 )
 
 file( REMOVE_RECURSE "${OUT}" )

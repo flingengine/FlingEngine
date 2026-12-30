@@ -11,10 +11,9 @@ namespace Fling
                                const VkFormat t_EmissiveFormat)
         : m_Device(t_Device), m_DepthFormat(t_DepthFormat)
     {
-        m_Scene.Pass = MakePass(SceneFormat, VK_ATTACHMENT_LOAD_OP_CLEAR, VK_IMAGE_LAYOUT_UNDEFINED, true);
+        m_Scene.Pass = MakePass(SceneFormat, VK_ATTACHMENT_LOAD_OP_CLEAR, VK_IMAGE_LAYOUT_UNDEFINED);
         m_Emissive.Pass =
-            MakePass(t_EmissiveFormat, VK_ATTACHMENT_LOAD_OP_LOAD, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, true);
-        m_Display.Pass = MakePass(DisplayFormat, VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_IMAGE_LAYOUT_UNDEFINED, false);
+            MakePass(t_EmissiveFormat, VK_ATTACHMENT_LOAD_OP_LOAD, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
         VkSamplerCreateInfo Info = {};
         Info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -27,7 +26,7 @@ namespace Fling
     {
         const VkDevice Dev = m_Device->GetVkDevice();
         DestroyImages();
-        for (const Target* Each : {&m_Scene, &m_Emissive, &m_Display})
+        for (const Target* Each : {&m_Scene, &m_Emissive})
         {
             vkDestroyRenderPass(Dev, Each->Pass, nullptr);
         }
@@ -36,8 +35,7 @@ namespace Fling
 
     VkRenderPass SceneTargets::MakePass(const VkFormat t_Color,
                                         const VkAttachmentLoadOp t_Load,
-                                        const VkImageLayout t_Before,
-                                        const bool t_Depth) const
+                                        const VkImageLayout t_Before) const
     {
         std::array<VkAttachmentDescription, 2> Attachments = {};
         Attachments[0].format = t_Color;
@@ -61,7 +59,7 @@ namespace Fling
         Subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         Subpass.colorAttachmentCount = 1;
         Subpass.pColorAttachments = &Color;
-        Subpass.pDepthStencilAttachment = t_Depth ? &Depth : nullptr;
+        Subpass.pDepthStencilAttachment = &Depth;
 
         std::array<VkSubpassDependency, 2> Dependencies = {};
         Dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
@@ -78,7 +76,7 @@ namespace Fling
 
         VkRenderPassCreateInfo Info = {};
         Info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        Info.attachmentCount = t_Depth ? 2 : 1;
+        Info.attachmentCount = static_cast<uint32>(Attachments.size());
         Info.pAttachments = Attachments.data();
         Info.subpassCount = 1;
         Info.pSubpasses = &Subpass;
@@ -116,18 +114,15 @@ namespace Fling
     void SceneTargets::DestroyImages()
     {
         const VkDevice Dev = m_Device->GetVkDevice();
-        for (Target* Each : {&m_Scene, &m_Emissive, &m_Display})
+        for (Target* Each : {&m_Scene, &m_Emissive})
         {
             vkDestroyFramebuffer(Dev, Each->Frame, nullptr);
             Each->Frame = VK_NULL_HANDLE;
         }
-        for (Image* Each : {&m_SceneImage, &m_DisplayImage})
-        {
-            vkDestroyImageView(Dev, Each->View, nullptr);
-            vkDestroyImage(Dev, Each->Handle, nullptr);
-            vkFreeMemory(Dev, Each->Memory, nullptr);
-            *Each = {};
-        }
+        vkDestroyImageView(Dev, m_SceneImage.View, nullptr);
+        vkDestroyImage(Dev, m_SceneImage.Handle, nullptr);
+        vkFreeMemory(Dev, m_SceneImage.Memory, nullptr);
+        m_SceneImage = {};
     }
 
     void SceneTargets::Resize(const VkExtent2D t_Size, const VkImageView t_Depth, const VkImageView t_Emissive)
@@ -135,7 +130,6 @@ namespace Fling
         DestroyImages();
         m_Size = t_Size;
         m_SceneImage = MakeImage(SceneFormat);
-        m_DisplayImage = MakeImage(DisplayFormat);
 
         auto MakeFrame = [this](Target& t_Target, const VkImageView t_Color, const VkImageView t_With)
         {
@@ -143,7 +137,7 @@ namespace Fling
             VkFramebufferCreateInfo Info = {};
             Info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
             Info.renderPass = t_Target.Pass;
-            Info.attachmentCount = t_With != VK_NULL_HANDLE ? 2 : 1;
+            Info.attachmentCount = static_cast<uint32>(Views.size());
             Info.pAttachments = Views.data();
             Info.width = m_Size.width;
             Info.height = m_Size.height;
@@ -152,7 +146,6 @@ namespace Fling
         };
         MakeFrame(m_Scene, m_SceneImage.View, t_Depth);
         MakeFrame(m_Emissive, t_Emissive, t_Depth);
-        MakeFrame(m_Display, m_DisplayImage.View, VK_NULL_HANDLE);
     }
 
     void SceneTargets::Begin(const VkCommandBuffer t_Cmd, const Target& t_Target) const

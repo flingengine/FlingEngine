@@ -21,8 +21,6 @@ namespace Fling
         /** How many point lights can cast shadows in one frame (0 to MaxPointShadows) */
         uint32 PointShadows = 4;
         uint32 PointShadowResolution = 512;
-        /** Smooth the edges (FXAA) */
-        bool Fxaa = true;
         /** Each pixel reads only the lights of its cluster. Off: every light. The picture is the same */
         bool LightCulling = true;
         /** Scales the light that comes from all around */
@@ -41,7 +39,7 @@ namespace Fling
         GRAPHICS_API bool Set(StringView t_Key, StringView t_Value);
 
         /**
-         * Set values from a list such as "Shadows=off,Fxaa=off".
+         * Set values from a list such as "Shadows=off,LightCulling=off".
          *
          * @return False, with the bad item in t_OutError, when an item is wrong. The items before it are set
          */

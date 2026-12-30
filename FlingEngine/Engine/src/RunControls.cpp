@@ -34,6 +34,7 @@ namespace Fling
           m_FrustumCulling(t_Startup.FrustumCulling),
           m_OcclusionCulling(t_Startup.OcclusionCulling),
           m_GpuBlend(t_Startup.GpuBlend),
+          m_AntiAliasing(t_Startup.AntiAliasing),
           m_MaxFps(t_Startup.MaxFps),
           m_MaxFpsFollowsMonitor(t_Startup.MaxFpsSource == SettingSource::Monitor),
           m_MonitorHz(t_Startup.MonitorHz)
@@ -76,6 +77,15 @@ namespace Fling
         }
     }
 
+    void RunControls::SetAntiAliasing(const AntiAliasingMethod t_Method)
+    {
+        if (t_Method != m_AntiAliasing)
+        {
+            m_AntiAliasing = t_Method;
+            F_LOG_TRACE("Anti-aliasing {}", AntiAliasingMethodName(t_Method));
+        }
+    }
+
     bool RunControls::SetMaxFps(const uint32 t_Fps, String& t_OutError)
     {
         t_OutError.clear();
@@ -101,6 +111,21 @@ namespace Fling
         m_World.SetInterpolation(t_On);
         F_LOG_TRACE("Render interpolation {}", t_On ? "on" : "off");
     }
+
+#if WITH_DEBUG_DRAW
+    bool RunControls::DrawColliders() const
+    {
+        return m_World.GetDebugDraw().Colliders;
+    }
+
+    void RunControls::SetDrawColliders(const bool t_On)
+    {
+        DebugDrawSettings Settings = m_World.GetDebugDraw();
+        Settings.Colliders = t_On;
+        m_World.SetDebugDraw(Settings);
+        F_LOG_TRACE("Draw colliders {}", t_On ? "on" : "off");
+    }
+#endif
 
     bool RunControls::RequestSimHz(const uint32 t_Hz, String& t_OutError)
     {

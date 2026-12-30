@@ -221,9 +221,9 @@ old file.
 (`llvmpipe`, package `mesa-vulkan-drivers` on Ubuntu) renders the Sandbox at 640x360
 in about 5 s for 30 ticks. The same flags give the same image in every exec mode.
 `FLING_TEST_OFFSCREEN=ON` adds the CTests `Sandbox: offscreen screenshots`,
-`Sandbox: offscreen blend points` and `Sandbox: offscreen surfaces` (moving surfaces, with and
-without culling); it is off by
-default because CI machines may have no Vulkan driver. `Sandbox: headless state dump`
+`Sandbox: offscreen anti-aliasing`,
+`Sandbox: offscreen blend points` and `Sandbox: offscreen surfaces` (moving surfaces, with and without culling); it is
+off by default because CI machines may have no Vulkan driver. `Sandbox: headless state dump`
 always runs.
 
 To view a PNG, an agent reads the file (most agent tools show images). Choose a small

@@ -1,6 +1,7 @@
 #include "LaunchOptions.h"
 #include "RunSettings.h"
 #include "Strings/StringUtils.h"
+#include "WithDebugDraw.h"
 
 namespace Fling
 {
@@ -132,6 +133,32 @@ namespace Fling
             return true;
         }
 
+        /** As PickNumber, for [Graphics] AntiAliasing. */
+        bool PickAntiAliasing(const std::optional<AntiAliasingMethod>& t_Flag,
+                              const StringView t_ConfigText,
+                              AntiAliasingMethod& t_Out,
+                              SettingSource& t_OutSource,
+                              String& t_OutError)
+        {
+            if (!t_ConfigText.empty())
+            {
+                if (!ParseAntiAliasingMethod(t_ConfigText, t_Out))
+                {
+                    t_OutError = "[Graphics] " + String(RunSettingsConfig::AntiAliasingKey) +
+                                 " in EngineConf.ini must be off, fxaa, or fxaa-fast, not '" + String(t_ConfigText) +
+                                 "'";
+                    return false;
+                }
+                t_OutSource = SettingSource::Config;
+            }
+            if (t_Flag)
+            {
+                t_Out = *t_Flag;
+                t_OutSource = SettingSource::CommandLine;
+            }
+            return true;
+        }
+
         const char* OnOffName(const bool t_On)
         {
             return t_On ? "on" : "off";
@@ -208,6 +235,17 @@ namespace Fling
                        Keys::GpuBlendKey,
                        t_Out.GpuBlend,
                        t_Out.GpuBlendSource,
+                       t_OutError) ||
+            !PickAntiAliasing(t_Options.AntiAliasing,
+                              t_Config.AntiAliasing,
+                              t_Out.AntiAliasing,
+                              t_Out.AntiAliasingSource,
+                              t_OutError) ||
+            !PickOnOff(t_Options.DrawColliders,
+                       t_Config.DrawColliders,
+                       Keys::DrawCollidersKey,
+                       t_Out.DrawColliders,
+                       t_Out.DrawCollidersSource,
                        t_OutError))
         {
             return false;
@@ -236,6 +274,21 @@ namespace Fling
         {
             t_Out.Ignored.push_back("--gpu-blend does nothing with --null-render: nothing is drawn");
         }
+        if (t_Options.NullRender && t_Options.AntiAliasing)
+        {
+            t_Out.Ignored.push_back("--anti-aliasing does nothing with --null-render: nothing is drawn");
+        }
+        if (t_Options.NullRender && t_Options.DrawColliders)
+        {
+            t_Out.Ignored.push_back("--draw-colliders does nothing with --null-render: nothing is drawn");
+        }
+#if !WITH_DEBUG_DRAW
+        else if (t_Options.DrawColliders)
+        {
+            t_Out.Ignored.push_back(
+                "--draw-colliders does nothing: this build has no debug shapes (WITH_DEBUG_DRAW is 0)");
+        }
+#endif
         return true;
     }
 
@@ -295,7 +348,9 @@ namespace Fling
                OnOffName(Interpolation) + " (" + SettingSourceName(InterpolationSource) + "), frustum culling " +
                OnOffName(FrustumCulling) + " (" + SettingSourceName(FrustumCullingSource) + "), occlusion culling " +
                OnOffName(OcclusionCulling) + " (" + SettingSourceName(OcclusionCullingSource) + "), gpu blend " +
-               OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + ")";
+               OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + "), anti-aliasing " +
+               AntiAliasingMethodName(AntiAliasing) + " (" + SettingSourceName(AntiAliasingSource) + "), draw colliders " +
+               OnOffName(DrawColliders) + " (" + SettingSourceName(DrawCollidersSource) + ")";
     }
 
     uint32 LimiterFps(const uint32 t_MaxFps,

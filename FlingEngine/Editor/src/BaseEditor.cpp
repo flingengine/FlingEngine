@@ -21,6 +21,7 @@
 #include "SimRate.h"
 #include "Timing.h"
 #include "TransformUtil.h"
+#include "WithDebugDraw.h"
 #include "World.h"
 
 #include <stdio.h>
@@ -143,6 +144,13 @@ namespace Fling
             DrawEntityEditor(Shown);
         }
         ImGui::EndDisabled();
+
+#if WITH_DEBUG_DRAW
+        // The collider of the selected entity shows from the next frame
+        DebugDrawSettings DebugDraw = ShownWorld->GetDebugDraw();
+        DebugDraw.Selected = m_WorldOutline.GetSelectedEntity();
+        ShownWorld->SetDebugDraw(DebugDraw);
+#endif
 
         if (m_DisplayWindowOptions)
         {
@@ -324,6 +332,18 @@ namespace Fling
                 ImGui::EndMenu();
             }
 
+#if WITH_DEBUG_DRAW
+            if (ImGui::BeginMenu("Debug Draw"))
+            {
+                bool bColliders = m_Controls->DrawColliders();
+                if (ImGui::Checkbox("All colliders", &bColliders))
+                {
+                    m_Controls->SetDrawColliders(bColliders);
+                }
+                ImGui::EndMenu();
+            }
+#endif
+
             if (ImGui::BeginMenu("Preferences"))
             {
                 if (ImGui::Selectable("Window Options"))
@@ -474,6 +494,14 @@ namespace Fling
             m_ControlsError.clear();
             Controls.SetGpuCullStats(bGpuCullStats);
         }
+        // In the order of AntiAliasingMethod
+        const char* AntiAliasingItems[] = {"Off", "FXAA", "FXAA fast"};
+        int AntiAliasingItem = static_cast<int>(Controls.AntiAliasing());
+        if (ImGui::Combo(
+                "Anti-aliasing", &AntiAliasingItem, AntiAliasingItems, static_cast<int>(std::size(AntiAliasingItems))))
+        {
+            Controls.SetAntiAliasing(static_cast<AntiAliasingMethod>(AntiAliasingItem));
+        }
         float GlowStrength = VulkanApp::Get().GetGlowStrength();
         if (ImGui::SliderFloat("Glow strength", &GlowStrength, 0.0f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
         {
@@ -481,7 +509,6 @@ namespace Fling
         }
         RenderSettings& Lighting = VulkanApp::Get().GetRenderSettings();
         ImGui::Checkbox("Shadows", &Lighting.Shadows);
-        ImGui::Checkbox("Anti-aliasing (FXAA)", &Lighting.Fxaa);
         ImGui::Checkbox("Light culling (same picture, faster with many lights)", &Lighting.LightCulling);
         ImGui::SliderFloat(
             "Ambient light", &Lighting.AmbientStrength, 0.0f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);

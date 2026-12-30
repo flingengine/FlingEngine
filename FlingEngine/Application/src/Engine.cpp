@@ -25,6 +25,7 @@
 #include "Threading/Lane.h"
 #include "Threading/Thread.h"
 #include "VulkanApp.h"
+#include "WithDebugDraw.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -265,8 +266,8 @@ namespace Fling
         // The run settings: the command line, then [Engine] in the config file, then the
         // defaults. Before the headless clock, which moves by the tick length. The frame
         // cap's default needs the window (MakeWorld).
-        const RunSettingsConfig SettingsConfig =
-            RunSettingsConfig::Read([](const char* t_Key) { return FlingConfig::GetString("Engine", t_Key, ""); });
+        const RunSettingsConfig SettingsConfig = RunSettingsConfig::Read(
+            [](const char* t_Section, const char* t_Key) { return FlingConfig::GetString(t_Section, t_Key, ""); });
         String SettingsError;
         if (!RunSettings::Resolve(m_Options, SettingsConfig, m_Settings, SettingsError))
         {
@@ -373,6 +374,9 @@ namespace Fling
             VulkanApp::Get().SetRenderSurface(Surface);
 
             uint32 Pipelines = PipelineFlags::DEFERRED | PipelineFlags::CUBEMAP;
+#if WITH_DEBUG_DRAW
+            Pipelines |= PipelineFlags::DEBUG;
+#endif
             if (m_Options.Offscreen)
             {
                 // The developer UI is ImGui, which reads its input from a window: offscreen there
@@ -437,6 +441,9 @@ namespace Fling
         m_World->SetStateHashEnabled(m_Options.IsHeadless() || !m_Options.DumpTicks.empty() ||
                                      !m_Options.DumpState.empty());
         m_World->SetInterpolation(m_Settings.Interpolation);
+#if WITH_DEBUG_DRAW
+        m_World->SetDebugDraw(DebugDrawSettings{.Colliders = m_Settings.DrawColliders});
+#endif
         m_Controls = std::make_unique<RunControls>(m_Settings, *m_World);
         UpdateFrameLimiter();
         if (m_Options.IsHeadless())
@@ -858,6 +865,7 @@ namespace Fling
         VulkanApp::Get().SetFrustumCulling(m_Controls->FrustumCulling());
         VulkanApp::Get().SetOcclusionCulling(m_Controls->OcclusionCulling());
         VulkanApp::Get().SetGpuBlend(m_Controls->GpuBlend());
+        VulkanApp::Get().SetAntiAliasing(m_Controls->AntiAliasing());
         // A profile capture has the counts too
         VulkanApp::Get().SetGpuCullStats(m_Controls->GpuCullStats() || Profiler::IsCapturing());
         FLING_PROFILE_SCOPE("Frame.Present");
@@ -1163,7 +1171,6 @@ namespace Fling
             Localization::SetActive(nullptr);
             ResourceManager::Get().Shutdown();
             FlingConfig::Get().Shutdown();
-            Timing::Get().Shutdown();
 
             if (!m_Options.NullRender && m_World)
             {

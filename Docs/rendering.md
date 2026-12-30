@@ -15,7 +15,7 @@ How a frame is lit and filtered. Shaders and materials: [`Skills/shaders.md`](..
 | Transparent | Transparent surfaces and particles, far to near | `ForwardPass` |
 | Glow | The light of emissive pixels, spread out | `GlowSubpass` |
 | Tonemap | Adds the glow, applies the exposure, tone maps, encodes with the gamma | `Post/tonemap.frag` |
-| FXAA | Smooths the edges | `Post/fxaa.frag` |
+| Anti-aliasing | Smooths the edges (FXAA) | `AntiAliasingSubpass`, `PostProcess/fxaa.frag` |
 | Screen | Debug views and ImGui | |
 
 Every pass up to Tonemap works with **linear** light in a 16 bit float image. Only `Post/tonemap.frag` makes display
@@ -95,15 +95,15 @@ Add a `ParticleEmitter` component (it needs a `Transform`) for smoke, fire or sp
 
 ## Anti-aliasing
 
-FXAA, on the finished picture. It smooths edges and can blur fine detail a little. It does not stop the flicker of
-thin shapes in motion: that needs temporal anti-aliasing.
+FXAA on the finished picture, before the editor UI. `--anti-aliasing` and `[Graphics] AntiAliasing` choose it; see
+[`Skills/shaders.md`](../Skills/shaders.md).
 
 ## Settings
 
 `[Graphics]` in `Config/EngineConf.ini`, or `--graphics` for one run:
 
 ```bash
-Sandbox --graphics "Shadows=off,Fxaa=off"
+Sandbox --graphics "Shadows=off,LightCulling=off"
 ```
 
 | Key | Default | |
@@ -113,9 +113,8 @@ Sandbox --graphics "Shadows=off,Fxaa=off"
 | `ShadowDistance` | 60 | How far the sun casts shadows |
 | `PointShadows` | 4 | Point lights with a shadow in one frame, 0 to 4 |
 | `PointShadowResolution` | 512 | |
-| `Fxaa` | on | |
 | `LightCulling` | on | Clusters |
 | `AmbientStrength` | 1.0 | |
 | `AmbientColor` | 0.15 0.17 0.2 | For a level with no skybox |
 
-The editor's GPU Options window changes `Shadows`, `Fxaa`, `LightCulling` and `AmbientStrength` at run time.
+The editor's GPU Options window changes `Shadows`, `LightCulling` and `AmbientStrength` at run time.

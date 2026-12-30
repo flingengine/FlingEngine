@@ -59,15 +59,15 @@ windows only, never a tick number or a simulation result.
 
 Every setting that decides how a run ticks and shows its frames is read in one
 place, `RunSettings` (`Core/inc/RunSettings.h`), once at startup, with one
-precedence: the command line, then `[Engine]` in `Config/EngineConf.ini`, then
-the default. Every key that is in the file is checked in every run, also when a
+precedence: the command line, then `[Engine]` in `Config/EngineConf.ini`
+(`[Graphics]` for anti-aliasing), then the default. Every key that is in the file is checked in every run, also when a
 flag wins over it, so a typo in the file always shows. A value that is not
 valid stops the run with exit code 3 and a message that names the flag or the
 key. A flag that does nothing in the run is logged as a warning (`--vsync does
 nothing with --null-render: there is no swap chain`), and `--thread-jitter`
 outside `--exec threaded` is an error.
 
-| Setting | Flag | `[Engine]` key | Default | Changed while the game runs |
+| Setting | Flag | Config key (`[Engine]`) | Default | Changed while the game runs |
 | --- | --- | --- | --- | --- |
 | Exec mode | `--exec direct\|inline\|threaded` | `Exec` | threaded | no |
 | Tick rate | `--sim-hz N` (1 to 1000) | `SimHz` | 30 | GPU Options, at a tick boundary (below) |
@@ -76,6 +76,8 @@ outside `--exec threaded` is an error.
 | Interpolation | `--interpolation on\|off` | `Interpolation` | on | GPU Options, from the next frame |
 | Frustum culling | `--frustum-culling on\|off` | `FrustumCulling` | on | GPU Options, from the next frame |
 | Occlusion culling | `--occlusion-culling on\|off` | `OcclusionCulling` | on | GPU Options, from the next frame |
+| Anti-aliasing | `--anti-aliasing off\|fxaa\|fxaa-fast` | `[Graphics] AntiAliasing` | fxaa | GPU Options, from the next frame |
+| Draw colliders ([debug-draw.md](debug-draw.md)) | `--draw-colliders on\|off` | `DrawColliders` | off | menu Debug Draw, from the next frame |
 | Thread jitter (tests) | `--thread-jitter S:U` (`--exec threaded` only) | none | off | no |
 
 `RunSettings` does not change after startup. The live values are in

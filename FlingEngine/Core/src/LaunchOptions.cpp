@@ -46,6 +46,8 @@ namespace Fling
         constexpr StringView FrustumCullingFlag = "frustum-culling";
         constexpr StringView OcclusionCullingFlag = "occlusion-culling";
         constexpr StringView GpuBlendFlag = "gpu-blend";
+        constexpr StringView AntiAliasingFlag = "anti-aliasing";
+        constexpr StringView DrawCollidersFlag = "draw-colliders";
         constexpr StringView ThreadJitterFlag = "thread-jitter";
         /**
          * Flags that are refused with the name of the flag that does their job, so a script
@@ -503,13 +505,25 @@ namespace Fling
             t_Out.Exec = Mode;
         }
 
+        if (const std::optional<StringView> Value = t_CmdLine.GetValueAsString(AntiAliasingFlag))
+        {
+            AntiAliasingMethod Method = AntiAliasingMethod::Off;
+            if (!ParseAntiAliasingMethod(*Value, Method))
+            {
+                t_OutError = "--anti-aliasing must be off, fxaa, or fxaa-fast, not '" + String(*Value) + "'";
+                return false;
+            }
+            t_Out.AntiAliasing = Method;
+        }
+
         if (!ReadOptionalUint32(t_CmdLine, SimHzFlag, t_Out.SimHz, t_OutError) ||
             !ReadOptionalUint32(t_CmdLine, MaxFpsFlag, t_Out.MaxFps, t_OutError) ||
             !ReadOptionalOnOff(t_CmdLine, VSyncFlag, t_Out.VSync, t_OutError) ||
             !ReadOptionalOnOff(t_CmdLine, InterpolationFlag, t_Out.Interpolation, t_OutError) ||
             !ReadOptionalOnOff(t_CmdLine, FrustumCullingFlag, t_Out.FrustumCulling, t_OutError) ||
             !ReadOptionalOnOff(t_CmdLine, OcclusionCullingFlag, t_Out.OcclusionCulling, t_OutError) ||
-            !ReadOptionalOnOff(t_CmdLine, GpuBlendFlag, t_Out.GpuBlend, t_OutError))
+            !ReadOptionalOnOff(t_CmdLine, GpuBlendFlag, t_Out.GpuBlend, t_OutError) ||
+            !ReadOptionalOnOff(t_CmdLine, DrawCollidersFlag, t_Out.DrawColliders, t_OutError))
         {
             return false;
         }

@@ -41,6 +41,8 @@ TEST_CASE("Run settings: the defaults are threaded play at 30 Hz with VSync and 
     REQUIRE(Settings.FrustumCullingSource == SettingSource::Default);
     REQUIRE(Settings.OcclusionCulling);
     REQUIRE(Settings.OcclusionCullingSource == SettingSource::Default);
+    REQUIRE(Settings.AntiAliasing == AntiAliasingMethod::Fxaa);
+    REQUIRE(Settings.AntiAliasingSource == SettingSource::Default);
     REQUIRE(Settings.Ignored.empty());
     REQUIRE(SimRate::StepNs(Settings.SimHz) == 33'333'333);
     REQUIRE(SimRate::StepNs(60) == 16'666'667);
@@ -163,34 +165,38 @@ TEST_CASE("Run settings: the command line wins over the config file, which wins 
                     Settings,
                     Error));
     Settings.ResolveFrameCap(144u);
-    REQUIRE(Settings.Describe() ==
-            "tick rate 20 Hz (command line), exec inline (command line), frame cap 75 fps "
-            "(command line), vsync on (command line), interpolation on (command line), "
-            "frustum culling on (command line), occlusion culling on (command line), gpu blend on (default)");
+    REQUIRE(Settings.Describe() == "tick rate 20 Hz (command line), exec inline (command line), frame cap 75 fps "
+                                   "(command line), vsync on (command line), interpolation on (command line), "
+                                   "frustum culling on (command line), occlusion culling on (command line), gpu blend "
+                                   "on (default), anti-aliasing fxaa (default), draw colliders off "
+                                   "(default)");
 
     // A key with no value is the default
     REQUIRE(Resolve({}, RunSettingsConfig{}, Settings, Error));
     Settings.ResolveFrameCap(144u);
-    REQUIRE(Settings.Describe() ==
-            "tick rate 30 Hz (default), exec threaded (default), frame cap 144 fps (the "
-            "monitor's refresh rate), vsync on (default), interpolation on (default), "
-            "frustum culling on (default), occlusion culling on (default), gpu blend on (default)");
+    REQUIRE(Settings.Describe() == "tick rate 30 Hz (default), exec threaded (default), frame cap 144 fps (the "
+                                   "monitor's refresh rate), vsync on (default), interpolation on (default), "
+                                   "frustum culling on (default), occlusion culling on (default), gpu blend on "
+                                   "(default), anti-aliasing fxaa (default), draw "
+                                   "colliders off (default)");
 }
 
 TEST_CASE("Run settings: every config key is read by its name", "[RunSettings]")
 {
-    const std::map<String, String> File{{"Exec", "inline"},
-                                        {"SimHz", "60"},
-                                        {"MaxFps", "90"},
-                                        {"VSync", "off"},
-                                        {"Interpolation", "off"},
-                                        {"FrustumCulling", "off"},
-                                        {"OcclusionCulling", "off"},
-                                        {"PresentMode", "mailbox"}};
+    const std::map<std::pair<String, String>, String> File{{{"Engine", "Exec"}, "inline"},
+                                                           {{"Engine", "SimHz"}, "60"},
+                                                           {{"Engine", "MaxFps"}, "90"},
+                                                           {{"Engine", "VSync"}, "off"},
+                                                           {{"Engine", "Interpolation"}, "off"},
+                                                           {{"Engine", "FrustumCulling"}, "off"},
+                                                           {{"Engine", "OcclusionCulling"}, "off"},
+                                                           {{"Engine", "DrawColliders"}, "on"},
+                                                           {{"Engine", "PresentMode"}, "mailbox"},
+                                                           {{"Graphics", "AntiAliasing"}, "off"}};
     const RunSettingsConfig Config = RunSettingsConfig::Read(
-        [&File](const char* t_Key)
+        [&File](const char* t_Section, const char* t_Key)
         {
-            const auto Found = File.find(t_Key);
+            const auto Found = File.find({t_Section, t_Key});
             return Found != File.end() ? Found->second : String();
         });
     REQUIRE(Config.Exec == "inline");
@@ -200,6 +206,8 @@ TEST_CASE("Run settings: every config key is read by its name", "[RunSettings]")
     REQUIRE(Config.Interpolation == "off");
     REQUIRE(Config.FrustumCulling == "off");
     REQUIRE(Config.OcclusionCulling == "off");
+    REQUIRE(Config.AntiAliasing == "off");
+    REQUIRE(Config.DrawColliders == "on");
 }
 
 TEST_CASE("Run settings: a bad value in a config key is an error, also when a flag wins over it", "[RunSettings]")
@@ -241,6 +249,38 @@ TEST_CASE("Run settings: a bad value in a config key is an error, also when a fl
               {.OcclusionCulling = "yes"},
               "[Engine] OcclusionCulling in EngineConf.ini must be on or off");
     }
+}
+
+TEST_CASE("Run settings: anti-aliasing comes from --anti-aliasing, then [Graphics], then fxaa", "[RunSettings]")
+{
+    RunSettings Settings;
+    String Error;
+    REQUIRE(Resolve({}, {.AntiAliasing = "off"}, Settings, Error));
+    REQUIRE(Settings.AntiAliasing == AntiAliasingMethod::Off);
+    REQUIRE(Settings.AntiAliasingSource == SettingSource::Config);
+    REQUIRE(Resolve({"--anti-aliasing", "fxaa-fast"}, {.AntiAliasing = "off"}, Settings, Error));
+    REQUIRE(Settings.AntiAliasing == AntiAliasingMethod::FxaaFast);
+    REQUIRE(Settings.AntiAliasingSource == SettingSource::CommandLine);
+    REQUIRE(Resolve({"--offscreen", "--anti-aliasing", "off"}, {}, Settings, Error));
+    REQUIRE(Settings.AntiAliasing == AntiAliasingMethod::Off);
+
+    // "on" is the default method
+    REQUIRE(Resolve({"--anti-aliasing", "on"}, {.AntiAliasing = "off"}, Settings, Error));
+    REQUIRE(Settings.AntiAliasing == AntiAliasingMethod::Fxaa);
+
+    // A wrong value in the file is an error also when a flag wins over it
+    REQUIRE_FALSE(Resolve({"--anti-aliasing", "fxaa"}, {.AntiAliasing = "taa"}, Settings, Error));
+    REQUIRE_THAT(Error,
+                 Catch::Matchers::ContainsSubstring(
+                     "[Graphics] AntiAliasing in EngineConf.ini must be off, fxaa, or fxaa-fast, not 'taa'"));
+
+    REQUIRE(Resolve({"--null-render", "--anti-aliasing", "off"}, {}, Settings, Error));
+    REQUIRE(Settings.Ignored ==
+            std::vector<String>{"--anti-aliasing does nothing with --null-render: nothing is drawn"});
+
+    LaunchOptions Options;
+    REQUIRE_FALSE(TestArgs::ParseLaunchArgs({"--anti-aliasing", "maybe"}, Options, Error));
+    REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("--anti-aliasing"));
 }
 
 TEST_CASE("Run settings: values out of range on the command line are errors that name the flag", "[RunSettings]")
@@ -317,6 +357,25 @@ TEST_CASE("Run settings: --occlusion-culling with --null-render does nothing, an
     LaunchOptions Options;
     REQUIRE_FALSE(TestArgs::ParseLaunchArgs({"--occlusion-culling", "maybe"}, Options, Error));
     REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("--occlusion-culling"));
+}
+
+TEST_CASE("Run settings: --draw-colliders is off by default, and the flag wins over the config file", "[RunSettings]")
+{
+    RunSettings Settings;
+    String Error;
+    REQUIRE(Resolve({}, {}, Settings, Error));
+    REQUIRE_FALSE(Settings.DrawColliders);
+    REQUIRE(Settings.DrawCollidersSource == SettingSource::Default);
+    REQUIRE(Resolve({}, {.DrawColliders = "on"}, Settings, Error));
+    REQUIRE(Settings.DrawColliders);
+    REQUIRE(Settings.DrawCollidersSource == SettingSource::Config);
+    REQUIRE(Resolve({"--draw-colliders", "off"}, {.DrawColliders = "on"}, Settings, Error));
+    REQUIRE_FALSE(Settings.DrawColliders);
+    REQUIRE(Settings.DrawCollidersSource == SettingSource::CommandLine);
+
+    REQUIRE(Resolve({"--null-render", "--draw-colliders", "on"}, {}, Settings, Error));
+    REQUIRE(Settings.Ignored ==
+            std::vector<String>{"--draw-colliders does nothing with --null-render: nothing is drawn"});
 }
 
 TEST_CASE("Run settings: the frame limiter keeps the lower of the cap and the display's refresh rate", "[RunSettings]")

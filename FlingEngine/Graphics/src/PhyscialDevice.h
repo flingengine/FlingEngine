@@ -32,8 +32,6 @@ namespace Fling
          */
         VkFormatProperties GetFormatProperties(VkFormat t_Form) const;
 
-        VkSampleCountFlagBits GetMaxUsableSampleCount();
-
         VkBool32 GetSupportedDepthFormat(VkFormat* depthFormat) const;
 
         /**
@@ -49,8 +47,5 @@ namespace Fling
         VkPhysicalDeviceProperties m_DeviceProperties{};
         VkPhysicalDeviceFeatures m_DeviceFeatures{};
         VkPhysicalDeviceMemoryProperties m_MemoryProperties{};
-
-        /** The max supported MSSA level on this device */
-        VkSampleCountFlagBits m_MSAASamples = VK_SAMPLE_COUNT_1_BIT;
     };
 } // namespace Fling

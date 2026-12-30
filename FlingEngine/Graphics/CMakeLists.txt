@@ -28,6 +28,8 @@ endif()
 fling_add_shaders(Graphics
 	BASE_DIR "${FLING_ENGINE_SHADER_DIR}"
 	SOURCES
+		"${FLING_ENGINE_SHADER_DIR}/DebugDraw/debug_line.vert"
+		"${FLING_ENGINE_SHADER_DIR}/DebugDraw/debug_line.frag"
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.vert"
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.frag"
 		"${FLING_ENGINE_SHADER_DIR}/Ibl/brdf.comp"
@@ -53,12 +55,13 @@ fling_add_shaders(Graphics
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.vert"
 		"${FLING_ENGINE_SHADER_DIR}/Post/tonemap.frag"
 )
+# The anti-aliasing of the lit picture, on the same full screen triangle
 fling_add_shaders(Graphics
 	BASE_DIR "${FLING_ENGINE_SHADER_DIR}"
-	PROGRAM Post/fxaa
+	PROGRAM PostProcess/fxaa
 	SOURCES
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.vert"
-		"${FLING_ENGINE_SHADER_DIR}/Post/fxaa.frag"
+		"${FLING_ENGINE_SHADER_DIR}/PostProcess/fxaa.frag"
 )
 
 # The surface of a material that names none, and the one that is drawn when a surface does not compile.

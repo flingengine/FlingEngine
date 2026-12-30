@@ -10,7 +10,6 @@
 #include "Shaders/Occlusion/cull.h"
 #include "Shaders/Occlusion/hiz_downsample.h"
 #include "Shaders/Particles/particle.h"
-#include "Shaders/Post/fxaa.h"
 #include "Shaders/Post/tonemap.h"
 #include "Shaders/skybox/skybox.h"
 
@@ -68,7 +67,6 @@ TEST_CASE("Each generated header has the interface that reflection finds in its 
                                   &Shaders::Occlusion::cull::Desc(),
                                   &Shaders::Occlusion::hiz_downsample::Desc(),
                                   &Shaders::Particles::particle::Desc(),
-                                  &Shaders::Post::fxaa::Desc(),
                                   &Shaders::Post::tonemap::Desc(),
                                   &Shaders::imgui::ui::Desc(),
                                   &Shaders::skybox::skybox::Desc()};
