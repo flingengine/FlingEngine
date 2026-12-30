@@ -239,9 +239,16 @@ namespace Fling
         {
             t_Events.m_Contacts.clear();
 
+            // Pairs are ordered as entities are (index first). The raw bits have the generation first,
+            // so the order would change with how often each slot was used again.
+            const auto Before = [](const uint64 t_L, const uint64 t_R)
+            {
+                return FromUserData(t_L) < FromUserData(t_R);
+            };
+
             for (PhysicsContact& Contact : t_Contacts)
             {
-                if (Contact.m_UserDataA > Contact.m_UserDataB)
+                if (Before(Contact.m_UserDataB, Contact.m_UserDataA))
                 {
                     std::swap(Contact.m_UserDataA, Contact.m_UserDataB);
                 }
@@ -253,15 +260,15 @@ namespace Fling
             // library), and the first of each pair becomes the event.
             std::stable_sort(t_Contacts.begin(),
                              t_Contacts.end(),
-                             [](const PhysicsContact& t_L, const PhysicsContact& t_R)
+                             [&Before](const PhysicsContact& t_L, const PhysicsContact& t_R)
                              {
                                  if (t_L.m_UserDataA != t_R.m_UserDataA)
                                  {
-                                     return t_L.m_UserDataA < t_R.m_UserDataA;
+                                     return Before(t_L.m_UserDataA, t_R.m_UserDataA);
                                  }
                                  if (t_L.m_UserDataB != t_R.m_UserDataB)
                                  {
-                                     return t_L.m_UserDataB < t_R.m_UserDataB;
+                                     return Before(t_L.m_UserDataB, t_R.m_UserDataB);
                                  }
                                  if (t_L.m_Impulse != t_R.m_Impulse)
                                  {
@@ -358,6 +365,7 @@ namespace Fling
 
             t_Out.m_StepCount = World->m_StepCount;
             t_Out.m_PendingCommands = World->m_PendingCommands;
+            t_Out.m_Requests = t_Reg.TryGetSingleton<PhysicsCommands>()->Requests;
             return true;
         }
 
@@ -371,6 +379,7 @@ namespace Fling
 
             World->m_StepCount = t_Snapshot.m_StepCount;
             World->m_PendingCommands = t_Snapshot.m_PendingCommands;
+            t_Reg.Singleton<PhysicsCommands>().Requests = t_Snapshot.m_Requests;
 
             // Sleeping bodies are not written back after a step, so write every body now
             WriteBackSystem(t_Reg, *World, true);

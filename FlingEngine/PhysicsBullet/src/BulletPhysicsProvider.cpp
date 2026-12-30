@@ -64,6 +64,10 @@ namespace Fling
                     m_Dispatcher.get(), m_Broadphase.get(), m_Solver.get(), m_CollisionConfig.get());
                 m_Gravity = ToBt(t_Desc.m_Gravity);
                 m_World->setGravity(m_Gravity);
+
+                // With SIMD, the MSVC build picks FMA3 or SSE2 solver functions from the CPU, so one
+                // build gives different results on different CPUs. The other builds have no SIMD here.
+                m_World->getSolverInfo().m_solverMode &= ~SOLVER_SIMD;
             }
 
             ~BulletPhysicsScene() override
@@ -89,13 +93,19 @@ namespace Fling
 
             void DestroyBodies(std::span<const PhysicsBodyId> t_Ids) override
             {
+                std::vector<std::pair<btVector3, btVector3>> Freed;
                 for (const PhysicsBodyId& Id : t_Ids)
                 {
-                    if (FindSlot(Id) != nullptr)
+                    if (const BulletBodySlot* Slot = FindSlot(Id))
                     {
+                        btVector3 Min, Max;
+                        Slot->m_Body->getAabb(Min, Max);
+                        Freed.emplace_back(Min, Max);
                         RemoveSlot(IndexOf(Id));
                     }
                 }
+
+                WakeBodiesAt(Freed);
             }
 
             void ApplyCommands(std::span<const PhysicsBodyCommand> t_Commands) override
@@ -134,9 +144,18 @@ namespace Fling
                     return;
                 }
 
-                // btDiscreteDynamicsWorld::setGravity also sets it on every body in the world
                 m_Gravity = Gravity;
                 m_World->setGravity(m_Gravity);
+
+                // setGravity skips sleeping bodies. Give them the new gravity and wake them, so that they move
+                for (BulletBodySlot& Slot : m_Slots)
+                {
+                    if (Slot.m_InUse && !Slot.m_Body->isStaticOrKinematicObject())
+                    {
+                        Slot.m_Body->setGravity(m_Gravity);
+                        Slot.m_Body->activate();
+                    }
+                }
             }
 
             void Step(float t_DeltaTime) override
@@ -147,12 +166,14 @@ namespace Fling
                 // maxSubSteps = 0: each call is one collision step of exactly its time, with no Bullet clock
                 const uint32 Steps = PhysicsCollisionSteps(t_DeltaTime);
                 const float StepTime = t_DeltaTime / static_cast<float>(Steps);
+                m_Contacts.clear();
                 for (uint32 i = 0; i < Steps; ++i)
                 {
                     m_World->stepSimulation(StepTime, 0, StepTime);
+                    // After each collision step: an impact can be over before the last one
+                    GatherContacts();
                 }
                 MarkActiveBodies();
-                GatherContacts();
             }
 
             void ReadBodies(std::vector<PhysicsBodyState>& t_Out, bool t_IncludeSleeping) const override
@@ -272,6 +293,39 @@ namespace Fling
                 return Id;
             }
 
+            /**
+             * Wake the bodies that touch the places of removed bodies. Bullet does not do it, so a
+             * sleeping body would stay in the air when its support goes away. It goes by slot index,
+             * and tests the bounds of the bodies, not of the broad phase.
+             */
+            void WakeBodiesAt(const std::vector<std::pair<btVector3, btVector3>>& t_Places)
+            {
+                if (t_Places.empty())
+                {
+                    return;
+                }
+
+                const btVector3 Reach(gContactBreakingThreshold, gContactBreakingThreshold, gContactBreakingThreshold);
+                for (BulletBodySlot& Slot : m_Slots)
+                {
+                    if (!Slot.m_InUse || Slot.m_Body->isStaticOrKinematicObject() || Slot.m_Body->isActive())
+                    {
+                        continue;
+                    }
+
+                    btVector3 Min, Max;
+                    Slot.m_Body->getAabb(Min, Max);
+                    for (const auto& [PlaceMin, PlaceMax] : t_Places)
+                    {
+                        if (TestAabbAgainstAabb2(Min - Reach, Max + Reach, PlaceMin, PlaceMax))
+                        {
+                            Slot.m_Body->activate();
+                            break;
+                        }
+                    }
+                }
+            }
+
             void RemoveSlot(uint32 t_Index)
             {
                 BulletBodySlot& Slot = m_Slots[t_Index];
@@ -309,13 +363,12 @@ namespace Fling
                 return &m_Slots[Index];
             }
 
+            /** Add the pairs that touch now to m_Contacts. */
             void GatherContacts()
             {
                 // Points nearer than this count as touching. Bullet keeps points up to
                 // a small distance apart in a manifold.
                 constexpr btScalar TouchDistance = 0.001f;
-
-                m_Contacts.clear();
 
                 btDispatcher* Dispatcher = m_World->getDispatcher();
                 const int ManifoldCount = Dispatcher->getNumManifolds();
@@ -334,7 +387,8 @@ namespace Fling
                     for (int p = 0; p < Manifold->getNumContacts(); ++p)
                     {
                         const btManifoldPoint& Point = Manifold->getContactPoint(p);
-                        if (Point.getDistance() > TouchDistance)
+                        // The solver also pushes on points that are not yet that near, to stop a fast body
+                        if (Point.getDistance() > TouchDistance && Point.getAppliedImpulse() <= 0.0f)
                         {
                             continue;
                         }

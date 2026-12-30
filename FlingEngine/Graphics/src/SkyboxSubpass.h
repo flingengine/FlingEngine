@@ -53,7 +53,7 @@ namespace Fling
 
         std::shared_ptr<Cubemap> m_Cubemap;
 
-        /** One UBO for each swap chain image */
+        /** One UBO for each frame slot */
         std::vector<std::unique_ptr<TypedBuffer<Shaders::skybox::skybox::UBO>>> m_UboBuffers;
 
         std::vector<VkDescriptorSet> m_DescriptorSets;

@@ -49,6 +49,7 @@ namespace Fling
 
         /**
          * Convert a full absolute path to one relative to the engine assets directory.
+         * A path outside that directory is returned as it is.
          */
         static String ConvertAbsolutePathToRelative(StringView t_FullPath);
 

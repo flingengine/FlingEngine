@@ -276,6 +276,35 @@ TEST_CASE("HierarchyUtil keeps Parent and Children in step", "[hierarchy]")
     REQUIRE_FALSE(storage.Has<Parent>(c));
 }
 
+TEST_CASE("A rebuild of Children does not change which handles come next", "[hierarchy]")
+{
+    QuietLogger();
+    // Two storages with the same Parent links, attached in another order than the rows of the Parent type
+    EntityStorage attached;
+    EntityStorage rebuilt;
+    for (EntityStorage* storage : {&attached, &rebuilt})
+    {
+        const Entity parent = storage->Create();
+        const Entity first = storage->Create();
+        const Entity second = storage->Create();
+        const Entity other = storage->Create();
+        HierarchyUtil::SetParent(*storage, first, other);
+        HierarchyUtil::SetParent(*storage, second, parent);
+        // A move to another parent keeps the row of first ahead of the row of second
+        HierarchyUtil::SetParent(*storage, first, parent);
+    }
+    // Children is not saved and not hashed: a load or a restore makes it again
+    HierarchyUtil::RebuildChildren(rebuilt);
+
+    const Entity parent{0, 0};
+    HierarchyUtil::DestroySubtree(attached, parent);
+    HierarchyUtil::DestroySubtree(rebuilt, parent);
+    for (int32 i = 0; i < 3; ++i)
+    {
+        REQUIRE(attached.Create() == rebuilt.Create());
+    }
+}
+
 TEST_CASE("Destroying a parent destroys its subtree", "[hierarchy]")
 {
     QuietLogger();

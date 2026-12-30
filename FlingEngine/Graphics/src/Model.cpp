@@ -120,28 +120,70 @@ namespace Fling
             return;
         }
 
+        // An OBJ file can leave out normals and texture coordinates (index -1), and a face can name an element
+        // that the file does not have
+        auto Has = [](const std::vector<tinyobj::real_t>& t_Values, const int t_Index, const size_t t_Size)
+        {
+            return t_Index >= 0 && static_cast<size_t>(t_Index) < t_Values.size() / t_Size;
+        };
+        auto Position = [&attrib](const tinyobj::index_t& t_Index)
+        {
+            return glm::vec3(attrib.vertices[3 * t_Index.vertex_index + 0],
+                             attrib.vertices[3 * t_Index.vertex_index + 1],
+                             attrib.vertices[3 * t_Index.vertex_index + 2]);
+        };
+
         // Parse all shapes to get the verts and indecies of this object
+        size_t BadTriangles = 0;
         for (const tinyobj::shape_t& shape : shapes)
         {
-            for (const tinyobj::index_t& index : shape.mesh.indices)
+            // tiny obj makes triangles of all faces
+            for (size_t First = 0; First + 3 <= shape.mesh.indices.size(); First += 3)
             {
-                Vertex vertex = {};
-                vertex.Pos = {attrib.vertices[3 * index.vertex_index + 0],
-                              attrib.vertices[3 * index.vertex_index + 1],
-                              attrib.vertices[3 * index.vertex_index + 2]};
+                const tinyobj::index_t* Triangle = &shape.mesh.indices[First];
+                if (!Has(attrib.vertices, Triangle[0].vertex_index, 3) ||
+                    !Has(attrib.vertices, Triangle[1].vertex_index, 3) ||
+                    !Has(attrib.vertices, Triangle[2].vertex_index, 3))
+                {
+                    ++BadTriangles;
+                    continue;
+                }
 
-                vertex.Normal = {attrib.normals[3 * index.normal_index + 0],
-                                 attrib.normals[3 * index.normal_index + 1],
-                                 attrib.normals[3 * index.normal_index + 2]};
+                // The normal of a vertex that the file gives none
+                glm::vec3 FaceNormal = glm::cross(Position(Triangle[1]) - Position(Triangle[0]),
+                                                  Position(Triangle[2]) - Position(Triangle[0]));
+                if (glm::dot(FaceNormal, FaceNormal) > 0.0f)
+                {
+                    FaceNormal = glm::normalize(FaceNormal);
+                }
 
-                vertex.TexCoord = {attrib.texcoords[2 * index.texcoord_index + 0],
-                                   attrib.texcoords[2 * index.texcoord_index + 1]};
+                for (size_t Corner = 0; Corner < 3; ++Corner)
+                {
+                    const tinyobj::index_t& index = Triangle[Corner];
+                    Vertex vertex = {};
+                    vertex.Pos = Position(index);
+                    vertex.Normal = FaceNormal;
+                    if (Has(attrib.normals, index.normal_index, 3))
+                    {
+                        vertex.Normal = {attrib.normals[3 * index.normal_index + 0],
+                                         attrib.normals[3 * index.normal_index + 1],
+                                         attrib.normals[3 * index.normal_index + 2]};
+                    }
+                    if (Has(attrib.texcoords, index.texcoord_index, 2))
+                    {
+                        vertex.TexCoord = {attrib.texcoords[2 * index.texcoord_index + 0],
+                                           attrib.texcoords[2 * index.texcoord_index + 1]};
+                    }
+                    vertex.Color = {1.0f, 1.0f, 1.0f};
 
-                vertex.Color = {1.0f, 1.0f, 1.0f};
-
-                m_Verts.push_back(vertex);
-                m_Indices.push_back(m_Indices.size());
+                    m_Verts.push_back(vertex);
+                    m_Indices.push_back(static_cast<uint32>(m_Indices.size()));
+                }
             }
+        }
+        if (BadTriangles > 0)
+        {
+            F_LOG_ERROR("{}: left out {} triangles that name a vertex the file does not have", FilePath, BadTriangles);
         }
 
         // Calculate our tangent vectors for this model
@@ -166,7 +208,8 @@ namespace Fling
     void Model::CreateBuffers()
     {
         // Under --null-render there is no GPU device. Keep the CPU vertex and index data only.
-        if (!VulkanApp::Get().HasDevice())
+        // A model with no triangle has no buffers (Vulkan has no buffer of size 0), and no pass draws it.
+        if (!VulkanApp::Get().HasDevice() || m_Indices.empty())
         {
             return;
         }

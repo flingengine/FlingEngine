@@ -15,9 +15,10 @@ Graphics relinks `ApplicationTests` and leaves `CoreTests` alone.
 | `ApplicationTests` | `Fling::Application` | `FlingTests/Application/`: `Fling::Engine` smoke test (`Engine.h` lives in Application) |
 | `GraphicsTests` | `Fling::Graphics` | `FlingTests/Graphics/`: interpolation in every exec mode, the present mode choice, render proxies, culling, shader programs, surfaces and materials |
 | `ShaderReflectTests` | `Fling::ShaderReflect` | `FlingTests/ShaderReflect/`: reflection of SPIR-V, the generated C++ header (compared with `Golden/`), and `.surface` files. It runs `glslangValidator` |
+| `EditorTests` | `Fling::Editor` | `FlingTests/Editor/`: the editor panels with ImGui input, no window and no renderer. Built only with `WITH_EDITOR_FLAG` |
 | `SandboxExampleTests` | `Fling::Engine` plus four Sandbox system sources | `FlingTests/SandboxExample/`: the Sandbox look camera and stasis (`LookCameraTests.cpp`, `StasisTests.cpp`). It compiles `CameraStatusSystem.cpp`, `LookCameraSystem.cpp`, `LookCameraViewSystem.cpp` and `StasisSystem.cpp` from `Sandbox/Gameplay/src/Systems/`; no engine test target compiles Sandbox code |
 
-Editor has no test executable. Add one only when that module has a real test: a `.cpp` under `FlingTests/<Module>/` is enough, once `fling_add_module_tests` is called for that module. `SandboxExampleTests` is the one test target added by hand (`add_executable` in `FlingTests/CMakeLists.txt`).
+Add a test executable for a module only when it has a real test: a `.cpp` under `FlingTests/<Module>/` is enough, once `fling_add_module_tests` is called for that module. `SandboxExampleTests` is the one test target added by hand (`add_executable` in `FlingTests/CMakeLists.txt`).
 
 ## Running tests
 

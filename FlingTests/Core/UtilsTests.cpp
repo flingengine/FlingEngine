@@ -2,6 +2,7 @@
 #include "FreeList.h"
 #include "Logger.h"
 #include "Memory.h"
+#include "MovingAverage.hpp"
 #include "Random.h"
 #include "StackAllocator.h"
 #include "Timing.h"
@@ -320,4 +321,21 @@ TEST_CASE("Aligned Alloc", "[utils]") {
 TEST_CASE("Circular Buffer", "[utils]") {
     // Circular buffer of char's
     Fling::CircularBuffer<int32, 128> CircBuf{};
+}
+
+TEST_CASE("Moving average of a window that is not a power of two", "[utils]")
+{
+    Fling::MovingAverage<float, 100> Average;
+    for (int32 i = 0; i < 100; ++i)
+    {
+        Average.Push(2.0f);
+    }
+    CHECK(Average.GetAverage() == 2.0f);
+
+    // The window holds the newest 100 values
+    for (int32 i = 0; i < 100; ++i)
+    {
+        Average.Push(4.0f);
+    }
+    CHECK(Average.GetAverage() == 4.0f);
 }

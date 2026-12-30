@@ -1,6 +1,9 @@
 #include "FlingConfig.h"
 #include "Logger.h"
+#include "Platform.h"
 #include "Strings/String.h"
+
+#include <cstdio>
 
 namespace Fling
 {
@@ -11,6 +14,21 @@ namespace Fling
     }
 
     INIReader FlingConfig::m_IniReader;
+
+    namespace
+    {
+        /** INIReader(path) opens with fopen, which does not read a UTF-8 path on Windows. */
+        std::FILE* OpenConfigFile(const StringView t_File)
+        {
+            const std::filesystem::path Path = PathFromUtf8(t_File);
+#if FLING_WINDOWS
+            std::FILE* File = nullptr;
+            return _wfopen_s(&File, Path.c_str(), L"r") == 0 ? File : nullptr;
+#else
+            return std::fopen(Path.c_str(), "r");
+#endif
+        }
+    } // namespace
 
     void FlingConfig::Init()
     {
@@ -25,9 +43,15 @@ namespace Fling
 
     bool FlingConfig::LoadConfigFile(const StringView t_File)
     {
-        m_IniReader = INIReader(String(t_File));
+        std::FILE* File = OpenConfigFile(t_File);
+        // A file that does not open leaves no values, as a failed INIReader did
+        m_IniReader = File ? INIReader(File) : INIReader(String());
+        if (File)
+        {
+            std::fclose(File);
+        }
 
-        if (m_IniReader.ParseError() != 0)
+        if (!File || m_IniReader.ParseError() != 0)
         {
             F_LOG_ERROR("Cannot load config file: {} ", t_File);
             return false;

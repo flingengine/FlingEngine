@@ -91,6 +91,7 @@ namespace Fling
         bool IsNull() const;
         bool IsObject() const;
         bool IsArray() const;
+        bool IsBool() const;
 
     private:
         struct Impl;

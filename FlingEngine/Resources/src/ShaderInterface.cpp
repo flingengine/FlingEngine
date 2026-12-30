@@ -6,8 +6,10 @@
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <system_error>
 
 namespace Fling
 {
@@ -324,8 +326,11 @@ namespace Fling
 
     bool ReadTextFile(const StringView t_Path, String& t_Out, String& t_OutError)
     {
-        std::ifstream File(PathFromUtf8(t_Path), std::ios::binary);
-        if (!File)
+        const std::filesystem::path Path = PathFromUtf8(t_Path);
+        std::ifstream File(Path, std::ios::binary);
+        // On Linux a folder opens as a file, and the first read of it throws
+        std::error_code Ignored;
+        if (!File || std::filesystem::is_directory(Path, Ignored))
         {
             t_OutError = "cannot open " + String(t_Path);
             return false;

@@ -92,7 +92,11 @@ namespace Fling
         Queued.SrcOffset = Target->Used;
         Queued.DstOffset = t_DstOffset;
         Queued.Size = t_Size;
-        S.Ops.push_back(Queued);
+        // A scene with no mesh stages nothing. A copy of size 0 is not valid in Vulkan.
+        if (t_Size > 0)
+        {
+            S.Ops.push_back(Queued);
+        }
 
         void* Out = static_cast<uint8*>(Target->Staging->m_MappedMem) + Target->Used;
         Target->Used += Size;

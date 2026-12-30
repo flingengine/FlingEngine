@@ -32,7 +32,7 @@ platform setup (Vulkan SDK, GLFW, etc.).
 
 - Tests use Catch2 3. Each module that owns tests has an executable
   (`CoreTests`, `ResourcesTests`, `EngineTests`, `GraphicsTests`, `PhysicsTests`,
-  `ApplicationTests`) built from `FlingTests/<Module>/`. Each links only that module.
+  `ApplicationTests`, `EditorTests`) built from `FlingTests/<Module>/`. Each links only that module.
   `SandboxExampleTests` (`FlingTests/SandboxExample/`) tests the Sandbox look
   camera and stasis; it links `Fling::Engine` and compiles those Sandbox systems.
 - Run them with CTest, e.g. `ctest --test-dir build` (add `-C <Debug|Release>` for

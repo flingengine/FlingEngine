@@ -81,8 +81,14 @@ namespace Fling::SimMath
         }
 
         /** sin and cos of a finite x, in double. */
-        void SinCosD(const double x, double& t_OutSin, double& t_OutCos)
+        void SinCosD(double x, double& t_OutSin, double& t_OutCos)
         {
+            // Far out, k * HalfPiHi loses so much that r is no longer small, and the series give values far outside
+            // [-1, 1]. fmod is exact, so the result is still the same everywhere
+            if (std::fabs(x) >= 0x1p+50)
+            {
+                x = std::fmod(x, 2.0 * Pi);
+            }
             const double k = std::floor(x * TwoOverPi + 0.5);
             const double r = (x - k * HalfPiHi) - k * HalfPiLo;
             // k is a whole number, so this is exact; for k beyond 2^53 it is 0, which is still the same everywhere

@@ -1,25 +1,33 @@
 #include "Input/InputSlice.h"
+#include "MathUtils.h"
+
+#include <limits>
 
 namespace Fling
 {
+    namespace
+    {
+        /** A sum that stops at the limits of int32: a replay file can hold any deltas. */
+        int32 SumOf(const std::vector<InputMouseSample>& t_Samples, int32 InputMouseSample::*t_Delta)
+        {
+            int64 Sum = 0;
+            for (const InputMouseSample& Sample : t_Samples)
+            {
+                Sum += Sample.*t_Delta;
+            }
+            return static_cast<int32>(
+                Math::Clamp<int64>(Sum, std::numeric_limits<int32>::min(), std::numeric_limits<int32>::max()));
+        }
+    } // namespace
+
     int32 InputSlice::MouseDeltaX() const
     {
-        int32 Sum = 0;
-        for (const InputMouseSample& Sample : MouseSamples)
-        {
-            Sum += Sample.DeltaX;
-        }
-        return Sum;
+        return SumOf(MouseSamples, &InputMouseSample::DeltaX);
     }
 
     int32 InputSlice::MouseDeltaY() const
     {
-        int32 Sum = 0;
-        for (const InputMouseSample& Sample : MouseSamples)
-        {
-            Sum += Sample.DeltaY;
-        }
-        return Sum;
+        return SumOf(MouseSamples, &InputMouseSample::DeltaY);
     }
 
     uint32 InputSlice::PressCount(const InputKey t_Key) const

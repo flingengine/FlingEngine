@@ -33,6 +33,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 
 namespace Fling
 {
@@ -110,7 +111,9 @@ namespace Fling
         {
             const String Folder = FlingPaths::ResolveProjectPath(m_Options.LocGather);
             std::error_code Error;
-            std::vector<GatheredEntry> Entries;
+            // The directory order differs between machines, and the first use of a key gives its source text.
+            // Keyed by the path with '/', so that Windows has the same order
+            std::map<std::u8string, std::filesystem::path> Sources;
             for (auto It = std::filesystem::recursive_directory_iterator(PathFromUtf8(Folder), Error);
                  !Error && It != std::filesystem::recursive_directory_iterator();
                  It.increment(Error))
@@ -121,9 +124,15 @@ namespace Fling
                 {
                     continue;
                 }
-                std::ifstream File(It->path(), std::ios::binary);
+                Sources.emplace(It->path().lexically_relative(PathFromUtf8(Folder)).generic_u8string(), It->path());
+            }
+
+            std::vector<GatheredEntry> Entries;
+            for (const auto& [Relative, Path] : Sources)
+            {
+                const String Location = PathToUtf8(Path.lexically_relative(PathFromUtf8(Folder)));
+                std::ifstream File(Path, std::ios::binary);
                 const String Code((std::istreambuf_iterator<char>(File)), std::istreambuf_iterator<char>());
-                const String Location = PathToUtf8(std::filesystem::relative(It->path(), PathFromUtf8(Folder), Error));
                 for (GatheredEntry& Entry : Localization::GatherFromCode(Code, Location))
                 {
                     Entries.push_back(std::move(Entry));
@@ -416,10 +425,24 @@ namespace Fling
         // missing) runs the step on the game thread. The result is the same either way.
         PhysicsSettings InitialPhysicsSettings;
         InitialPhysicsSettings.m_WorkerThreadCount =
-            static_cast<uint32>(std::max(FlingConfig::GetInt("Physics", "WorkerThreads"), 0));
-        F_LOG_TRACE("Physics provider: {} ({} worker threads)",
+            static_cast<uint32>(Math::Max(FlingConfig::GetInt("Physics", "WorkerThreads"), 0));
+        // [Physics] MaxContactConstraints: the most pairs of touching bodies in a step
+        const int32 MaxContacts =
+            FlingConfig::GetInt("Physics", "MaxContactConstraints", static_cast<int32>(DefaultMaxContactConstraints));
+        if (MaxContacts > 0)
+        {
+            InitialPhysicsSettings.m_MaxContactConstraints = static_cast<uint32>(MaxContacts);
+        }
+        else
+        {
+            F_LOG_WARN("[Physics] MaxContactConstraints must be more than 0, not {}. Using {}",
+                       MaxContacts,
+                       DefaultMaxContactConstraints);
+        }
+        F_LOG_TRACE("Physics provider: {} ({} worker threads, at most {} contact constraints)",
                     PhysicsProviderToUse->GetName(),
-                    InitialPhysicsSettings.m_WorkerThreadCount);
+                    InitialPhysicsSettings.m_WorkerThreadCount,
+                    InitialPhysicsSettings.m_MaxContactConstraints);
 
         // The physics scene is in the registry context, so a level load (registry.reset) keeps it
         Physics::InitWorld(Storage, PhysicsProviderToUse, InitialPhysicsSettings);
@@ -1110,8 +1133,15 @@ namespace Fling
             // No frame is drawn from here on: a screenshot request still waiting fails, so its caller hears back
             Screenshot::FailPending("the engine shut down before the next frame was drawn");
 
-            // The game thread has joined: a dump that it made after the last frame is here now
+            // The game thread has joined: the ledger rows and dumps that it made after the last frame are here now
+            DumpNewTicks();
             WriteStateDumps();
+            // A script must not read a cut-off tick dump as a full one
+            if (m_DumpTicksFile && !*m_DumpTicksFile && t_Code == ExitCode::Success)
+            {
+                F_LOG_ERROR("--dump-ticks: cannot write {}", FlingPaths::ResolveProjectPath(m_Options.DumpTicks));
+                t_Code = ExitCode::Failure;
+            }
             if (!m_Options.DumpState.empty() && t_Code == ExitCode::Success)
             {
                 bool bDumpsOk = m_StateDumpsFailed == 0;
@@ -1153,6 +1183,10 @@ namespace Fling
                 else
                 {
                     F_LOG_ERROR("Cannot save input recording to {}: {}", RecordPath, Recorder.GetLastError());
+                    if (t_Code == ExitCode::Success)
+                    {
+                        t_Code = ExitCode::Failure;
+                    }
                 }
             }
 #endif

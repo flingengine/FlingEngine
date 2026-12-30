@@ -8,7 +8,7 @@ include(Catch)
 
 # One Catch2 executable per module that owns tests. Each links Catch2 and only
 # that module; public dependencies come along transitively. An empty folder
-# adds no target, so a module with no real tests (Editor) stays out. Graphics
+# adds no target, so a module with no real tests stays out. Graphics
 # tests use no GPU: they test the CPU side of the renderer.
 # Extra libraries after MODULE are linked too (for example the physics provider).
 function( fling_add_module_tests MODULE )
@@ -56,6 +56,21 @@ fling_add_module_tests( Core )
 target_compile_definitions( CoreTests PRIVATE "FLING_TEST_CMAKE=\"${CMAKE_COMMAND}\"" )
 fling_add_module_tests( Resources )
 fling_add_module_tests( Engine )
+
+# FlingProf is a program, not a module: its tests run it on captures that they write.
+if( TARGET FlingProf )
+	add_executable( FlingProfTests "${CMAKE_CURRENT_SOURCE_DIR}/FlingProf/FlingProfTests.cpp" )
+	fling_configure_target( FlingProfTests )
+	fling_set_bin_output( FlingProfTests )
+	target_include_directories( FlingProfTests PRIVATE "${FLING_ROOT_DIR}/FlingEngine/Core/src" )
+	target_compile_definitions( FlingProfTests PRIVATE "FLING_TEST_FLINGPROF=\"$<TARGET_FILE:FlingProf>\"" )
+	target_link_libraries( FlingProfTests PRIVATE Catch2::Catch2WithMain Fling::Core )
+	add_dependencies( FlingProfTests FlingProf )
+	catch_discover_tests( FlingProfTests
+		DISCOVERY_MODE PRE_TEST
+		WORKING_DIRECTORY "${FLING_ROOT_DIR}"
+	)
+endif()
 
 # Tests of an example game system, not of the engine: the Sandbox look camera
 # (Plans/improve-input.md, late look) and stasis (Docs/tutorial-systems-and-camera.md).
@@ -130,6 +145,10 @@ fling_add_shader_binding_check( TextureForBuffer )
 fling_add_shader_binding_check( BufferForTexture )
 fling_add_module_tests( Physics Fling::DefaultPhysicsProvider )
 fling_add_module_tests( Application )
+if( WITH_EDITOR_FLAG )
+	# The editor panels with ImGui input, no window and no renderer
+	fling_add_module_tests( Editor )
+endif()
 
 # Module isolation tests. Each one builds IsolationCheck.cpp with one header,
 # linked against one module only:
@@ -225,7 +244,7 @@ if( WITH_CRASH_HANDLER_FLAG )
 	fling_set_bin_output( CrashProbe )
 	target_link_libraries( CrashProbe PRIVATE Fling::Core )
 
-	foreach( _mode abort assert segv throw )
+	foreach( _mode abort assert segv overflow thread-overflow throw )
 		add_test( NAME "Unattended crash: ${_mode}"
 			COMMAND ${CMAKE_COMMAND}
 				-DPROBE=$<TARGET_FILE:CrashProbe>

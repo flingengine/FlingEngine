@@ -368,7 +368,8 @@ TEST_CASE("Input watermark: with a writer thread, each tick takes exactly the me
         {
             PendingInputReader Reader(Handler);
             InputSlice Pending;
-            while (!TicksDone.load(std::memory_order_acquire))
+            // At least once: the ticks can all end before this thread gets a processor
+            do
             {
                 const uint64 Cut = PublishedCut.load(std::memory_order_acquire);
                 Reader.Read(Cut, Pending);
@@ -385,7 +386,7 @@ TEST_CASE("Input watermark: with a writer thread, each tick takes exactly the me
                     }
                 }
                 PendingReads.fetch_add(1);
-            }
+            } while (!TicksDone.load(std::memory_order_acquire));
         });
 
     TickInput Tick;

@@ -7,6 +7,7 @@
 #include "GraphicsHelpers.h"
 #include "Logger.h"
 #include "LogicalDevice.h"
+#include "MathUtils.h"
 #include "PhyscialDevice.h"
 #include "ResourceManager.h"
 #include "Strings/String.h"
@@ -51,12 +52,16 @@ namespace Fling
 
         m_Width = static_cast<uint32>(Width);
         m_Height = static_cast<uint32>(Height);
-        m_MipLevels = static_cast<uint32>(std::floor(std::log2(std::max(m_Width, m_Height)))) + 1;
 
+        // A file that does not decode gives one magenta pixel: Vulkan has no image of size 0
+        stbi_uc ErrorPixel[4] = {255, 0, 255, 255};
         if (!m_PixelData)
         {
             F_LOG_ERROR("Failed to load image file: {}", Filepath);
+            m_Width = 1;
+            m_Height = 1;
         }
+        m_MipLevels = static_cast<uint32>(std::floor(std::log2(Math::Max(m_Width, m_Height)))) + 1;
 
         GraphicsHelpers::CreateVkImage(VulkanApp::Get().GetLogicalDevice()->GetVkDevice(),
                                        m_Width,
@@ -78,7 +83,7 @@ namespace Fling
         Buffer StagingBuffer(ImageSize,
                              VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                             m_PixelData);
+                             m_PixelData ? m_PixelData : ErrorPixel);
 
         // Transition and copy the image layout to the staging buffer
         GraphicsHelpers::TransitionImageLayout(m_vVkImage,

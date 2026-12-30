@@ -245,6 +245,10 @@ namespace Fling
         void (*Emplace)(EntityStorage&, Entity, FillFn fill) = nullptr;
         void (*Remove)(EntityStorage&, Entity) = nullptr;
 
+        /** Enableable types only (ComponentStorage::Enableable), null for the others: is the entity's component on? */
+        bool (*IsEnabled)(const EntityStorage&, Entity) = nullptr;
+        void (*SetEnabled)(EntityStorage&, Entity, bool enabled) = nullptr;
+
         void* (*GetSingleton)(EntityStorage&) = nullptr;
         const void* (*GetSingletonConst)(const EntityStorage&) = nullptr;
         /** Make a default singleton, run fill on it, then set it (replacing any that exists). */
@@ -351,7 +355,7 @@ namespace Fling
     {
         /** The byte offset of a data member in its class. No C is constructed: the address is only measured. */
         template <typename C, typename M>
-        size_t MemberOffset(M C::* member)
+        size_t MemberOffset(M C::*member)
         {
             alignas(C) static unsigned char storage[sizeof(C)];
             const C* object = reinterpret_cast<const C*>(storage);
@@ -398,7 +402,7 @@ namespace Fling
 
         /** A field. The member must belong to T, or the call does not compile. */
         template <typename M>
-        FieldBuilder Field(const char* name, M T::* member)
+        FieldBuilder Field(const char* name, M T::*member)
         {
             return FieldAt<M>(name, Detail::MemberOffset(member));
         }
@@ -408,7 +412,7 @@ namespace Fling
          * Field("yaw", &LookCamera::View, &LookView::Yaw).
          */
         template <typename S, typename M>
-        FieldBuilder Field(const char* name, S T::* outer, M S::* inner)
+        FieldBuilder Field(const char* name, S T::*outer, M S::*inner)
         {
             return FieldAt<M>(name, Detail::MemberOffset(outer) + Detail::MemberOffset(inner));
         }

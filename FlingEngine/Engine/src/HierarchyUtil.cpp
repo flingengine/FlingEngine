@@ -24,10 +24,13 @@ namespace Fling::HierarchyUtil
 
         void AddToChildren(EntityStorage& t_Storage, const Entity t_Parent, const Entity t_Child)
         {
+            // Sorted, not in attach order: a rebuild cannot know that order, and the order of this
+            // list sets the order of DestroySubtree, so the handles that Create gives next
             std::vector<Entity>& List = t_Storage.GetOrAdd<Children>(t_Parent).Value;
-            if (std::find(List.begin(), List.end(), t_Child) == List.end())
+            const auto At = std::lower_bound(List.begin(), List.end(), t_Child);
+            if (At == List.end() || *At != t_Child)
             {
-                List.push_back(t_Child);
+                List.insert(At, t_Child);
             }
         }
     } // namespace

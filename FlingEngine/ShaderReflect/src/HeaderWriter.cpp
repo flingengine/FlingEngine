@@ -346,11 +346,16 @@ namespace Fling::ShaderReflect
                 }
             }
 
-            void WritePadding(const uint32 t_From, const uint32 t_To, uint32& t_InOutCount)
+            void WritePadding(const uint32 t_From, const uint32 t_To, uint32& t_InOutCount, const auto& t_HasField)
             {
                 if (t_To > t_From)
                 {
                     const uint32 Words = (t_To - t_From) / 4;
+                    // The shader can have a member with such a name
+                    while (t_HasField("_pad" + Number(t_InOutCount)))
+                    {
+                        ++t_InOutCount;
+                    }
                     Line("        uint32 _pad" + Number(t_InOutCount++) + "[" + Number(Words) + "] = {};");
                 }
             }
@@ -370,7 +375,7 @@ namespace Fling::ShaderReflect
                 for (const ShaderMember& Member : t_Struct.Members)
                 {
                     CheckMember(t_Struct, Member);
-                    WritePadding(End, Member.Offset, Pads);
+                    WritePadding(End, Member.Offset, Pads, HasField);
                     const String Type = Member.Type.Kind == ScalarKind::Struct ? StructType(Member.StructName, HasField)
                                                                                : CppType(Member.Type);
                     const bool bArray = Member.ArrayStride != 0;
@@ -378,7 +383,7 @@ namespace Fling::ShaderReflect
                          (bArray ? "[" + Number(Member.ArrayCount) + "]" : String()) + " = {};");
                     End = Member.Offset + (bArray ? Member.ArrayStride * Member.ArrayCount : Member.Size);
                 }
-                WritePadding(End, t_Struct.Size, Pads);
+                WritePadding(End, t_Struct.Size, Pads, HasField);
                 Line("    };");
                 for (const ShaderMember& Member : t_Struct.Members)
                 {

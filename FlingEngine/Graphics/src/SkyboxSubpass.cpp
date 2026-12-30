@@ -1,6 +1,7 @@
 #include "CommandBuffer.h"
 #include "Cubemap.h"
 #include "FirstPersonCamera.h"
+#include "FrameSync.h"
 #include "LogicalDevice.h"
 #include "SkyboxSubpass.h"
 #include "SwapChain.h"
@@ -24,7 +25,8 @@ namespace Fling
     {
         assert(m_GlobalRenderPass != VK_NULL_HANDLE && m_Camera && m_Cubemap && m_Cubemap->IsValid());
 
-        m_UboBuffers.resize(m_SwapChain->GetImageCount());
+        // One per frame slot, not per swap chain image: a new swap chain can have more images
+        m_UboBuffers.resize(FrameSync::FramesInFlight);
         for (auto& Buf : m_UboBuffers)
         {
             Buf = std::make_unique<TypedBuffer<Sky::UBO>>(1,
@@ -50,9 +52,9 @@ namespace Fling
         const glm::mat4 ViewRotation = glm::mat4(glm::mat3(m_Camera->GetViewMatrix()));
 
         // The inverse of projection * view, with the camera translation removed
-        m_UboBuffers[t_ActiveFrameInFlight]->Mapped()->invViewProjection = glm::inverse(Projection * ViewRotation);
+        m_UboBuffers[FrameSync::Slot()]->Mapped()->invViewProjection = glm::inverse(Projection * ViewRotation);
 
-        m_Program->BindSet(t_CmdBuf.GetHandle(), m_DescriptorSets[t_ActiveFrameInFlight]);
+        m_Program->BindSet(t_CmdBuf.GetHandle(), m_DescriptorSets[FrameSync::Slot()]);
         m_GraphicsPipeline->Bind(t_CmdBuf.GetHandle());
 
         // One full screen triangle. The vertex shader makes the positions from gl_VertexIndex.
@@ -63,7 +65,7 @@ namespace Fling
     {
         if (m_DescriptorSets.empty())
         {
-            m_DescriptorSets = AllocateSets(static_cast<uint32>(m_SwapChain->GetImageCount()));
+            m_DescriptorSets = AllocateSets(FrameSync::FramesInFlight);
         }
         for (size_t i = 0; i < m_DescriptorSets.size(); ++i)
         {

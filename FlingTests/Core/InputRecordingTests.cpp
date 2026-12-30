@@ -437,6 +437,20 @@ TEST_CASE("InputRecording write and parse round trip", "[Input][Recording]")
     CHECK(std::count(Text.begin(), Text.end(), '\n') == static_cast<long>(1 + Recording.Messages.size()));
 }
 
+TEST_CASE("InputRecording can read back a device with no type", "[Input][Recording]")
+{
+    // InputDeviceInfo has the type Unknown until code sets one, for example for a virtual device
+    InputRecording Recording;
+    InputRecordingDevice Device;
+    Device.Id = 1;
+    Recording.Devices = {Device};
+
+    const InputRecording Parsed = MustParse(WriteInputRecording(Recording));
+
+    REQUIRE(Parsed.Devices.size() == 1);
+    CHECK(Parsed.Devices[0].Info.Type == InputDeviceType::Virtual);
+}
+
 TEST_CASE("Input recordings keep per-tick cuts, and old files load without them", "[time][InputRecording]")
 {
     InputRecording Recording;

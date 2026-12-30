@@ -38,7 +38,7 @@ namespace Fling
             {
                 return;
             }
-            const std::chrono::microseconds Wait(m_Random() % (m_MaxMicroseconds + 1));
+            const std::chrono::microseconds Wait(m_Random() % (uint64{m_MaxMicroseconds} + 1));
             if (Wait >= std::chrono::milliseconds(1))
             {
                 std::this_thread::sleep_for(Wait);

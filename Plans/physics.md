@@ -68,7 +68,7 @@ PhysicsProvider / PhysicsScene interface (uses no EnTT and no library types)
   `value * tick delta time`. The momentum that they add is then the same at any
   frame rate and with any number of steps.
 - **Rollback**: `Physics::SaveState` and `Physics::RestoreState` save and restore
-  the scene and its step count. After a restore, every body is written back,
+  the scene, its step count, and the requests that wait for a step. After a restore, every body is written back,
   including sleeping bodies. The entities and their components are saved by the
   caller (the ECS snapshot), not by physics.
 
@@ -98,6 +98,12 @@ Physics Worker 1..N:                                       └─ run jobs ─�
   (`PhysicsSettings::m_WorkerThreadCount`, read by `InitWorld`). 0, the default,
   runs every job on the game thread. Each scene owns its workers, and they stop
   when the scene is destroyed.
+- **Contact limit**: `[Physics] MaxContactConstraints` in `Config/EngineConf.ini`
+  (`PhysicsSettings::m_MaxContactConstraints`, read by `InitWorld`), 10240 by
+  default. A step with more pairs of touching bodies ignores some of them and logs
+  a warning. Which ones can depend on the worker threads, so the result is then
+  not deterministic: raise the limit, to the same value on every machine. A debug
+  build stops at an assert in Jolt instead. The provider's step memory follows the limit.
 - **Same result for any count.** Jolt's results do not depend on how its jobs are
   scheduled. Jolt calls the contact listener from its workers in any order, so
   the Physics module sorts the contacts by entity pair before it fills
@@ -137,7 +143,7 @@ Physics Worker 1..N:                                       └─ run jobs ─�
 | Provider | Deterministic | Cross-platform | Save/restore | Contact impulse | Worker threads | Notes |
 |---|---|---|---|---|---|---|
 | Jolt (default) | yes | yes (`CROSS_PLATFORM_DETERMINISTIC`) | yes | no | yes | No rolling friction |
-| Bullet | yes (same build) | no | no | yes | no | SIMD only on MSVC |
+| Bullet | yes (same build) | no | no | yes | no | Scalar solver, so that the CPU does not change the result |
 | Null | yes | yes | no | no | no | Nothing moves |
 
 ## Selecting a provider
