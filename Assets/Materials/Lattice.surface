@@ -1,0 +1,21 @@
+// Bars with holes between them. An example of a surface that leaves out pixels (Skills/shaders.md): its shadow has
+// the holes too.
+#pragma fling alpha_cutoff 0.5
+
+layout(set = 1, binding = 0) uniform Params
+{
+    vec3 color;
+    // Bars across one face
+    float bars;
+    // The part of each cell that the bar takes
+    float width;
+} params;
+
+void Surface(in SurfaceInput i, inout SurfaceOutput o)
+{
+    const vec2 cell = fract(i.UV * params.bars);
+    o.Alpha = cell.x < params.width || cell.y < params.width ? 1.0 : 0.0;
+    o.Albedo = params.color;
+    o.Metal = 1.0;
+    o.Roughness = 0.45;
+}

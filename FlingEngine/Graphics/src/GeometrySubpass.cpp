@@ -8,12 +8,15 @@
 #include "Lighting/DirectionalLight.hpp"
 #include "Lighting/PointLight.hpp"
 #include "LogicalDevice.h"
+#include "Model.h"
 #include "OffscreenSubpass.h"
 #include "PhyscialDevice.h"
+#include "Profiler.h"
 #include "SwapChain.h"
 #include "VulkanApp.h"
 #include "VulkanAppState.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 
@@ -64,7 +67,7 @@ namespace Fling
                 std::make_unique<TypedBuffer<Lit::LightingData>>(1, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, HostVisible));
             m_LightingUboBuffers.back()->MapMemory();
             m_CameraUboBuffers.push_back(
-                std::make_unique<TypedBuffer<Lit::UBO>>(1, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, HostVisible));
+                std::make_unique<TypedBuffer<Lit::FlingCamera>>(1, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, HostVisible));
             m_CameraUboBuffers.back()->MapMemory();
             m_ShadowUboBuffers.push_back(
                 std::make_unique<TypedBuffer<Lit::ShadowData>>(1, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, HostVisible));
@@ -72,7 +75,13 @@ namespace Fling
         }
     }
 
-    GeometrySubpass::~GeometrySubpass() = default;
+    GeometrySubpass::~GeometrySubpass()
+    {
+        for (const auto& [Key, Each] : m_LightSets)
+        {
+            vkDestroyDescriptorPool(m_Device->GetVkDevice(), Each.Pool, nullptr);
+        }
+    }
 
     void GeometrySubpass::Draw(CommandBuffer& t_CmdBuf,
                                uint32 t_ActiveFrameInFlight,
@@ -82,7 +91,7 @@ namespace Fling
         UpdateLightingUBO(t_Snapshot, FrameSync::Slot());
         UpdateShadowUBO(FrameSync::Slot());
 
-        Lit::UBO Camera;
+        Lit::FlingCamera Camera;
         Camera.projection = m_Camera->GetProjectionMatrix();
         Camera.modelview = m_Camera->GetViewMatrix();
         Camera.camPos = glm::vec4(m_Camera->GetPosition(), 1.0f);
@@ -92,6 +101,99 @@ namespace Fling
         m_Program->BindSet(t_CmdBuf.GetHandle(), m_DescriptorSets[FrameSync::Slot()]);
         m_GraphicsPipeline->Bind(t_CmdBuf.GetHandle());
         vkCmdDraw(t_CmdBuf.GetHandle(), 3, 1, 0, 0);
+
+        DrawTransparents(t_CmdBuf.GetHandle());
+    }
+
+    void GeometrySubpass::DrawTransparents(const VkCommandBuffer t_Cmd)
+    {
+        const std::vector<TransparentDraw>& Meshes = m_Offscreen->GetTransparents();
+        FLING_PROFILE_COUNTER("Render.TransparentMeshes", Meshes.size());
+
+        // From far to near. Equal distances go by the key of the mesh, so a picture does not flicker
+        const glm::vec3 Eye = m_Camera->GetPosition();
+        std::vector<std::pair<float, const TransparentDraw*>> Order;
+        Order.reserve(Meshes.size());
+        for (const TransparentDraw& Each : Meshes)
+        {
+            const glm::vec3 To = Each.Center - Eye;
+            Order.emplace_back(glm::dot(To, To), &Each);
+        }
+        std::ranges::sort(Order,
+                          [](const auto& a, const auto& b)
+                          { return a.first != b.first ? a.first > b.first : a.second->Key < b.second->Key; });
+
+        for (const auto& [Distance, Draw] : Order)
+        {
+            const Surface* Look = Draw->Look;
+            Look->Pipeline->Bind(t_Cmd);
+            // View 0 is the camera
+            Look->Program->Push(t_Cmd, Shaders::Materials::Default::FlingPass{.view = 0});
+            Look->Program->BindSet(t_Cmd, Draw->MeshSet);
+            if (Draw->MaterialSet != VK_NULL_HANDLE)
+            {
+                Look->Program->BindSet(t_Cmd, Draw->MaterialSet, 1);
+            }
+            Look->Program->BindSet(t_Cmd, LightSetFor(Look->Program, FrameSync::Slot()), 2);
+            const VkBuffer Vertices = Draw->Mesh->GetVertexBuffer()->GetVkBuffer();
+            const VkDeviceSize Offset = 0;
+            vkCmdBindVertexBuffers(t_Cmd, 0, 1, &Vertices, &Offset);
+            vkCmdBindIndexBuffer(t_Cmd, Draw->Mesh->GetIndexBuffer()->GetVkBuffer(), 0, Draw->Mesh->GetIndexType());
+            vkCmdDrawIndexed(t_Cmd, Draw->Mesh->GetIndexCount(), 1, 0, 0, 0);
+        }
+    }
+
+    void GeometrySubpass::WriteLights(const ShaderProgram& t_Program,
+                                      const VkDescriptorSet t_Set,
+                                      const uint32 t_SetIndex,
+                                      const size_t t_Slot) const
+    {
+        const ShadowPass& Shadows = m_Offscreen->GetShadowPass();
+        auto ShadowMap = [&](const VkImageView t_View)
+        {
+            return SampledRef(Shadows.GetSampler(), t_View, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
+        };
+        DescriptorWriter Writer;
+        for (const ShaderBinding& Each : t_Program.GetDesc().BindingsOf(t_SetIndex))
+        {
+            if (Each.Name == "flingLights")
+            {
+                Writer.Add(Each.Binding, UniformRef<Lit::LightingData>(*m_LightingUboBuffers[t_Slot]));
+            }
+            else if (Each.Name == "flingCamera")
+            {
+                Writer.Add(Each.Binding, UniformRef<Lit::FlingCamera>(*m_CameraUboBuffers[t_Slot]));
+            }
+            else if (Each.Name == "flingShadows")
+            {
+                Writer.Add(Each.Binding, UniformRef<Lit::ShadowData>(*m_ShadowUboBuffers[t_Slot]));
+            }
+            else if (Each.Name == "flingCascadeMap")
+            {
+                Writer.Add(Each.Binding, ShadowMap(Shadows.GetCascadeView()));
+            }
+            else if (Each.Name == "flingPointMap")
+            {
+                Writer.Add(Each.Binding, ShadowMap(Shadows.GetPointView()));
+            }
+        }
+        Writer.Flush(m_Device->GetVkDevice(), t_Set);
+    }
+
+    VkDescriptorSet GeometrySubpass::LightSetFor(const std::shared_ptr<ShaderProgram>& t_Program, const size_t t_Slot)
+    {
+        LightSets& Out = m_LightSets[t_Program.get()];
+        if (!Out.Program)
+        {
+            Out.Program = t_Program;
+            Out.Pool = t_Program->CreatePool(FrameSync::FramesInFlight, 2);
+            for (uint32 i = 0; i < FrameSync::FramesInFlight; ++i)
+            {
+                Out.Sets.push_back(t_Program->AllocateSet(Out.Pool, 2));
+                WriteLights(*t_Program, Out.Sets.back(), 2, i);
+            }
+        }
+        return Out.Sets[t_Slot];
     }
 
     void GeometrySubpass::CreateDescriptorSets()
@@ -108,24 +210,23 @@ namespace Fling
             return SampledRef(m_OffscreenFrameBuf->GetSamplerHandle(),
                               m_OffscreenFrameBuf->GetAttachmentAtIndex(t_Index)->GetViewHandle());
         };
-        const ShadowPass& Shadows = m_Offscreen->GetShadowPass();
-        auto ShadowMap = [&](const VkImageView t_View)
-        {
-            return SampledRef(Shadows.GetSampler(), t_View, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
-        };
         for (size_t i = 0; i < m_DescriptorSets.size(); ++i)
         {
-            m_Program->Write(m_DescriptorSets[i],
-                             Lit::Bindings{.samplerposition = Attachment(0),
-                                           .samplerNormal = Attachment(1),
-                                           .samplerAlbedo = Attachment(2),
-                                           .samplerMetalRoughness = Attachment(3),
-                                           .samplerEmissive = Attachment(OffscreenSubpass::EmissiveAttachment),
-                                           .lights = *m_LightingUboBuffers[i],
-                                           .ubo = *m_CameraUboBuffers[i],
-                                           .shadows = *m_ShadowUboBuffers[i],
-                                           .samplerCascadeShadows = ShadowMap(Shadows.GetCascadeView()),
-                                           .samplerPointShadows = ShadowMap(Shadows.GetPointView())});
+            const VkDescriptorSet Set = m_DescriptorSets[i];
+            m_Program->WriteOne(Set, Lit::Ids::samplerposition, Attachment(0));
+            m_Program->WriteOne(Set, Lit::Ids::samplerNormal, Attachment(1));
+            m_Program->WriteOne(Set, Lit::Ids::samplerAlbedo, Attachment(2));
+            m_Program->WriteOne(Set, Lit::Ids::samplerMetalRoughness, Attachment(3));
+            m_Program->WriteOne(Set, Lit::Ids::samplerEmissive, Attachment(OffscreenSubpass::EmissiveAttachment));
+            WriteLights(*m_Program, Set, 0, i);
+        }
+        // After a resize the shadow maps are new. The device is idle then
+        for (const auto& [Key, Each] : m_LightSets)
+        {
+            for (size_t i = 0; i < Each.Sets.size(); ++i)
+            {
+                WriteLights(*Each.Program, Each.Sets[i], 2, i);
+            }
         }
     }
 

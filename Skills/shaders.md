@@ -45,8 +45,8 @@ A `.mat` file names the surface and gives the values. Many can share one surface
 ```
 
 - `SurfaceInput`: `UV`, `WorldPos`, `Normal` (length 1), `Color` (of the vertex), `Time` (seconds).
-- `SurfaceOutput`: `Albedo` (white), `Normal` (of the shape), `Metal` (0), `Roughness` (0.5), `Emissive` (black). Set
-  only what you need.
+- `SurfaceOutput`: `Albedo` (white), `Normal` (of the shape), `Metal` (0), `Roughness` (0.5), `Emissive` (black),
+  `Alpha` (1). Set only what you need.
 - `PerturbNormal(i, texel * 2.0 - 1.0)` turns a normal map into a world normal.
 - Your resources go in **set 1**: at most one uniform block, and `sampler2D` textures. Set 0, and names that start with
   `fling`, are the engine's.
@@ -60,9 +60,18 @@ A `.mat` file names the surface and gives the values. Many can share one surface
 - Colors are linear. A color texture is converted from sRGB when the surface reads it. A texture with `normal`,
   `metal`, `rough`, `height`, `mask`, `occlusion` in its name, or named `ao`, is data and is read as it is. The `.mat`
   file can say otherwise: `"colorSpace": { "flow": "linear" }`.
-- Limits: opaque only.
 
 Examples: `Rust.surface`, `Wave.surface` and `Lava.surface` in `Assets/Materials/`, shown in `Assets/Levels/SurfaceTest.json`.
+
+### Transparent and cutout
+
+`#pragma fling transparent` draws the surface after the opaque meshes, from far to near, blended by `o.Alpha` (glass,
+water). `#pragma fling alpha_cutoff 0.5` leaves out the pixels with `o.Alpha` below 0.5 (leaves, fences), and its shadow
+has the same holes. Examples: `Glass.surface` and `Lattice.surface`, shown in `Assets/Levels/TransparencyTest.json`.
+
+A transparent surface has limits: it casts no shadow, its `Emissive` does not glow, and each mesh is sorted as a whole,
+by the middle of its bounds. Its fragment shader also holds the engine's lighting code, so do not give your functions
+the names that `Assets/Shaders/Lighting/Scene.h` uses.
 
 ### Light and glow
 

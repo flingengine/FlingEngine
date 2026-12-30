@@ -226,6 +226,11 @@ namespace Fling
         /** For a surface: it can give light by itself (SurfaceSource::HasEmissive) */
         bool HasEmissive = false;
 
+        /** For a surface: it is drawn over what is behind it, after the lighting (#pragma fling transparent) */
+        bool IsTransparent = false;
+        /** For a surface: it leaves out pixels (#pragma fling alpha_cutoff), so its shadow needs its fragment stage */
+        bool IsCutout = false;
+
         /** The text of the file. The same input gives the same text on every platform. */
         RESOURCES_API String ToText() const;
 

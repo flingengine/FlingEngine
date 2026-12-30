@@ -247,6 +247,8 @@ namespace Fling
 
         m_UploadCmd = m_Uploader->Record();
 
+        GatherTransparents(t_Snapshot);
+
         // A command buffer of their own: this function runs inside the render pass of the frame, and the shadow maps
         // have render passes of their own
         m_ShadowCmd = nullptr;
@@ -357,7 +359,7 @@ namespace Fling
         }
         for (uint32 Slot = 0; Slot < m_GpuMeshes.size(); ++Slot)
         {
-            if (IsDrawable(m_GpuMeshes[Slot]))
+            if (HasResources(m_GpuMeshes[Slot]))
             {
                 SetCullBounds(Slot);
             }
@@ -436,7 +438,7 @@ namespace Fling
         for (size_t i = 0; i < t_Snapshot.Meshes.size() && i < m_ItemSlots.size(); ++i)
         {
             const GpuMesh& Mesh = m_GpuMeshes[m_ItemSlots[i]];
-            if (!IsDrawable(Mesh) || !Mesh.MeshMaterial->GetLight().IsOn())
+            if (!HasResources(Mesh) || !Mesh.MeshMaterial->GetLight().IsOn())
             {
                 continue;
             }
@@ -582,6 +584,33 @@ namespace Fling
         t_CmdBuf.EndLabel();
     }
 
+    void OffscreenSubpass::GatherTransparents(const RenderSnapshot& t_Snapshot)
+    {
+        m_Transparents.clear();
+        for (size_t i = 0; i < t_Snapshot.Meshes.size() && i < m_ItemSlots.size(); ++i)
+        {
+            const GpuMesh& Mesh = m_GpuMeshes[m_ItemSlots[i]];
+            if (!HasResources(Mesh) || !Mesh.Shading->GetSurface()->Transparent)
+            {
+                continue;
+            }
+            const Surface* Look = Mesh.Shading->GetSurface();
+            const glm::mat4 World = t_Snapshot.Meshes[i].ResolveWorld(t_Snapshot.BlendAlpha);
+            const Aabb& Bounds = Mesh.MeshModel->GetLocalBounds();
+            if (m_FrustumCulling && !m_View.Intersects(Bounds, World, Look->MaxOffset))
+            {
+                continue;
+            }
+            const glm::vec3 Local = Bounds.IsValid() ? (Bounds.Min + Bounds.Max) * 0.5f : glm::vec3(0.0f);
+            m_Transparents.push_back({Look,
+                                      Mesh.Set,
+                                      Mesh.Shading->GetSet(),
+                                      Mesh.MeshModel,
+                                      glm::vec3(World * glm::vec4(Local, 1.0f)),
+                                      t_Snapshot.Meshes[i].Key});
+        }
+    }
+
     void OffscreenSubpass::CullMeshes(const RenderSnapshot& t_Snapshot)
     {
         // A change of the visible set needs no new recording: WriteDrawCommands gives each
@@ -707,18 +736,19 @@ namespace Fling
             const MeshDrawItem& Item = t_Snapshot.Meshes[i];
             const uint32 Slot = m_ItemSlots[i];
             GpuMesh& Mesh = m_GpuMeshes[Slot];
-            if (!Mesh.Drawn || Mesh.Ubo == nullptr)
+            if (!Mesh.Drawn || Mesh.Ubo == nullptr || !HasResources(Mesh))
             {
                 continue;
             }
+            const bool bTransparent = Mesh.Shading->GetSurface()->Transparent;
             // A culled mesh keeps its last upload; its version shows that it is old when it is back in view. A mesh
             // outside the view can still throw a shadow
-            if (!m_Culler.IsVisible(Slot) && !(m_Shadows.Any() && Item.CastShadows))
+            if (!bTransparent && !m_Culler.IsVisible(Slot) && !(m_Shadows.Any() && Item.CastShadows))
             {
                 continue;
             }
-            // The cull shader makes the matrix of a mesh that moves between two ticks
-            if (bGpuBlend && Item.HasBlend)
+            // The cull shader makes the matrix of an opaque mesh that moves between two ticks
+            if (bGpuBlend && Item.HasBlend && !bTransparent)
             {
                 continue;
             }
@@ -729,8 +759,10 @@ namespace Fling
                 continue;
             }
 
+            // m_Worlds has no matrix for a mesh that the GPU blends
+            const glm::mat4 World = bGpuBlend && Item.HasBlend ? Item.ResolveWorld(t_Snapshot.BlendAlpha) : m_Worlds[i];
             std::memcpy(m_Uploader->Stage(*m_WorldBuffer, sizeof(glm::mat4) * Slot, sizeof(glm::mat4)),
-                        &m_Worlds[i],
+                        &World,
                         sizeof(glm::mat4));
             Mesh.UploadedVersion = Item.WorldVersion;
         }
@@ -993,7 +1025,8 @@ namespace Fling
 
         m_ShadowPass = std::make_unique<ShadowPass>(
             m_Device, ShadowResolution, PointShadowResolution, ShadowSetup::MaxPointShadows);
-        m_Surfaces->SetRenderPasses(RenderPass, m_ShadowPass->GetRenderPass());
+        m_Surfaces->SetRenderPasses(
+            {.GBuffer = RenderPass, .Shadow = m_ShadowPass->GetRenderPass(), .Scene = m_Targets->GetScenePass()});
     }
 
     void OffscreenSubpass::ResizeTargets()

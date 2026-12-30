@@ -275,6 +275,8 @@ namespace Fling
         Out.Set("source", StringView(ToHex(SourceHash)));
         Out.Set("maxOffset", MaxOffset);
         Out.Set("emissive", HasEmissive);
+        Out.Set("transparent", IsTransparent);
+        Out.Set("cutout", IsCutout);
         Out.Set("program", DescToJson(Desc));
         Json Hashes = Json::Array();
         for (const uint64 Hash : CodeHashes)
@@ -304,6 +306,8 @@ namespace Fling
             t_Out.SourceHash = FromHex(In.GetString("source"));
             t_Out.MaxOffset = In.GetFloat("maxOffset");
             t_Out.HasEmissive = In.GetBool("emissive");
+            t_Out.IsTransparent = In.GetBool("transparent");
+            t_Out.IsCutout = In.GetBool("cutout");
             if (t_Out.Desc.Stages.empty() || t_Out.CodeHashes.size() != t_Out.Desc.Stages.size() ||
                 t_Out.Desc.InterfaceHash() != FromHex(In.GetString("interface")))
             {

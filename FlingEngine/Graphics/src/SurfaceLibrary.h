@@ -20,9 +20,12 @@ namespace Fling
         /** The path of the .surface file, relative to the assets folder */
         String Name;
         std::shared_ptr<ShaderProgram> Program;
+        /** Draws into the G-buffer, or over the lit picture when Transparent */
         std::shared_ptr<GraphicsPipeline> Pipeline;
-        /** Draws the same shape into a shadow map: the vertex shader alone (ShadowPass) */
+        /** Draws the depth into a shadow map. Null when Transparent: it casts no shadow */
         std::shared_ptr<GraphicsPipeline> ShadowPipeline;
+        /** Lit and blended after the deferred pass (#pragma fling transparent) */
+        bool Transparent = false;
         /** How far it can move a vertex, in world units: culling grows the bounds of its meshes by this */
         float MaxOffset = 0.0f;
         /** True if it can give light by itself (SurfaceOutput.Emissive): the frame then needs GlowSubpass */
@@ -54,8 +57,16 @@ namespace Fling
                        const LogicalDevice* t_Device,
                        ShaderReloader* t_Reloader);
 
-        /** The render passes that the pipelines draw in: the G-buffer and a shadow map. Makes them all again. */
-        void SetRenderPasses(VkRenderPass t_GBuffer, VkRenderPass t_Shadow);
+        /** The render passes that the pipelines draw in: the G-buffer, a shadow map and the lit picture */
+        struct Passes
+        {
+            VkRenderPass GBuffer = VK_NULL_HANDLE;
+            VkRenderPass Shadow = VK_NULL_HANDLE;
+            VkRenderPass Scene = VK_NULL_HANDLE;
+        };
+
+        /** Makes every pipeline again */
+        void SetRenderPasses(const Passes& t_Passes);
 
         /** Get a surface, and load it the first time. Never null, and valid as long as this library. */
         const Surface* Get(StringView t_Name);
@@ -71,10 +82,14 @@ namespace Fling
         void ReleaseRetired();
 
         /**
-         * True if a surface has the engine's set 0 and writes the G-buffer as t_Default does. Everything in set 0 must
-         * be equal, stages included, so that one descriptor set works with every surface.
+         * True if a surface has the engine's set 0 and writes the G-buffer as t_Default does (a transparent one: one
+         * color). Everything in set 0 must be equal, stages included, so that one descriptor set works with every
+         * surface.
          */
-        static bool CheckInterface(const ProgramDesc& t_Default, const ProgramDesc& t_Surface, String& t_OutError);
+        static bool CheckInterface(const ProgramDesc& t_Default,
+                                   const ProgramDesc& t_Surface,
+                                   String& t_OutError,
+                                   bool t_Transparent = false);
 
     private:
         /** Read a surface from the compiled shader folder, or compile it (a development build). */
@@ -82,14 +97,16 @@ namespace Fling
 
         bool Use(Surface& t_Surface, const CompiledProgram& t_Program, String& t_OutError);
 
+        /** Keep the pipelines of a surface until no frame uses them */
+        void Retire(Surface& t_Surface);
+
         /** Make a surface look like the fallback surface */
         void UseFallback(Surface& t_Surface);
 
         std::shared_ptr<ShaderProgram> m_Default;
         const LogicalDevice* m_Device;
         ShaderReloader* m_Reloader;
-        VkRenderPass m_RenderPass = VK_NULL_HANDLE;
-        VkRenderPass m_ShadowRenderPass = VK_NULL_HANDLE;
+        Passes m_Passes;
         /** The map never moves its values */
         std::map<String, Surface, std::less<>> m_Surfaces;
         RetireList<std::shared_ptr<GraphicsPipeline>> m_Retired;

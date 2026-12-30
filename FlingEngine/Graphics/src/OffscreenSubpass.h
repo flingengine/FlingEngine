@@ -29,6 +29,18 @@ namespace Fling
 
     class ShaderReloader;
 
+    /** One mesh with a transparent surface in this frame, which GeometrySubpass draws */
+    struct TransparentDraw
+    {
+        const Surface* Look = nullptr;
+        /** Set 0, and set 1 of the material (null when it has none) */
+        VkDescriptorSet MeshSet = VK_NULL_HANDLE;
+        VkDescriptorSet MaterialSet = VK_NULL_HANDLE;
+        Model* Mesh = nullptr;
+        glm::vec3 Center{0.0f};
+        uint64 Key = 0;
+    };
+
     /**
      * Draws the meshes into the G-buffer. Each mesh is drawn with the surface of its material (Skills/shaders.md).
      * Every surface has the same descriptor set 0, which this pass makes for each mesh, and a set 1 with the values
@@ -55,6 +67,9 @@ namespace Fling
         const SceneTargets& GetTargets() const { return *m_Targets; }
 
         RenderStage Stage() const override { return RenderStage::Prepare; }
+
+        /** The meshes with a transparent surface that are in view. Made in Draw */
+        const std::vector<TransparentDraw>& GetTransparents() const { return m_Transparents; }
 
         const ShadowPass& GetShadowPass() const { return *m_ShadowPass; }
 
@@ -195,6 +210,17 @@ namespace Fling
         /** Draw the shadow maps into the frame's command buffer, after the meshes have their matrices */
         void RecordShadows(CommandBuffer& t_CmdBuf, const RenderSnapshot& t_Snapshot);
 
+        /** Make m_Transparents */
+        void GatherTransparents(const RenderSnapshot& t_Snapshot);
+
+        /** True if the mesh has what a draw of it needs */
+        static bool HasResources(const GpuMesh& t_Mesh)
+        {
+            // A model that did not load, or that has no triangle, has no buffers
+            return t_Mesh.Drawn && t_Mesh.MeshModel != nullptr && t_Mesh.MeshModel->GetVertexBuffer() != nullptr &&
+                   t_Mesh.Shading != nullptr && t_Mesh.Set != VK_NULL_HANDLE;
+        }
+
         /** Make m_EmissiveLights and m_LightReach */
         void MakeEmissiveLights(const RenderSnapshot& t_Snapshot);
 
@@ -223,12 +249,10 @@ namespace Fling
         /** Write each slot's indirect draw for this frame: its index count, and 1 instance if visible, else 0 */
         void WriteDrawCommands();
 
-        /** True if the pass records a draw for the mesh: the pass draws it and it has its GPU resources */
+        /** True if the pass records a G-buffer draw for the mesh: it has its GPU resources and is opaque */
         static bool IsDrawable(const GpuMesh& t_Mesh)
         {
-            // A model that did not load, or that has no triangle, has no buffers
-            return t_Mesh.Drawn && t_Mesh.MeshModel != nullptr && t_Mesh.MeshModel->GetVertexBuffer() != nullptr &&
-                   t_Mesh.Shading != nullptr && t_Mesh.Set != VK_NULL_HANDLE;
+            return HasResources(t_Mesh) && !t_Mesh.Shading->GetSurface()->Transparent;
         }
 
         /**
@@ -244,6 +268,7 @@ namespace Fling
         std::unique_ptr<ShadowPass> m_ShadowPass;
         ShadowSetup m_Shadows;
         bool m_ShadowsOn = true;
+        std::vector<TransparentDraw> m_Transparents;
 
         /** Sends the data that the CPU makes each frame to the GPU buffers of this pass and of the occlusion passes */
         std::unique_ptr<FrameUploader> m_Uploader;

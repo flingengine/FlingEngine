@@ -443,6 +443,20 @@ if( FLING_BUILD_TESTS )
                 TIMEOUT 600
             )
 
+            # Transparent and cutout surfaces are the same in every exec mode and with culling on or off
+            # (Sandbox/Tests/CheckTransparency.cmake)
+            add_test( NAME "Sandbox: offscreen transparency"
+                COMMAND ${CMAKE_COMMAND}
+                    -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}>
+                    -DROOT=${FLING_ROOT_DIR}
+                    -DOUT=${CMAKE_BINARY_DIR}/TestOutput/Transparency
+                    -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckTransparency.cmake"
+            )
+            set_tests_properties( "Sandbox: offscreen transparency" PROPERTIES
+                PASS_REGULAR_EXPRESSION "Transparent and cutout surfaces are the same in every exec mode"
+                TIMEOUT 600
+            )
+
             # --screenshot-blend: one blend point gives the same pixels in every exec mode and
             # at every frame rate (Sandbox/Tests/CheckBlendCaptures.cmake)
             add_test( NAME "Sandbox: offscreen blend points"

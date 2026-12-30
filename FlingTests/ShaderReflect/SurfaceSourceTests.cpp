@@ -175,6 +175,44 @@ TEST_CASE("The hash of a surface follows its text, not the line ends", "[shaders
     CHECK(Assemble(String(Moves) + " ").Source.Hash() != Other.Source.Hash());
 }
 
+TEST_CASE("A transparent surface and one with holes compile into their programs", "[shaders][surface]")
+{
+    const ProgramCompiler Compiler(FLING_GLSLANG_VALIDATOR, FLING_TEST_SHADER_SOURCE_DIR, "Logs/SurfaceSourceTests");
+    std::filesystem::create_directories("Logs/SurfaceSourceTests");
+    const String Body = "void Surface(in SurfaceInput i, inout SurfaceOutput o) { o.Alpha = i.UV.x; }\n";
+    const auto Compile = [&](const StringView t_Pragma, CompiledProgram& t_Out, String& t_OutError)
+    {
+        std::ofstream("Logs/SurfaceSourceTests/P.surface", std::ios::binary) << t_Pragma << Body;
+        return Compiler.CompileSurface("P.surface", t_Out, t_OutError);
+    };
+
+    String Error;
+    CompiledProgram Opaque;
+    REQUIRE(Compile("", Opaque, Error));
+    CHECK_FALSE(Opaque.File.IsTransparent);
+    CHECK_FALSE(Opaque.File.IsCutout);
+
+    CompiledProgram Glass;
+    REQUIRE(Compile("#pragma fling transparent\n", Glass, Error));
+    CHECK(Glass.File.IsTransparent);
+    CHECK(Glass.File.Desc.Outputs.size() == 1);
+
+    CompiledProgram Holes;
+    REQUIRE(Compile("#pragma fling alpha_cutoff 0.5\n", Holes, Error));
+    CHECK(Holes.File.IsCutout);
+    CHECK(Holes.File.Desc.Outputs == Opaque.File.Desc.Outputs);
+
+    CompiledProgram Wrong;
+    for (const char* Pragma : {"#pragma fling transparent\n#pragma fling alpha_cutoff 0.5\n",
+                               "#pragma fling alpha_cutoff\n",
+                               "#pragma fling alpha_cutoff 2\n",
+                               "#pragma fling transparent yes\n"})
+    {
+        INFO(Pragma);
+        CHECK_FALSE(Compile(Pragma, Wrong, Error));
+    }
+}
+
 TEST_CASE("A comment directly after a comment is also a comment", "[shaders][surface]")
 {
     const String Surface = "void Surface(in SurfaceInput i, inout SurfaceOutput o) {}\n";

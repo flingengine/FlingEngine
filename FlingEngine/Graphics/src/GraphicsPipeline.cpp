@@ -27,6 +27,13 @@ namespace Fling
         return Out;
     }
 
+    VkPipelineColorBlendAttachmentState PipelineState::PremultipliedBlend()
+    {
+        VkPipelineColorBlendAttachmentState Out = AlphaBlend();
+        Out.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        return Out;
+    }
+
     VkPipelineColorBlendAttachmentState PipelineState::ScreenBlend()
     {
         VkPipelineColorBlendAttachmentState Out = Opaque();

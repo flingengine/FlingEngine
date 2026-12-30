@@ -1,0 +1,236 @@
+{
+    "version": 1,
+    "title": "Transparency Test",
+    "entities": [
+        {
+            "name": "Floor",
+            "Transform": {
+                "position": [
+                    0,
+                    -1.5,
+                    -8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    20,
+                    0.1,
+                    20
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Cobblestone.mat"
+            },
+            "RigidBody": {
+                "mass": 0.0,
+                "friction": 0.8
+            },
+            "Collider": {
+                "shape": "box"
+            }
+        },
+        {
+            "name": "Sun",
+            "Transform": {
+                "position": [
+                    0,
+                    10,
+                    0
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "DirectionalLight": {
+                "color": [
+                    1,
+                    1,
+                    1,
+                    1
+                ],
+                "direction": [
+                    0.4,
+                    -1,
+                    -0.6,
+                    1
+                ],
+                "intensity": 1.2
+            }
+        },
+        {
+            "name": "Fill light",
+            "Transform": {
+                "position": [
+                    0,
+                    2,
+                    -4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.9,
+                    0.8,
+                    1
+                ],
+                "intensity": 2.0,
+                "range": 12.0
+            }
+        },
+        {
+            "name": "Metal sphere",
+            "Transform": {
+                "position": [
+                    -2.3,
+                    -0.5,
+                    -7.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/Bronze.mat"
+            }
+        },
+        {
+            "name": "Glass sphere",
+            "Transform": {
+                "position": [
+                    -1.5,
+                    -0.5,
+                    -5.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/Glass.mat"
+            }
+        },
+        {
+            "name": "Wood cube",
+            "Transform": {
+                "position": [
+                    0.0,
+                    -0.8,
+                    -7.5
+                ],
+                "rotation": [
+                    0,
+                    30,
+                    0
+                ],
+                "scale": [
+                    1.2,
+                    1.2,
+                    1.2
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Wood.mat"
+            }
+        },
+        {
+            "name": "Glass cube",
+            "Transform": {
+                "position": [
+                    0.4,
+                    3.0,
+                    -5.8
+                ],
+                "rotation": [
+                    0,
+                    20,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Glass.mat"
+            },
+            "RigidBody": {
+                "mass": 1.0,
+                "friction": 0.6
+            },
+            "Collider": {
+                "shape": "box"
+            }
+        },
+        {
+            "name": "Lattice cube",
+            "Transform": {
+                "position": [
+                    2.2,
+                    2.2,
+                    -6
+                ],
+                "rotation": [
+                    0,
+                    35,
+                    0
+                ],
+                "scale": [
+                    1.4,
+                    1.4,
+                    1.4
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Lattice.mat"
+            },
+            "RigidBody": {
+                "mass": 1.0,
+                "friction": 0.6
+            },
+            "Collider": {
+                "shape": "box"
+            }
+        }
+    ]
+}

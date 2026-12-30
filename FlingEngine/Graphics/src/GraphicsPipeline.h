@@ -60,6 +60,8 @@ namespace Fling
         static VkPipelineColorBlendAttachmentState Opaque();
         /** The new color over the old one, by its alpha */
         static VkPipelineColorBlendAttachmentState AlphaBlend();
+        /** The new color, already multiplied by its alpha, over the old one */
+        static VkPipelineColorBlendAttachmentState PremultipliedBlend();
         /** Brighter by the new color, and never over 1: black changes nothing */
         static VkPipelineColorBlendAttachmentState ScreenBlend();
     };
