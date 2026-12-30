@@ -125,22 +125,24 @@ void Vertex(in VertexInput i, inout VertexOutput o)
 
 The `DEFERRED` pipeline draws one frame in this order:
 
-1. The G-buffer (`OffscreenSubpass`), and the blur of the glow in compute (`GlowSubpass`).
-2. The skybox, the deferred lighting and the glow. The lighting and the glow do their own tone mapping and gamma, so
-   the picture is in display colors from here on. In a build with debug shapes (Docs/debug-draw.md), their lines are
-   drawn here too, so anti-aliasing smooths them.
-3. Anti-aliasing (`AntiAliasingSubpass`, `Assets/Shaders/PostProcess/fxaa.frag`): a post-process.
-4. The editor UI (ImGui), so its text stays sharp.
+1. The G-buffer (`OffscreenSubpass`) and the shadow maps.
+2. The skybox and the deferred lighting draw the lit picture into a float image (`SceneTargets`), in linear light.
+   Then compute blurs the glow (`GlowSubpass`).
+3. The tone map (`TonemapPass`, `Assets/Shaders/Post/tonemap.frag`) adds the glow, applies the exposure, tone maps and
+   encodes with the gamma. This is the one place where linear light becomes display color. In a build with debug
+   shapes (Docs/debug-draw.md), their lines are drawn after it, so anti-aliasing smooths them.
+4. Anti-aliasing (`AntiAliasingSubpass`, `Assets/Shaders/PostProcess/fxaa.frag`): a post-process.
+5. The editor UI (ImGui), so its text stays sharp.
 
-With anti-aliasing on, step 2 draws into an image that `AntiAliasingSubpass` owns, and step 3 draws that image into
-the swap chain image. With it off, steps 2 and 4 draw into the swap chain image in one render pass, and there is no
-step 3. A screenshot is taken after step 4, so it has what the window shows.
+With anti-aliasing on, step 3 draws into an image that `AntiAliasingSubpass` owns, and step 4 draws that image into
+the swap chain image. With it off, steps 3 and 5 draw into the swap chain image in one render pass, and there is no
+step 4. A screenshot is taken after step 5, so it has what the window shows.
 
 There are three methods (`AntiAliasingMethod`, in Core):
 
 | Method | What it does | Pass on llvmpipe at 1920x1080 |
 | --- | --- | --- |
-| `off` | No step 3 | none |
+| `off` | No step 4 | none |
 | `fxaa` (default) | Finds the ends of each edge, up to about 26 pixels away | 7.2 to 8.0 ms |
 | `fxaa-fast` | Blurs along the edge, from at most 4 pixels away. Textures and thin details get softer | 6.4 to 6.5 ms |
 

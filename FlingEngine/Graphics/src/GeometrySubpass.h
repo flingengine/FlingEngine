@@ -26,12 +26,14 @@ namespace Fling
     public:
         GeometrySubpass(const LogicalDevice* t_Dev,
                         const Swapchain* t_Swap,
-                        VkRenderPass t_GlobalRenderPass,
+                        VkRenderPass t_ScenePass,
                         FirstPersonCamera* t_Cam,
                         const OffscreenSubpass* t_Offscreen,
                         std::shared_ptr<ShaderProgram> t_Program);
 
         virtual ~GeometrySubpass();
+
+        RenderStage Stage() const override { return RenderStage::Scene; }
 
         void Draw(CommandBuffer& t_CmdBuf,
                   uint32 t_ActiveFrameInFlight,
@@ -51,7 +53,7 @@ namespace Fling
 
         void UpdateLightingUBO(const RenderSnapshot& t_Snapshot, uint32 t_ActiveFrame);
 
-        VkRenderPass m_GlobalRenderPass = VK_NULL_HANDLE;
+        VkRenderPass m_ScenePass = VK_NULL_HANDLE;
 
         const FirstPersonCamera* m_Camera;
 

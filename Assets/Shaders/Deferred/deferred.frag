@@ -17,7 +17,7 @@ layout (constant_id = 0) const bool CPU_DRIVER = false;
 
 layout (location = 0) in vec2 inUV;
 
-// Final screen color 
+// The light of the pixel, linear
 layout (location = 0) out vec4 outFragcolor;
 
 // Lighting data Uniform buffer
@@ -36,8 +36,6 @@ layout (binding = 7) uniform UBO
 	mat4 projection;
 	mat4 modelview;
 	vec4 camPos;
-    float gamma;
-    float exposure;
 } ubo;
 
 #include "Shadows.h"
@@ -134,13 +132,8 @@ void main()
     // The light that the surface gives by itself. GlowSubpass adds the glow around it
     LightColor += texture(samplerEmissive, inUV).rgb;
 
-    // Tone mapping
-	LightColor = Uncharted2Tonemap(LightColor * ubo.exposure);
-	LightColor = LightColor * (1.0f / Uncharted2Tonemap(vec3(11.2f)));	
-
-	// Gamma correction
-    vec3 gammaCorrect = vec3( pow( LightColor, vec3(1.0 / ubo.gamma) ) );
-  	outFragcolor = vec4(gammaCorrect, 1.0);	
+    // Linear light: TonemapPass makes the display color
+    outFragcolor = vec4(LightColor, 1.0);
 
 	// Uncomment to see the different G-Buffers
 	//outFragcolor = vec4(fragPos, 1.0);	

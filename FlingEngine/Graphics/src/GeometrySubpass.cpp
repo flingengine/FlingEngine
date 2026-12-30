@@ -43,22 +43,17 @@ namespace Fling
 
     GeometrySubpass::GeometrySubpass(const LogicalDevice* t_Dev,
                                      const Swapchain* t_Swap,
-                                     VkRenderPass t_GlobalRenderPass,
+                                     VkRenderPass t_ScenePass,
                                      FirstPersonCamera* t_Cam,
                                      const OffscreenSubpass* t_Offscreen,
                                      std::shared_ptr<ShaderProgram> t_Program)
         : Subpass(t_Dev, t_Swap, std::move(t_Program)),
-          m_GlobalRenderPass(t_GlobalRenderPass),
+          m_ScenePass(t_ScenePass),
           m_Camera(t_Cam),
           m_Offscreen(t_Offscreen),
           m_OffscreenFrameBuf(t_Offscreen->GetOffscreenFrameBuffer())
     {
-        assert(m_GlobalRenderPass != VK_NULL_HANDLE);
-
-        // Set clear values
-        m_ClearValues.resize(2);
-        m_ClearValues[0].color = {0.0f, 0.0f, 0.0f, 0.2F};
-        m_ClearValues[1].depthStencil = {1.0f, ~0U};
+        assert(m_ScenePass != VK_NULL_HANDLE);
 
         constexpr VkMemoryPropertyFlags HostVisible =
             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
@@ -91,8 +86,6 @@ namespace Fling
         Camera.projection = m_Camera->GetProjectionMatrix();
         Camera.modelview = m_Camera->GetViewMatrix();
         Camera.camPos = glm::vec4(m_Camera->GetPosition(), 1.0f);
-        Camera.gamma = m_Camera->GetGamma();
-        Camera.exposure = m_Camera->GetExposure();
         *m_CameraUboBuffers[FrameSync::Slot()]->Mapped() = Camera;
 
         // Final composition as one full screen triangle, which the vertex shader makes from gl_VertexIndex
@@ -144,12 +137,14 @@ namespace Fling
         const auto Constants = Lit::Constants{.CPU_DRIVER = bCpuDriver}.Bits();
 
         // The full screen triangle is wound the other way around
-        SetPipeline({.Cull = VK_CULL_MODE_FRONT_BIT}, m_GlobalRenderPass, {Constants.begin(), Constants.end()});
+        // The depth of the lit picture's render pass is read only
+        SetPipeline({.Cull = VK_CULL_MODE_FRONT_BIT, .DepthTest = false, .DepthWrite = false},
+                    m_ScenePass,
+                    {Constants.begin(), Constants.end()});
     }
 
     void GeometrySubpass::OnSwapchainResized()
     {
-        m_GlobalRenderPass = VulkanApp::Get().GetState().m_RenderPass;
         CreateGraphicsPipeline();
         CreateDescriptorSets();
     }

@@ -16,7 +16,7 @@ namespace Fling
 {
     namespace
     {
-        constexpr VkFormat CubemapFormat = VK_FORMAT_R8G8B8A8_UNORM;
+        constexpr VkFormat CubemapFormat = VK_FORMAT_R8G8B8A8_SRGB;
         constexpr uint32 CubemapFaceCount = 6;
 
         /** Face file names in Vulkan cube layer order: +X, -X, +Y, -Y, +Z, -Z */

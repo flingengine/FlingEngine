@@ -972,6 +972,10 @@ namespace Fling
         VK_CHECK_RESULT(m_OffscreenFrameBuf->CreateLoadRenderPass());
         F_LOG_TRACE("Offscreen render pass created...");
 
+        // Before the pipelines: the passes that draw into the lit picture need its render pass
+        m_Targets = std::make_unique<SceneTargets>(m_Device, attDepthFormat);
+        ResizeTargets();
+
         // Create the descriptor pool for off screen things. Each mesh holds one set, so
         // MaxMeshSetsPerImage is also about how many meshes a scene can have
         static constexpr uint32 MaxMeshSetsPerImage = 5000;
@@ -990,6 +994,13 @@ namespace Fling
         m_ShadowPass = std::make_unique<ShadowPass>(
             m_Device, ShadowResolution, PointShadowResolution, ShadowSetup::MaxPointShadows);
         m_Surfaces->SetRenderPasses(RenderPass, m_ShadowPass->GetRenderPass());
+    }
+
+    void OffscreenSubpass::ResizeTargets()
+    {
+        m_Targets->Resize({static_cast<uint32>(m_OffscreenFrameBuf->GetWidth()),
+                           static_cast<uint32>(m_OffscreenFrameBuf->GetHeight())},
+                          m_OffscreenFrameBuf->GetAttachmentAtIndex(DepthAttachment)->GetViewHandle());
     }
 
     void OffscreenSubpass::GatherPresentDependencies(std::vector<CommandBuffer*>& t_CmdBuffs,
@@ -1039,6 +1050,7 @@ namespace Fling
         if (m_OffscreenFrameBuf)
         {
             m_OffscreenFrameBuf->ResizeAndRecreate(NewSize.width, NewSize.height);
+            ResizeTargets();
             if (m_Occlusion)
             {
                 // The depth image is new, so the pyramid is made again

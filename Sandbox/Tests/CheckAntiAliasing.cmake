@@ -2,8 +2,7 @@
 #
 #   1. off, fxaa and fxaa-fast draw different pictures, and the default is fxaa;
 #   2. with each method, the same blend points give the same bytes in every exec mode and at several frame rates;
-#   3. off draws the bytes of Sandbox/Tests/Golden/*.png, which the renderer wrote before it had
-#      anti-aliasing or shadows.
+#   3. off draws the bytes of Sandbox/Tests/Golden/*.png, so a change of the picture is seen.
 #
 # Every run has shadows off: they are slow on a software driver, and CheckShadows.cmake is their test.
 #

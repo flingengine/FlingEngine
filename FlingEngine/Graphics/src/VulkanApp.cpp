@@ -33,6 +33,7 @@
 #include "SkyboxSubpass.h"
 #include "Strings/String.h"
 #include "SwapChain.h"
+#include "TonemapPass.h"
 #include "Version.h"
 #include "VulkanApp.h"
 #include "VulkanAppState.h"
@@ -739,7 +740,7 @@ namespace Fling
                     Subpasses.emplace_back(std::make_unique<SkyboxSubpass>(
                         m_LogicalDevice,
                         m_SwapChain,
-                        m_State->m_RenderPass,
+                        Offscreen->GetTargets().GetScenePass(),
                         m_Camera,
                         Sky,
                         ShaderProgram::Create(Shaders::skybox::skybox::Desc(), m_LogicalDevice)));
@@ -752,21 +753,30 @@ namespace Fling
             Subpasses.emplace_back(std::make_unique<GeometrySubpass>(
                 m_LogicalDevice,
                 m_SwapChain,
-                m_State->m_RenderPass,
+                Offscreen->GetTargets().GetScenePass(),
                 m_Camera,
                 Offscreen,
                 ShaderProgram::Create(Shaders::Deferred::deferred::Desc(), m_LogicalDevice)));
 
             // Glow pass ------
-            // Over the lit picture and the skybox
+            // The blur of the light that surfaces give by themselves
             m_GlowStrength = std::max(FlingConfig::GetFloat("Graphics", "GlowStrength", m_GlowStrength), 0.0f);
-            Subpasses.emplace_back(std::make_unique<GlowSubpass>(
-                m_LogicalDevice,
-                m_SwapChain,
-                m_State->m_RenderPass,
-                m_Camera,
-                Offscreen,
-                ShaderProgram::Create(Shaders::Glow::composite::Desc(), m_LogicalDevice)));
+            auto Bloom =
+                std::make_unique<GlowSubpass>(m_LogicalDevice,
+                                              m_SwapChain,
+                                              Offscreen,
+                                              ShaderProgram::Create(Shaders::Glow::glow_down::Desc(), m_LogicalDevice));
+            GlowSubpass* Glow = Bloom.get();
+            Subpasses.emplace_back(std::move(Bloom));
+
+            // Makes the display color from the lit picture and the glow
+            Subpasses.emplace_back(
+                std::make_unique<TonemapPass>(m_LogicalDevice,
+                                              m_SwapChain,
+                                              m_Camera,
+                                              Offscreen,
+                                              Glow,
+                                              ShaderProgram::Create(Shaders::Post::tonemap::Desc(), m_LogicalDevice)));
 
 #if WITH_DEBUG_DRAW
             // Debug line pass ------
@@ -1029,6 +1039,25 @@ namespace Fling
                 ScenePassBeginInfo.framebuffer = SmoothedFrameBuf;
             }
 
+            // The passes before the picture of the swap chain: the G-buffer and shadow maps, then the lit picture in
+            // linear light, then what reads it
+            FLING_PROFILE_SCOPE("Vk.RecordPipelines");
+            auto DrawStage = [&](const RenderStage t_Stage)
+            {
+                for (RenderPipeline* Pipeline : m_RenderPipelines)
+                {
+                    Pipeline->Draw(t_Stage, *CmdBuf, ImageIndex, Snapshot, DeltaTime);
+                }
+            };
+            DrawStage(RenderStage::Prepare);
+            if (m_MeshPass != nullptr)
+            {
+                m_MeshPass->GetTargets().BeginScene(CmdBuf->GetHandle());
+                DrawStage(RenderStage::Scene);
+                vkCmdEndRenderPass(CmdBuf->GetHandle());
+                DrawStage(RenderStage::Post);
+            }
+
             vkCmdBeginRenderPass(CmdBuf->GetHandle(), &ScenePassBeginInfo, VK_SUBPASS_CONTENTS_INLINE);
 
             VkExtent2D swapExtents = m_SwapChain->GetExtents();
@@ -1042,11 +1071,9 @@ namespace Fling
             CmdBuf->SetViewport(0, {viewport});
             CmdBuf->SetScissor(0, {scissor});
 
-            // Build the command buffers of the render pipelines
-            FLING_PROFILE_SCOPE("Vk.RecordPipelines");
             for (RenderPipeline* Pipeline : m_RenderPipelines)
             {
-                Pipeline->Draw(*CmdBuf, FrameBuf, ImageIndex, Snapshot, DeltaTime);
+                Pipeline->Draw(RenderStage::Screen, *CmdBuf, ImageIndex, Snapshot, DeltaTime);
                 if (SmoothedFrameBuf != VK_NULL_HANDLE && Pipeline == m_ScenePipeline)
                 {
                     m_AntiAliasingPass->Resolve(*CmdBuf, renderPassBeginInfo);

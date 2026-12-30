@@ -46,13 +46,13 @@ fling_add_shaders(Graphics
 		"${FLING_ENGINE_SHADER_DIR}/skybox/skybox.frag"
 )
 
-# The full screen triangle of the deferred pass, with the glow
+# The tone map pass: one full screen triangle with the vertex shader of the deferred pass
 fling_add_shaders(Graphics
 	BASE_DIR "${FLING_ENGINE_SHADER_DIR}"
-	PROGRAM Glow/composite
+	PROGRAM Post/tonemap
 	SOURCES
 		"${FLING_ENGINE_SHADER_DIR}/Deferred/deferred.vert"
-		"${FLING_ENGINE_SHADER_DIR}/Glow/composite.frag"
+		"${FLING_ENGINE_SHADER_DIR}/Post/tonemap.frag"
 )
 
 # The anti-aliasing of the lit picture, on the same full screen triangle

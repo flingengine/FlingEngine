@@ -8,6 +8,7 @@
 #include "MeshCuller.h"
 #include "MeshProxyTable.h"
 #include "OcclusionCuller.h"
+#include "SceneTargets.h"
 #include "Shaders/Materials/Default.h"
 #include "ShadowPass.h"
 #include "ShadowSetup.h"
@@ -49,6 +50,11 @@ namespace Fling
         virtual ~OffscreenSubpass();
 
         FrameBuffer* GetOffscreenFrameBuffer() const { return m_OffscreenFrameBuf; }
+
+        /** The image of the lit picture, which the later passes draw into. It resizes with the G-buffer */
+        const SceneTargets& GetTargets() const { return *m_Targets; }
+
+        RenderStage Stage() const override { return RenderStage::Prepare; }
 
         const ShadowPass& GetShadowPass() const { return *m_ShadowPass; }
 
@@ -180,6 +186,9 @@ namespace Fling
          */
         void CullMeshes(const RenderSnapshot& t_Snapshot);
 
+        /** Give the image of the lit picture the size of the G-buffer */
+        void ResizeTargets();
+
         /** Make m_Shadows: which lights cast, and their cameras */
         void MakeShadows(const RenderSnapshot& t_Snapshot);
 
@@ -231,6 +240,7 @@ namespace Fling
         /** Make each offscreen command buffer record again on its next use */
         inline void InvalidateCommandBuffers() { ++m_DrawListVersion; }
 
+        std::unique_ptr<SceneTargets> m_Targets;
         std::unique_ptr<ShadowPass> m_ShadowPass;
         ShadowSetup m_Shadows;
         bool m_ShadowsOn = true;
