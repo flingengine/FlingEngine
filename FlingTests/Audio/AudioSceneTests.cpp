@@ -349,6 +349,26 @@ TEST_CASE("Audio scene: music that fades out ends when the music is held or play
         REQUIRE(Rig.Frame(2) == Near(0.05f));
     }
 
+    SECTION("An overlay starts slowly: the fade takes as long")
+    {
+        const float Before = Rig.Frame();
+        Rig.Snapshot.Overlay = {.Clip = SongB, .FadeSeconds = 2.0f};
+        REQUIRE(Rig.Frame() > Before - 0.02f);
+        REQUIRE(Rig.Frame(29) == Near(Before / 2.0f).margin(0.03f));
+        REQUIRE(Rig.Frame(32) == Near(0.05f));
+        REQUIRE(Rig.Engine.GetActiveVoiceCount() == 2);
+    }
+
+    SECTION("The music changes when the overlay starts")
+    {
+        Rig.Snapshot.Music = {.Clip = SongA, .FadeSeconds = 0.0f};
+        Rig.Frame(2);
+        Rig.Snapshot.Music = {.Clip = SongB, .FadeSeconds = 2.0f};
+        Rig.Snapshot.Overlay = {.Clip = SongB, .FadeSeconds = 2.0f};
+        REQUIRE(Rig.Frame() > 0.25f);
+        REQUIRE(Rig.Frame(61) == Near(0.05f));
+    }
+
     SECTION("Play stops")
     {
         Rig.Channel->Playing = false;

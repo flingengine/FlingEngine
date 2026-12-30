@@ -352,8 +352,11 @@ TEST_CASE("A sample that is not a number is silent", "[audio][mixer]")
     MixerRig Rig;
     Rig.Play({.Clip = MakeConstant(100, std::numeric_limits<float>::quiet_NaN())});
     REQUIRE(Peak(Rig.Render(50)) == 0.0f);
-    for (const float Sample : Rig.Render(50))
+
+    // And it does not take the other sounds with it
+    Rig.Play({.Clip = MakeConstant(100, 0.5f)});
+    for (const float Sample : Rig.Render(40))
     {
-        REQUIRE(Sample == 0.0f);
+        REQUIRE(Sample == 0.5f);
     }
 }

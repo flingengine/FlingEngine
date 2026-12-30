@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 // After Windows.h, which Platform.h includes
 #include <audioclient.h>
@@ -72,7 +73,8 @@ namespace Fling
         class DefaultDeviceListener final : public IMMNotificationClient
         {
         public:
-            bool HasChanged() const { return m_Changed.load(std::memory_order_acquire); }
+            /** True one time after each change. */
+            bool TakeChanged() { return m_Changed.exchange(false, std::memory_order_acq_rel); }
 
             ULONG STDMETHODCALLTYPE AddRef() override
             {
@@ -149,12 +151,13 @@ namespace Fling
 
             AudioWriteResult Write(const float* t_Samples, const uint32 t_Frames) override
             {
-                if (m_Listener->HasChanged())
+                if (m_Listener->TakeChanged() && !IsDefaultEndpoint())
                 {
                     return AudioWriteResult::Lost;
                 }
                 const ULONGLONG Deadline = GetTickCount64() + static_cast<ULONGLONG>(WriteTimeout.count());
                 uint32 Done = 0;
+                bool bWaited = false;
                 while (Done < t_Frames)
                 {
                     UINT32 Waiting = 0;
@@ -186,10 +189,11 @@ namespace Fling
                     {
                         return AudioWriteResult::Timeout;
                     }
+                    bWaited = true;
                     // The device signals each time it has taken samples
                     WaitForSingleObject(m_Event, static_cast<DWORD>(Deadline - Time));
                 }
-                return AudioWriteResult::Ok;
+                return bWaited ? AudioWriteResult::Waited : AudioWriteResult::Ok;
             }
 
             void Close() override
@@ -206,6 +210,7 @@ namespace Fling
                     m_Listener.Reset();
                 }
                 m_Enumerator.Reset();
+                m_EndpointId.clear();
                 if (m_Event != nullptr)
                 {
                     CloseHandle(m_Event);
@@ -224,6 +229,30 @@ namespace Fling
             }
 
         private:
+            static HRESULT GetId(IMMDevice* t_Endpoint, std::wstring& t_Out)
+            {
+                LPWSTR Id = nullptr;
+                const HRESULT Result = t_Endpoint->GetId(&Id);
+                if (SUCCEEDED(Result))
+                {
+                    t_Out = Id;
+                    CoTaskMemFree(Id);
+                }
+                return Result;
+            }
+
+            /**
+             * True when the open device is still the default. When a device goes away, its error can come before the
+             * message about the new default. The new device is then open already, and must stay open.
+             */
+            bool IsDefaultEndpoint()
+            {
+                ComRef<IMMDevice> Endpoint;
+                std::wstring Id;
+                return SUCCEEDED(m_Enumerator->GetDefaultAudioEndpoint(eRender, eConsole, Endpoint.Out())) &&
+                       SUCCEEDED(GetId(Endpoint.Get(), Id)) && Id == m_EndpointId;
+            }
+
             bool OpenClient(const AudioDeviceDesc& t_Desc, String& t_OutError)
             {
                 const auto Failed = [&t_OutError](const char* t_Call, const HRESULT t_Result)
@@ -264,6 +293,7 @@ namespace Fling
                 ComRef<IMMDevice> Endpoint;
                 if (Failed("GetDefaultAudioEndpoint",
                            m_Enumerator->GetDefaultAudioEndpoint(eRender, eConsole, Endpoint.Out())) ||
+                    Failed("IMMDevice::GetId", GetId(Endpoint.Get(), m_EndpointId)) ||
                     Failed("IMMDevice::Activate",
                            Endpoint->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, m_Client.OutVoid())))
                 {
@@ -316,6 +346,9 @@ namespace Fling
             bool m_ComStarted = false;
             ComRef<IMMDeviceEnumerator> m_Enumerator;
             ComRef<DefaultDeviceListener> m_Listener;
+
+            /** The device that is open. */
+            std::wstring m_EndpointId;
             ComRef<IAudioClient> m_Client;
             ComRef<IAudioRenderClient> m_Render;
             HANDLE m_Event = nullptr;

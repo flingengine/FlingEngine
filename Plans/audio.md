@@ -343,7 +343,7 @@ public:
     virtual AudioOpenResult Open(const AudioDeviceDesc& t_Desc, String& t_OutError) = 0; // Ok, Failed, NoAnswer
     virtual uint32 GetSampleRate() const = 0;
     /** Blocks until the device has room, or the timeout ends. */
-    virtual AudioWriteResult Write(const float* t_Samples, uint32 t_Frames) = 0; // Ok, Timeout, Lost
+    virtual AudioWriteResult Write(const float* t_Samples, uint32 t_Frames) = 0; // Ok, Waited, Timeout, Lost
     virtual void Close() = 0;
 };
 ```

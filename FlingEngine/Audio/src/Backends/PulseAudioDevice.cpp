@@ -122,6 +122,7 @@ namespace Fling
             {
                 const Clock::time_point Deadline = Clock::now() + WriteTimeout;
                 uint32 Done = 0;
+                bool bWaited = false;
                 while (Done < t_Frames)
                 {
                     if (!Iterate(std::chrono::microseconds(0)) || !IsStreamReady())
@@ -156,13 +157,18 @@ namespace Fling
                     {
                         return AudioWriteResult::Timeout;
                     }
+                    bWaited = true;
                     if (!Iterate(std::chrono::duration_cast<std::chrono::microseconds>(Deadline - Time)))
                     {
                         return AudioWriteResult::Lost;
                     }
                 }
                 // Send the samples now, and not in the next Write
-                return Iterate(std::chrono::microseconds(0)) ? AudioWriteResult::Ok : AudioWriteResult::Lost;
+                if (!Iterate(std::chrono::microseconds(0)))
+                {
+                    return AudioWriteResult::Lost;
+                }
+                return bWaited ? AudioWriteResult::Waited : AudioWriteResult::Ok;
             }
 
             void Close() override

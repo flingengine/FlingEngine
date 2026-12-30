@@ -79,7 +79,8 @@ ctx.Get<AudioEmitter>(Generator).Paused = true;
 - A sound is held while its emitter **or** its bus is paused. So closing the menu does not start an
   emitter that gameplay paused.
 - `AudioPause::Music` holds the overlay too. Leave it false for a menu with music.
-- Music that is on its way out in a crossfade does not hold its place. It ends when the music is held.
+- Music that is on its way out in a crossfade does not hold its place. It ends when the music is held, or in the
+  fade time of an overlay that starts.
 - A cue on a paused bus plays when the bus goes on.
 - **A pause menu needs the ticks.** `World::PauseTicks` stops every fixed system, so nothing could
   start the menu music or close the menu. Make the pause a part of the game state, and let the
@@ -114,7 +115,7 @@ Every change of volume ramps, so it does not click.
 `[Audio] Backend` picks one device: `auto`, `wasapi`, `pulse`, `alsa` or `null`. When it does not open, the
 null device plays, and a warning is in the log. The log line `Audio: pulse at 48000 Hz` says which one
 opened. The engine looks for a device again when it goes away, and when there was none at the start: after a
-second, or later when a try takes long. `alsa` by name has one risk: when the ALSA device `default` goes to a sound
+second, and then less often while tries take long. `alsa` by name has one risk: when the ALSA device `default` goes to a sound
 server that hangs, the game cannot close. `auto` avoids it.
 
 ## Check the sound without a sound card

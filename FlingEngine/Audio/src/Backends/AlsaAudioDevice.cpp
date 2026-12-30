@@ -8,6 +8,7 @@
 
 #include <cerrno>
 #include <chrono>
+#include <thread>
 
 // ALSA, loaded at run time, so the build needs no ALSA headers, and the engine runs on a machine that does not have it.
 
@@ -128,6 +129,8 @@ namespace Fling
             {
                 const Clock::time_point Deadline = Clock::now() + WriteTimeout;
                 uint32 Done = 0;
+                bool bWaited = false;
+                uint32 IdleRounds = 0;
                 while (Done < t_Frames)
                 {
                     long Result = m_Api.snd_pcm_writei(
@@ -143,8 +146,14 @@ namespace Fling
                     {
                         return AudioWriteResult::Timeout;
                     }
+                    if (++IdleRounds > MaxIdleRounds)
+                    {
+                        // Some devices say that there is room, or that they are ready again, and then take nothing
+                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    }
                     if (Result == 0 || Result == -EAGAIN)
                     {
+                        bWaited = true;
                         Result = m_Api.snd_pcm_wait(m_Pcm, static_cast<int>(Left));
                     }
                     // An underrun or a suspend: start again. (snd_pcm_recover can wait with no limit after a suspend)
@@ -157,7 +166,7 @@ namespace Fling
                         return AudioWriteResult::Lost;
                     }
                 }
-                return AudioWriteResult::Ok;
+                return bWaited ? AudioWriteResult::Waited : AudioWriteResult::Ok;
             }
 
             void Close() override
@@ -172,6 +181,9 @@ namespace Fling
             }
 
         private:
+            /** Tries in one Write that give nothing, before it sleeps between them. */
+            static constexpr uint32 MaxIdleRounds = 8;
+
             const AlsaLibrary& m_Library = AlsaLibrary::Get();
             const AlsaApi& m_Api = m_Library.Api;
             snd_pcm_t* m_Pcm = nullptr;

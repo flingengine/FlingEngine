@@ -32,8 +32,11 @@ namespace Fling
 
     enum class AudioWriteResult : uint8
     {
-        /** The device took every frame. */
+        /** The device had room for every frame at once. */
         Ok,
+
+        /** The device took every frame, and some had to wait for room. So the device keeps the time. */
+        Waited,
 
         /** The device had no room for WriteTimeout. The frames that it did not take are gone. */
         Timeout,

@@ -94,6 +94,14 @@ namespace Fling
             Voice Playing;
         };
 
+        struct LeavingVoice
+        {
+            VoiceHandle Handle;
+
+            /** The time of its whole fade. */
+            float Fade = 0.0f;
+        };
+
         struct MusicTrack
         {
             String Clip;
@@ -101,7 +109,7 @@ namespace Fling
             Voice Playing;
 
             /** The voices of clips before this one, which fade out. */
-            std::vector<VoiceHandle> Leaving;
+            std::vector<LeavingVoice> Leaving;
         };
 
         void UpdateVolumes(const AudioVolume& t_Gameplay);
@@ -111,6 +119,9 @@ namespace Fling
         void UpdateMusic(const AudioSnapshot& t_Snapshot);
         void UpdateTrack(
             MusicTrack& t_Track, StringView t_Clip, float t_Volume, float t_Fade, bool t_Paused, float t_PauseFade);
+
+        /** Make the voices that fade out do it in t_Fade, if that is shorter. */
+        void EndLeaving(MusicTrack& t_Track, float t_Fade);
 
         /** End every voice, and forget every cue. */
         void StopAll();

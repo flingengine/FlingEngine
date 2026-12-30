@@ -30,6 +30,7 @@ namespace Fling
     void AudioOutput::Open()
     {
         m_Timeouts = 0;
+        m_Backoff = 1;
         m_LostBackend = AudioBackend::Auto;
         m_WantsReal = m_Wanted != AudioBackend::Null;
         OpenNull();
@@ -43,7 +44,7 @@ namespace Fling
         if (!OpenReal(m_Wanted, true))
         {
             const Clock::time_point Now = Clock::now();
-            m_NextReopen = Now + Math::Max<Clock::duration>(ReopenInterval, (Now - Start) * ReopenCostFactor);
+            m_NextReopen = Now + NextWait(Now - Start);
             F_LOG_WARN("Audio: no device opened. The sounds are not heard until there is one");
         }
     }
@@ -105,11 +106,11 @@ namespace Fling
         m_PlayedUntil = Clock::now();
     }
 
-    void AudioOutput::KeepRealTime(const uint32 t_Frames, const Clock::duration t_Waited)
+    void AudioOutput::KeepRealTime(const uint32 t_Frames, const bool t_Waited)
     {
         const std::chrono::microseconds Length(uint64{t_Frames} * 1'000'000 / GetSampleRate());
         const Clock::time_point Now = Clock::now();
-        if (t_Waited > Length / 2)
+        if (t_Waited)
         {
             // The device keeps the time. Count from now: its clock is not this clock, and over a long time the
             // difference would add up
@@ -137,16 +138,25 @@ namespace Fling
             {
                 Reopen();
             }
-            else if (Result == AudioWriteResult::Ok)
+            else if (Result != AudioWriteResult::Timeout)
             {
-                KeepRealTime(t_Frames, Now - Start);
+                KeepRealTime(t_Frames, Result == AudioWriteResult::Waited);
             }
             return;
         }
 
-        F_LOG_TRACE("Audio: the {} device {}. Opening again",
-                    AudioBackendName(m_Backend),
-                    bStuck ? "takes no samples" : "is gone or is not the default now");
+        const bool bWorked = Now - m_OpenedAt >= ReopenInterval;
+        if (bWorked)
+        {
+            m_Backoff = 1;
+        }
+        const bool bFirstTrouble = m_Backoff == 1;
+        if (bFirstTrouble)
+        {
+            F_LOG_TRACE("Audio: the {} device {}. Opening again",
+                        AudioBackendName(m_Backend),
+                        bStuck ? "takes no samples" : "is gone or is not the default now");
+        }
         m_LostBackend = m_Backend;
         m_SameBackendUntil = Now + SameBackendTime;
         m_Device->Close();
@@ -158,16 +168,16 @@ namespace Fling
             // It can open again and still take nothing, and each time costs this much
             m_NextReopen = Now + (Now - Start) * MaxTimeouts * StuckCostFactor;
         }
-        else if (Now - m_OpenedAt < ReopenInterval)
+        else if (!bWorked)
         {
             // It opens, and is gone at once
-            m_NextReopen = Now + ReopenInterval;
+            m_NextReopen = Now + NextWait(ReopenInterval);
         }
         else
         {
             Reopen();
         }
-        if (m_WantsReal)
+        if (m_WantsReal && bFirstTrouble)
         {
             F_LOG_WARN("Audio: no device now. The sounds are not heard until there is one");
         }
@@ -180,8 +190,15 @@ namespace Fling
         if (!OpenReal(bSameOnly ? m_LostBackend : m_Wanted, false))
         {
             const Clock::time_point Now = Clock::now();
-            m_NextReopen = Now + Math::Max<Clock::duration>(ReopenInterval, (Now - Start) * ReopenCostFactor);
+            m_NextReopen = Now + NextWait(Now - Start);
         }
+    }
+
+    AudioOutput::Clock::duration AudioOutput::NextWait(const Clock::duration t_Cost)
+    {
+        const Clock::duration Wait = Math::Max<Clock::duration>(ReopenInterval, t_Cost * m_Backoff);
+        m_Backoff = Math::Min(m_Backoff * 2, MaxBackoff);
+        return Wait;
     }
 
     void AudioOutput::Close()

@@ -29,6 +29,7 @@ namespace
         std::atomic<int> Opened{0};
         std::atomic<int> Closed{0};
         std::atomic<uint64> Written{0};
+        std::atomic<uint32> LastFrames{0};
         std::atomic<int> LastBackend{-1};
         std::atomic<float> Peak{0.0f};
     };
@@ -75,6 +76,7 @@ namespace
                 m_World.Peak = Math::Max(m_World.Peak.load(), std::abs(t_Samples[i]));
             }
             m_World.Written += t_Frames;
+            m_World.LastFrames = t_Frames;
             return AudioWriteResult::Ok;
         }
 
@@ -319,6 +321,7 @@ TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][thread
         World.SampleRate = 44100;
         World.IsLost = true;
         CHECK(WaitUntil([&]() { return World.Opened == 2; }));
+        CHECK(WaitUntil([&]() { return World.LastFrames == 441; }));
         World.Peak = 0.0f;
         CHECK(WaitUntil([&]() { return World.Peak > 0.4f; }));
         Engine.CollectEnded();
@@ -384,9 +387,9 @@ TEST_CASE("The output opens devices again without holding up the mixer", "[audio
         Output.Open();
         CHECK(Asked.size() == 1);
         CHECK(Output.GetBackend() == AudioBackend::Null);
-        // One try takes 0.1 s, so the next one is 2 s later
+        // The next try is soon. After that they come later and later: about 1, 2, 3 and 4 s, and not each second
         WriteFor(1500ms);
-        CHECK(Asked.size() == 1);
+        CHECK(Asked.size() == 2);
         World.NoAnswer = false;
         CHECK(WaitUntil(
             [&]()
@@ -408,7 +411,79 @@ TEST_CASE("The output opens devices again without holding up the mixer", "[audio
         CHECK(Asked.size() >= 2);
         CHECK(std::count(Asked.begin(), Asked.end(), First) == static_cast<std::ptrdiff_t>(Asked.size()));
     }
+
+    SECTION("After some time the other backends are tried too")
+    {
+        Output.Open();
+        const AudioBackend First = Output.GetBackend();
+        WriteFor(1100ms);
+        World.CanOpen = false;
+        World.IsLost = true;
+        const bool bOthers = First != AudioBackend::Wasapi; // the only one of Windows
+        CHECK(WaitUntil(
+            [&]()
+            {
+                Output.Write(Period.data(), 480);
+                return !bOthers || Asked.back() != First;
+            }));
+    }
+
+    SECTION("A device that opens and is gone at once is tried less and less")
+    {
+        Output.Open();
+        const auto End = std::chrono::steady_clock::now() + 4s;
+        while (std::chrono::steady_clock::now() < End)
+        {
+            World.IsLost = true;
+            Output.Write(Period.data(), 480);
+        }
+        // At 0, 1 and 3 s. Each second would be 4 or more
+        CHECK(World.Opened >= 2);
+        CHECK(World.Opened <= 3);
+    }
+
+    SECTION("A device that takes nothing rests between the tries")
+    {
+        Output.Open();
+        World.IsStuck = true;
+        CHECK(WaitUntil(
+            [&]()
+            {
+                Output.Write(Period.data(), 480);
+                return Output.GetBackend() == AudioBackend::Null;
+            }));
+        // 10 writes of 1 ms or more were lost, and the rest is 5 times as long
+        const auto Rest = std::chrono::steady_clock::now();
+        CHECK(WaitUntil(
+            [&]()
+            {
+                Output.Write(Period.data(), 480);
+                return Output.GetBackend() != AudioBackend::Null;
+            }));
+        CHECK(std::chrono::steady_clock::now() - Rest >= 40ms);
+    }
     Output.Close();
+}
+
+TEST_CASE("A device that opens slowly does not hold up the start", "[audio][engine][threads]")
+{
+    const LoggerScope Log;
+    FakeWorld World;
+    std::atomic<bool> LetGo{false};
+    AudioEngineDesc Desc;
+    Desc.Backend = AudioBackend::Pulse;
+    Desc.MakeDevice = [&](const AudioBackend t_Backend)
+    {
+        // A time limit, so that a start that waits for this fails the test and does not hang it
+        WaitUntil([&]() { return LetGo.load(); });
+        return std::make_unique<FakeDevice>(World, t_Backend);
+    };
+    AudioEngine Engine;
+    REQUIRE(Engine.Start(Desc));
+    CHECK(World.Opened == 0);
+    Engine.Play({.Clip = MakeConstant(1000), .Loop = true});
+    LetGo = true;
+    CHECK(WaitUntil([&]() { return World.Peak > 0.4f; }));
 }
 
 TEST_CASE("The output keeps real time only when the device does not", "[audio][engine][threads]")
@@ -434,12 +509,13 @@ TEST_CASE("The output keeps real time only when the device does not", "[audio][e
             m_Between += Clock::now() - m_Left;
             // Not a sleep: on Windows a short one can take 15 ms, and then this device would be a slow one
             m_Next += m_Period;
+            const bool bWaits = Clock::now() < m_Next;
             while (Clock::now() < m_Next)
             {
                 std::this_thread::yield();
             }
             m_Left = Clock::now();
-            return AudioWriteResult::Ok;
+            return bWaits ? AudioWriteResult::Waited : AudioWriteResult::Ok;
         }
         void Close() override {}
 

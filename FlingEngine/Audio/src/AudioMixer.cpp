@@ -39,7 +39,7 @@ namespace Fling
                     .RightToRight = SafeGain(t_Gains.RightToRight)};
         }
 
-        /** What a device can play. A damaged file can have samples that are not numbers. */
+        /** What a device can play, also when a sum is too large for a float. */
         float SafeSample(const float t_Value)
         {
             return Safe(t_Value, -1.0f, 1.0f, 0.0f);
@@ -258,6 +258,13 @@ namespace Fling
                 const float Part = static_cast<float>(static_cast<double>(t_Voice.Fraction) / OneFrame);
                 SampleLeft += ((Next != nullptr ? Next[0] : 0.0f) - SampleLeft) * Part;
                 SampleRight += ((Next != nullptr ? Next[Right] : 0.0f) - SampleRight) * Part;
+            }
+
+            if (!std::isfinite(SampleLeft + SampleRight))
+            {
+                // A damaged clip is silent, and must not make the whole mix silent
+                SampleLeft = 0.0f;
+                SampleRight = 0.0f;
             }
 
             const std::array<float, 4>& Gain = t_Voice.Ramp.Value;

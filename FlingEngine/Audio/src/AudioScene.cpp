@@ -252,6 +252,17 @@ namespace Fling
                     t_Snapshot.Music.FadeSeconds,
                     bHeld || bOverlay,
                     bOverlayChanged ? Overlay.FadeSeconds : FadeSeconds);
+
+        // A clip on its way out does not come back, so it does not hold its place. It ends, as fast as the rest goes
+        if (bHeld)
+        {
+            EndLeaving(m_Overlay, FadeSeconds);
+            EndLeaving(m_Music, FadeSeconds);
+        }
+        else if (bOverlay)
+        {
+            EndLeaving(m_Music, Overlay.FadeSeconds);
+        }
     }
 
     void AudioScene::UpdateTrack(MusicTrack& t_Track,
@@ -261,21 +272,14 @@ namespace Fling
                                  const bool t_Paused,
                                  const float t_PauseFade)
     {
-        std::erase_if(t_Track.Leaving, [this](const VoiceHandle t_Voice) { return !m_Engine.IsActive(t_Voice); });
+        std::erase_if(t_Track.Leaving,
+                      [this](const LeavingVoice& t_Voice) { return !m_Engine.IsActive(t_Voice.Handle); });
         if (t_Track.Clip != t_Clip)
         {
-            t_Track.Leaving.push_back(t_Track.Playing.Handle);
+            t_Track.Leaving.push_back({t_Track.Playing.Handle, t_Fade});
             Stop(t_Track.Playing, t_Fade);
             t_Track.Clip = t_Clip;
             t_Track.Started = false;
-        }
-        if (t_Paused)
-        {
-            // It does not come back, so it does not hold its place: it ends now
-            for (const VoiceHandle Voice : t_Track.Leaving)
-            {
-                m_Engine.Stop(Voice, FadeSeconds);
-            }
         }
         if (t_Clip.empty())
         {
@@ -303,6 +307,19 @@ namespace Fling
                                           .IsMusic = true});
     }
 
+    void AudioScene::EndLeaving(MusicTrack& t_Track, const float t_Fade)
+    {
+        for (LeavingVoice& Each : t_Track.Leaving)
+        {
+            // Not longer than before. The voice also hears it only one time
+            if (t_Fade < Each.Fade)
+            {
+                Each.Fade = t_Fade;
+                m_Engine.Stop(Each.Handle, t_Fade);
+            }
+        }
+    }
+
     void AudioScene::StopAll()
     {
         for (auto& [Key, Each] : m_Emitters)
@@ -316,10 +333,7 @@ namespace Fling
         for (MusicTrack* const Track : {&m_Music, &m_Overlay})
         {
             Stop(Track->Playing, FadeSeconds);
-            for (const VoiceHandle Voice : Track->Leaving)
-            {
-                m_Engine.Stop(Voice, FadeSeconds);
-            }
+            EndLeaving(*Track, FadeSeconds);
         }
         m_Emitters.clear();
         m_Cues.clear();

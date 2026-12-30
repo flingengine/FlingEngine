@@ -25,7 +25,7 @@ namespace Fling
             AudioWriteResult Write(const float*, uint32) override
             {
                 m_Pacer->WaitForNextTick();
-                return AudioWriteResult::Ok;
+                return AudioWriteResult::Waited;
             }
 
             void Close() override { m_Pacer.reset(); }

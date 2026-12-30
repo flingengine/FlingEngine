@@ -22,10 +22,11 @@ namespace Fling
         static constexpr std::chrono::milliseconds ReopenInterval{1000};
 
         /**
-         * The mixer stands still during a try. The next one is this many times as long after it, so a server that does
-         * not answer cannot take more than a small part of the time.
+         * The mixer stands still during a try. The next one comes later each time, up to this many times as long as the
+         * try took (or as ReopenInterval, for a device that opens and is gone at once). So trouble that stays cannot
+         * take more than a small part of the time, and a server that is slow one time is tried again soon.
          */
-        static constexpr int64 ReopenCostFactor = 20;
+        static constexpr int64 MaxBackoff = 20;
 
         /** How long a lost backend is the only one tried. A server that starts again is not there for a moment. */
         static constexpr std::chrono::seconds SameBackendTime{5};
@@ -37,7 +38,7 @@ namespace Fling
          */
         static constexpr uint32 MaxTimeouts = 10;
 
-        /** As ReopenCostFactor, after a device that took no samples. Lower, because it can work again at any time. */
+        /** As MaxBackoff, after a device that took no samples. Lower, because it can work again at any time. */
         static constexpr int64 StuckCostFactor = 5;
 
         AudioOutput(AudioBackend t_Backend, uint32 t_SampleRate, AudioDeviceFactory t_MakeDevice);
@@ -77,13 +78,16 @@ namespace Fling
         /** Try to go from the null device to a real one again. */
         void Reopen();
 
+        /** The time to wait after trouble that took t_Cost. Longer in each call. */
+        Clock::duration NextWait(Clock::duration t_Cost);
+
         /**
          * Wait when the device took samples much faster than they play. Some devices never wait (for example an ALSA
          * setup that drops everything), and then the audio thread would use a whole core.
          *
-         * @param t_Waited  How long the Write of these frames took
+         * @param t_Waited  The device made the frames wait for room, so it keeps the time itself
          */
-        void KeepRealTime(uint32 t_Frames, Clock::duration t_Waited);
+        void KeepRealTime(uint32 t_Frames, bool t_Waited);
 
         const AudioBackend m_Wanted;
         const uint32 m_WantedRate;
@@ -97,6 +101,9 @@ namespace Fling
         bool m_WantsReal = false;
         Clock::time_point m_NextReopen;
         Clock::time_point m_OpenedAt;
+
+        /** Goes up with each failed try. A device that stays open for ReopenInterval sets it back to 1. */
+        int64 m_Backoff = 1;
 
         /** The backend that was lost, and until when it is the only one to try. */
         AudioBackend m_LostBackend = AudioBackend::Auto;
