@@ -168,7 +168,7 @@ namespace
     }
 
     /** Turn the text of an argument into the kind of value that the command takes. */
-    bool ReadValue(const Json& t_Param, const String& t_Text, Json& t_Params, String& t_OutError)
+    bool ReadValue(const Json& t_Param, const StringView t_Text, Json& t_Params, String& t_OutError)
     {
         const String Name = t_Param.GetString("name");
         const String Kind = t_Param.GetString("kind");
@@ -182,7 +182,7 @@ namespace
             // The game has another working folder
             std::error_code Error;
             const std::filesystem::path Full = std::filesystem::absolute(PathFromUtf8(t_Text), Error);
-            t_Params.Set(Name, Error ? t_Text : PathToUtf8(Full));
+            t_Params.Set(Name, Error ? String(t_Text) : PathToUtf8(Full));
             return true;
         }
         if (Kind == "numbers")
@@ -190,7 +190,7 @@ namespace
             const Json List = ParseNumbers(t_Text);
             if (List.IsNull())
             {
-                t_OutError = Name + " must be numbers with commas, such as 0,1.5,0, not '" + t_Text + "'";
+                t_OutError = Name + " must be numbers with commas, such as 0,1.5,0, not '" + String(t_Text) + "'";
                 return false;
             }
             t_Params.Set(Name, List);
@@ -218,7 +218,7 @@ namespace
             }
             return true;
         }
-        t_OutError = Name + " must be JSON (" + Kind + "), not '" + t_Text + "': " + ParseError;
+        t_OutError = Name + " must be JSON (" + Kind + "), not '" + String(t_Text) + "': " + ParseError;
         return false;
     }
 

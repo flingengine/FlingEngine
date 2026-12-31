@@ -24,8 +24,8 @@ namespace
 
     RemoteReply Into(Answer& t_Out)
     {
-        return RemoteReply([&t_Out](const bool t_Ok, int32, const String& t_Error, const Json&)
-                           { t_Out = Answer{true, t_Ok, t_Error}; });
+        return RemoteReply([&t_Out](const bool t_Ok, int32, const StringView t_Error, const Json&)
+                           { t_Out = Answer{true, t_Ok, String(t_Error)}; });
     }
 } // namespace
 

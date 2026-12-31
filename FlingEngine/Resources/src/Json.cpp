@@ -222,6 +222,24 @@ namespace Fling
         m_Impl->data[String(key)] = value.m_Impl->data;
     }
 
+    void Json::Set(StringView key, Json&& value)
+    {
+        EnsureObject();
+        m_Impl->data[String(key)] = std::move(value.m_Impl->data);
+    }
+
+    void Json::PushBack(Json&& value)
+    {
+        if (m_Impl->data.is_null() || m_Impl->data.is_array())
+        {
+            m_Impl->data.push_back(std::move(value.m_Impl->data));
+        }
+        else
+        {
+            PushBack(std::as_const(value));
+        }
+    }
+
     void Json::PushBack(const Json& value)
     {
         if (m_Impl->data.is_null())

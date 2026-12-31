@@ -234,6 +234,16 @@ TEST_CASE("Remote world: the entity list has filters and a limit", "[remote]")
     REQUIRE(Remote.Call("entities", R"({"skip":99})").Value.Get("entities").Size() == 0);
     REQUIRE_THAT(Remote.ErrorOf("entities", R"({"with":"Lmap"})"), ContainsSubstring("no component type 'Lmap'"));
 
+    REQUIRE_THAT(Remote.ErrorOf("entities", R"({"limit":201})"), ContainsSubstring("from 0 to 200"));
+
+    // Only the components that the client asks for
+    List = Remote.Call("entities", R"({"name":"First","only":"Lamp"})");
+    REQUIRE(List.Value.Get("entities").At(0).Get("components").Dump(-1) == R"({"Lamp":{"power":1.0}})");
+    REQUIRE_FALSE(List.Value.Get("entities").At(0).Contains("transform"));
+    const RemoteResult One = Remote.Call("get", R"({"entity":"First","only":"Lamp"})");
+    REQUIRE(One.Value.Get("components").Dump(-1) == R"({"Lamp":{"power":1.0}})");
+    REQUIRE_THAT(Remote.ErrorOf("get", R"({"entity":"First","only":"Lmap"})"), ContainsSubstring("'Lmap'"));
+
     const RemoteResult Types = Remote.Call("types", R"({"type":"Lamp"})");
     const Json Power = Types.Value.Get("types").At(0).Get("fields").At(0);
     REQUIRE(Power.GetString("name") == "power");
@@ -306,7 +316,7 @@ TEST_CASE("fling: the command line tool controls a game", "[remote][cli]")
     // The arguments are wrong: 3
     REQUIRE(Remote.Cli({"fly"}).ExitCode == 3);
     REQUIRE(Remote.Cli({"move", "New", "here"}).ExitCode == 3);
-    REQUIRE(Remote.Cli({"get", "New", "Old"}).ExitCode == 3);
+    REQUIRE(Remote.Cli({"get", "New", "Lamp", "Old"}).ExitCode == 3);
     REQUIRE(Remote.Cli({"get", "--wrong", "1"}).ExitCode == 3);
     REQUIRE(Remote.Cli({}).ExitCode == 3);
 

@@ -143,15 +143,30 @@ namespace Fling
     void RemoteConnections::TakeReplies()
     {
         m_Replies->Drain(
-            [this](OutLine& t_Line)
+            [this](Reply& t_Reply)
             {
-                const auto Found = std::find_if(m_Clients.begin(),
-                                                m_Clients.end(),
-                                                [&](const Client& t_Client) { return t_Client.Id == t_Line.ClientId; });
-                if (Found != m_Clients.end())
+                const auto Found =
+                    std::find_if(m_Clients.begin(),
+                                 m_Clients.end(),
+                                 [&](const Client& t_Client) { return t_Client.Id == t_Reply.ClientId; });
+                if (Found == m_Clients.end())
                 {
-                    Found->ToSend += t_Line.Text;
-                    --Found->InFlight;
+                    return;
+                }
+                --Found->InFlight;
+                if (!t_Reply.Answers)
+                {
+                    return;
+                }
+                try
+                {
+                    Found->ToSend += t_Reply.Ok ? ResultLine(t_Reply.Id, t_Reply.Result)
+                                                : ErrorLine(t_Reply.Id, t_Reply.Code, t_Reply.Message);
+                }
+                catch (const std::exception&)
+                {
+                    Found->ToSend +=
+                        ErrorLine(t_Reply.Id, RemoteProtocol::InternalError, "the answer has text that is not UTF-8");
                 }
             });
     }
@@ -264,30 +279,17 @@ namespace Fling
         // A request with no id is a notification: it runs, and nobody gets an answer
         const bool bAnswers = Request.Contains("id");
         ++t_Client.InFlight;
-        RemoteReply Reply(
+        RemoteReply OnReply(
             [Replies = std::weak_ptr<Outbox>(m_Replies), ClientId = t_Client.Id, Id, bAnswers](
-                const bool t_Ok, const int32 t_Code, const String& t_Message, const Json& t_Result)
+                const bool t_Ok, const int32 t_Code, String t_Message, Json t_Result)
             {
-                const std::shared_ptr<Outbox> Target = Replies.lock();
-                if (!Target)
+                if (const std::shared_ptr<Outbox> Target = Replies.lock())
                 {
-                    return;
+                    Target->Push(
+                        Reply{ClientId, Id, bAnswers, t_Ok, t_Code, std::move(t_Message), std::move(t_Result)});
                 }
-                String Text;
-                if (bAnswers)
-                {
-                    try
-                    {
-                        Text = t_Ok ? ResultLine(Id, t_Result) : ErrorLine(Id, t_Code, t_Message);
-                    }
-                    catch (const std::exception&)
-                    {
-                        Text = ErrorLine(Id, RemoteProtocol::InternalError, "the answer has text that is not UTF-8");
-                    }
-                }
-                Target->Push(OutLine{ClientId, std::move(Text)});
             });
-        m_Requests.Push(RemoteRequest{Request.GetString("method"), Request.Get("params"), std::move(Reply)});
+        m_Requests.Push(RemoteRequest{Request.GetString("method"), Request.Get("params"), std::move(OnReply)});
     }
 
     void RemoteConnections::HandleHello(Client& t_Client, const Json& t_Request)

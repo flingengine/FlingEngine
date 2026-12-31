@@ -63,14 +63,21 @@ namespace Fling
             uint32 InFlight = 0;
         };
 
-        struct OutLine
+        /** An answer. The thread of the server makes its text, so the ticks do not wait for that. */
+        struct Reply
         {
             uint64 ClientId = 0;
-            String Text;
+            Json Id;
+            /** False for a notification: nothing is sent. */
+            bool Answers = true;
+            bool Ok = false;
+            int32 Code = 0;
+            String Message;
+            Json Result;
         };
 
         /** The replies on their way to the thread. Shared, because a reply can outlive the server. */
-        using Outbox = ThreadQueue<OutLine>;
+        using Outbox = ThreadQueue<Reply>;
 
         void TakeReplies();
         void AcceptClients();

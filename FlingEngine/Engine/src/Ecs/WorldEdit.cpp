@@ -1,6 +1,7 @@
 #include "Components/EntityGuid.h"
 #include "Components/Name.hpp"
 #include "Components/Transform.h"
+#include "Ecs/EntitySearch.h"
 #include "Ecs/WorldEdit.h"
 #include "HierarchyUtil.h"
 #include "MathUtils.h"
@@ -173,7 +174,7 @@ namespace Fling
 
             /** An Entity field: a handle, a name, or null. */
             String
-            CheckEntity(const Json& t_Data, const StringView t_Key, const String& t_Label, Entity& t_OutEntity) const
+            CheckEntity(const Json& t_Data, const StringView t_Key, const StringView t_Label, Entity& t_OutEntity) const
             {
                 t_OutEntity = Entity::Null;
                 if (t_Data.Get(t_Key).IsNull())
@@ -182,12 +183,12 @@ namespace Fling
                 }
                 if (!t_Data.IsString(t_Key))
                 {
-                    return t_Label + " must be an entity (\"index:generation\" or a name) or null, not " +
+                    return String(t_Label) + " must be an entity (\"index:generation\" or a name) or null, not " +
                            t_Data.Get(t_Key).Dump(-1);
                 }
                 String Error;
                 t_OutEntity = FindEntity(m_Storage, t_Data.GetString(t_Key), Error);
-                return Error.empty() ? String() : t_Label + ": " + Error;
+                return Error.empty() ? String() : String(t_Label) + ": " + Error;
             }
 
             String CheckParent(const Json& t_Data, const Entity t_Target, std::optional<Entity>& t_OutParent) const
@@ -211,7 +212,7 @@ namespace Fling
             }
 
             /** Check one field of t_Data, and copy it to t_Out. */
-            String CheckField(const TypeDesc& t_Type, const String& t_Key, const Json& t_Data, Json& t_Out)
+            String CheckField(const TypeDesc& t_Type, const StringView t_Key, const Json& t_Data, Json& t_Out)
             {
                 if (t_Key == "$enabled" && t_Type.SetEnabled != nullptr)
                 {
@@ -225,7 +226,8 @@ namespace Fling
                 const FieldDesc* Field = t_Type.FindField(t_Key);
                 if (Field == nullptr)
                 {
-                    return t_Type.Name + " has no field '" + t_Key + "'. The fields are: " + EditableFields(t_Type);
+                    return t_Type.Name + " has no field '" + String(t_Key) +
+                           "'. The fields are: " + EditableFields(t_Type);
                 }
                 const String Label = t_Type.Name + "." + Field->Name;
                 if (Field->ReadOnly || Field->Transient)
@@ -458,33 +460,29 @@ namespace Fling
             }
         }
 
-        std::vector<Entity> Found;
-        t_Storage.EachEntity(
-            [&](const Entity t_Entity)
-            {
-                const NameComponent* Named = t_Storage.TryGet<NameComponent>(t_Entity);
-                if (Named != nullptr && !t_Text.empty() && Named->Name.ToView() == t_Text)
-                {
-                    Found.push_back(t_Entity);
-                }
-            });
-        if (Found.size() == 1)
+        // A name is its hash, so this compares numbers. FromHash does not add the text to the name table
+        constexpr uint64 MaxHandlesInError = 10;
+        EntitySearchResult Found;
+        if (!t_Text.empty())
         {
-            return Found.front();
+            Found = FindEntities(t_Storage, {.Named = Name::FromHash(HashText(t_Text)), .Limit = MaxHandlesInError});
         }
-        if (Found.empty())
+        if (Found.Total == 1)
+        {
+            return Found.Entities.front();
+        }
+        if (Found.Total == 0)
         {
             t_OutError = "there is no entity '" + String(t_Text) + "'. Use a handle such as 12:0, or a name";
             return Entity::Null;
         }
-        std::sort(Found.begin(), Found.end());
         std::vector<String> Handles;
-        for (size_t i = 0; i < Math::Min<size_t>(Found.size(), 10); ++i)
+        for (const Entity Each : Found.Entities)
         {
-            Handles.push_back(EntityToText(Found[i]));
+            Handles.push_back(EntityToText(Each));
         }
-        t_OutError = std::to_string(Found.size()) + " entities have the name '" + String(t_Text) +
-                     "'. Use a handle: " + Join(Handles) + (Found.size() > Handles.size() ? ", ..." : "");
+        t_OutError = std::to_string(Found.Total) + " entities have the name '" + String(t_Text) +
+                     "'. Use a handle: " + Join(Handles) + (Found.Total > Handles.size() ? ", ..." : "");
         return Entity::Null;
     }
 

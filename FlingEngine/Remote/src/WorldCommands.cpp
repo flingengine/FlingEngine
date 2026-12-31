@@ -1,5 +1,6 @@
 #include "Components/Name.hpp"
 #include "Components/Transform.h"
+#include "Ecs/EntitySearch.h"
 #include "Ecs/WorldEdit.h"
 #include "ExecMode.h"
 #include "MathUtils.h"
@@ -19,10 +20,16 @@ namespace Fling
         /** How many entities the list has when the request does not say. A big level would fill an agent's context. */
         constexpr uint64 DefaultLimit = 100;
 
+        /** The most that one request can list. The ticks wait while a list is made, so a client asks for pages. */
+        constexpr uint64 MaxLimit = 200;
+
         const RemoteParam EntityParam{.Name = "entity",
                                       .Kind = RemoteParamKind::Text,
                                       .Required = true,
                                       .Description = "a handle such as 12:0 (from \"entities\"), or a name"};
+
+        const RemoteParam OnlyParam{.Name = "only",
+                                    .Description = "every field of these components, and no others: a comma list"};
 
         StringView FieldKindName(const FieldKind t_Kind)
         {
@@ -136,91 +143,117 @@ namespace Fling
         void AnswerWithTick(const WorldView& t_View, Json t_Result, const RemoteReply& t_Reply)
         {
             t_Result.SetUInt64("tick", t_View.Tick);
-            t_Reply.Result(t_Result);
+            t_Reply.Result(std::move(t_Result));
+        }
+
+        /** A comma list of component types. Returns the error, or an empty text. */
+        String ParseTypes(const WorldView& t_View, const StringView t_List, std::vector<const TypeDesc*>& t_OutTypes)
+        {
+            for (size_t Start = 0; Start < t_List.size();)
+            {
+                const size_t Comma = Math::Min(t_List.find(',', Start), t_List.size());
+                const String Name(t_List.substr(Start, Comma - Start));
+                const TypeDesc* Type = t_View.Types.Find(Name);
+                if (Type == nullptr || Type->Has == nullptr)
+                {
+                    return "there is no component type '" + Name + "'. Call \"types\" for the list";
+                }
+                t_OutTypes.push_back(Type);
+                Start = Comma + 1;
+            }
+            return {};
+        }
+
+        /** The fields of the components in t_Types that the entity has. */
+        Json DescribeComponents(const EntityStorage& t_Storage,
+                                const std::vector<const TypeDesc*>& t_Types,
+                                const Entity t_Entity)
+        {
+            Json Out = Json::Object();
+            for (const TypeDesc* Type : t_Types)
+            {
+                if (Type->Has(t_Storage, t_Entity))
+                {
+                    Out.Set(Type->Name, DescribeComponent(t_Storage, *Type, t_Entity));
+                }
+            }
+            return Out;
         }
 
         void ListEntities(const WorldView& t_View, const Json& t_Params, const RemoteReply& t_Reply)
         {
-            // "with" is a comma list of component types
-            std::vector<const TypeDesc*> With;
-            const String WithText = t_Params.GetString("with");
-            for (size_t Start = 0; Start < WithText.size();)
+            EntitySearch Search;
+            Search.NamePart = t_Params.GetString("name");
+            Search.Skip = t_Params.GetUInt64("skip", 0);
+            Search.Limit = t_Params.GetUInt64("limit", DefaultLimit);
+            std::vector<const TypeDesc*> Only;
+            String Error = ParseTypes(t_View, t_Params.GetString("with"), Search.With);
+            if (Error.empty())
             {
-                const size_t Comma = Math::Min(WithText.find(',', Start), WithText.size());
-                const String Name = WithText.substr(Start, Comma - Start);
-                const TypeDesc* Type = t_View.Types.Find(Name);
-                if (Type == nullptr || Type->Has == nullptr)
-                {
-                    t_Reply.Error(RemoteProtocol::InvalidParams,
-                                  "there is no component type '" + Name + "'. Call \"types\" for the list");
-                    return;
-                }
-                With.push_back(Type);
-                Start = Comma + 1;
+                Error = ParseTypes(t_View, t_Params.GetString("only"), Only);
             }
-
-            const String NamePart = t_Params.GetString("name");
-            std::vector<Entity> Matches;
-            t_View.Storage.EachEntity(
-                [&](const Entity t_Entity)
-                {
-                    const NameComponent* Named = t_View.Storage.TryGet<NameComponent>(t_Entity);
-                    if (!NamePart.empty() &&
-                        (Named == nullptr || Named->Name.ToView().find(NamePart) == StringView::npos))
-                    {
-                        return;
-                    }
-                    if (std::all_of(With.begin(),
-                                    With.end(),
-                                    [&](const TypeDesc* t_Type) { return t_Type->Has(t_View.Storage, t_Entity); }))
-                    {
-                        Matches.push_back(t_Entity);
-                    }
-                });
-            std::sort(Matches.begin(), Matches.end());
-
-            const TypeDesc* TransformType = t_View.Types.Find<Transform>();
-            const uint64 First = Math::Min<uint64>(t_Params.GetUInt64("skip", 0), Matches.size());
-            const uint64 Count = Math::Min<uint64>(t_Params.GetUInt64("limit", DefaultLimit), Matches.size() - First);
-            Json List = Json::Array();
-            for (uint64 i = First; i < First + Count; ++i)
+            if (Error.empty() && Search.Limit > MaxLimit)
             {
-                Json Item = DescribeEntity(t_View.Storage, Matches[i]);
-                Json Names = Json::Array();
-                for (const TypeDesc* Type : ComponentsOf(t_View.Storage, t_View.Types, Matches[i]))
-                {
-                    Names.PushBack(Json::Text(Type->Name));
-                }
-                Item.Set("components", Names);
-                if (TransformType != nullptr && TransformType->Has(t_View.Storage, Matches[i]))
-                {
-                    Item.Set("transform", DescribeComponent(t_View.Storage, *TransformType, Matches[i]));
-                }
-                List.PushBack(Item);
+                Error = "\"limit\" must be from 0 to " + std::to_string(MaxLimit) +
+                        ". Use \"skip\" for the next ones, or \"name\" and \"with\" to find fewer";
             }
-            Json Out = Json::Object();
-            Out.SetUInt64("total", Matches.size());
-            Out.Set("entities", List);
-            AnswerWithTick(t_View, Out, t_Reply);
-        }
-
-        void GetEntity(const WorldView& t_View, const Json& t_Params, const RemoteReply& t_Reply)
-        {
-            String Error;
-            const Entity Target = FindEntity(t_View.Storage, t_Params.GetString("entity"), Error);
             if (!Error.empty())
             {
                 t_Reply.Error(RemoteProtocol::InvalidParams, Error);
                 return;
             }
-            Json Out = DescribeEntity(t_View.Storage, Target);
-            Json Components = Json::Object();
-            for (const TypeDesc* Type : ComponentsOf(t_View.Storage, t_View.Types, Target))
+
+            const EntitySearchResult Found = FindEntities(t_View.Storage, Search);
+            const TypeDesc* TransformType = t_View.Types.Find<Transform>();
+            Json List = Json::Array();
+            for (const Entity Each : Found.Entities)
             {
-                Components.Set(Type->Name, DescribeComponent(t_View.Storage, *Type, Target));
+                Json Item = DescribeEntity(t_View.Storage, Each);
+                if (!Only.empty())
+                {
+                    Item.Set("components", DescribeComponents(t_View.Storage, Only, Each));
+                    List.PushBack(std::move(Item));
+                    continue;
+                }
+                Json Names = Json::Array();
+                for (const TypeDesc* Type : ComponentsOf(t_View.Storage, t_View.Types, Each))
+                {
+                    Names.PushBack(Json::Text(Type->Name));
+                }
+                Item.Set("components", std::move(Names));
+                if (TransformType != nullptr && TransformType->Has(t_View.Storage, Each))
+                {
+                    Item.Set("transform", DescribeComponent(t_View.Storage, *TransformType, Each));
+                }
+                List.PushBack(std::move(Item));
             }
-            Out.Set("components", Components);
-            AnswerWithTick(t_View, Out, t_Reply);
+            Json Out = Json::Object();
+            Out.SetUInt64("total", Found.Total);
+            Out.Set("entities", std::move(List));
+            AnswerWithTick(t_View, std::move(Out), t_Reply);
+        }
+
+        void GetEntity(const WorldView& t_View, const Json& t_Params, const RemoteReply& t_Reply)
+        {
+            std::vector<const TypeDesc*> Types;
+            String Error = ParseTypes(t_View, t_Params.GetString("only"), Types);
+            Entity Target = Entity::Null;
+            if (Error.empty())
+            {
+                Target = FindEntity(t_View.Storage, t_Params.GetString("entity"), Error);
+            }
+            if (!Error.empty())
+            {
+                t_Reply.Error(RemoteProtocol::InvalidParams, Error);
+                return;
+            }
+            if (Types.empty())
+            {
+                Types = ComponentsOf(t_View.Storage, t_View.Types, Target);
+            }
+            Json Out = DescribeEntity(t_View.Storage, Target);
+            Out.Set("components", DescribeComponents(t_View.Storage, Types, Target));
+            AnswerWithTick(t_View, std::move(Out), t_Reply);
         }
 
         /** Send an edit to the world, and answer when a tick has made it. */
@@ -240,7 +273,7 @@ namespace Fling
                                     Json Out = Json::Object();
                                     Out.Set("entity", EntityToText(t_Result.Target));
                                     Out.SetUInt64("tick", t_Result.Tick);
-                                    t_Reply.Result(Out);
+                                    t_Reply.Result(std::move(Out));
                                 });
         }
 
@@ -368,7 +401,7 @@ namespace Fling
                             }
                             Json Out = Json::Object();
                             Out.Set("types", List);
-                            t_Reply.Result(Out);
+                            t_Reply.Result(std::move(Out));
                         }});
 
         t_Commands.Add(
@@ -376,8 +409,11 @@ namespace Fling
              .Description = "List the entities: handle, name, components and Transform",
              .Params = {{.Name = "name", .Description = "only names that have this text in them"},
                         {.Name = "with", .Description = "only entities with these components, a comma list"},
-                        {.Name = "limit", .Kind = RemoteParamKind::Count, .Description = "at most this many (100)"},
-                        {.Name = "skip", .Kind = RemoteParamKind::Count, .Description = "leave out the first ones"}},
+                        {.Name = "limit",
+                         .Kind = RemoteParamKind::Count,
+                         .Description = "at most this many (100, up to 200)"},
+                        {.Name = "skip", .Kind = RemoteParamKind::Count, .Description = "leave out the first ones"},
+                        OnlyParam},
              .Run = [&t_World](const Json& t_Params, const RemoteReply& t_Reply)
              {
                  t_World.RequestRead([t_Params, t_Reply](const WorldView& t_View)
@@ -386,7 +422,7 @@ namespace Fling
 
         t_Commands.Add({.Name = "get",
                         .Description = "Every component of one entity, with every field",
-                        .Params = {EntityParam},
+                        .Params = {EntityParam, OnlyParam},
                         .Run = [&t_World](const Json& t_Params, const RemoteReply& t_Reply)
                         {
                             t_World.RequestRead([t_Params, t_Reply](const WorldView& t_View)

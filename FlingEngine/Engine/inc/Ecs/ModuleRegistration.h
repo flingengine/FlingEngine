@@ -150,6 +150,7 @@ namespace Fling
             }
             else
             {
+                desc.StorageId = &Detail::ComponentIdOf<T>;
                 desc.Has = [](const EntityStorage& storage, const Entity e)
                 {
                     return storage.Has<T>(e);

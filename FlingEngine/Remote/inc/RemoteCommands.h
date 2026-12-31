@@ -48,11 +48,11 @@ namespace Fling
     {
     public:
         /** Sends the answer: the result, or an error with a code. Called once, on any thread. */
-        using SendFn = std::function<void(bool t_Ok, int32 t_Code, const String& t_Message, const Json& t_Result)>;
+        using SendFn = std::function<void(bool t_Ok, int32 t_Code, String t_Message, Json t_Result)>;
 
         explicit RemoteReply(SendFn t_Send);
 
-        void Result(const Json& t_Result) const;
+        void Result(Json t_Result) const;
 
         void Error(int32 t_Code, StringView t_Message) const;
 

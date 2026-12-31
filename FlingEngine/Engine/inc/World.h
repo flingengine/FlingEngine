@@ -27,6 +27,7 @@
 #include <atomic>
 #include <cassert>
 #include <chrono>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -284,7 +285,8 @@ namespace Fling
          * Read the simulation from outside it: t_Read runs once between two ticks, at the next
          * wake, on the thread that runs the ticks (the game thread in Threaded play). It works
          * in Edit, in play and while the ticks are paused. The ticks wait for it, so it must be
-         * short. It must not change anything. If the world shuts down first, it is destroyed
+         * short. When many reads wait, some of them run at a later wake (MaxReadTimeNs). It must
+         * not change anything. If the world shuts down first, it is destroyed
          * and never called.
          */
         void RequestRead(std::function<void(const WorldView&)> t_Read);
@@ -292,7 +294,8 @@ namespace Fling
         /**
          * Change the simulation from outside it (Ecs/WorldEdit.h has the format of an edit). The
          * edit is made right before the next tick runs, so the tick sees all of it, and an input
-         * recording keeps it with the tick. A replay makes it again before the same tick.
+         * recording keeps it with the tick. A replay makes it again before the same tick. A tick
+         * takes MaxEditsPerTick, and the next ticks take the others, in order.
          *
          * It works only in play and while the ticks run: the ticks of Edit and of a pause would
          * not show it, and a stop of play puts the entities back as they were.
@@ -567,6 +570,16 @@ namespace Fling
         bool OnTickDone(uint64 t_Tick);
 
 #if WITH_DEV_TOOLS
+        /**
+         * The reads of one wake start no new one after this time, so that a client that asks for a
+         * lot does not make the ticks late. One always runs. A read is not part of the simulation, so the clock
+         * can decide this.
+         */
+        static constexpr int64 MaxReadTimeNs = 1'000'000;
+
+        /** The edits before one tick. A number and not a time: it is the same on every machine. */
+        static constexpr size_t MaxEditsPerTick = 64;
+
         /** An edit that waits for the next tick. */
         struct PendingEdit
         {
@@ -592,8 +605,11 @@ namespace Fling
         /** Main thread to tick thread: @see RequestEdit */
         ThreadQueue<PendingEdit> m_NewEdits;
 
-        /** The edits for the next tick. Tick thread, or this thread while no tick thread runs. */
-        std::vector<PendingEdit> m_WaitingEdits;
+        /** The reads that had no time in the last wake. As m_WaitingEdits. */
+        std::deque<std::function<void(const WorldView&)>> m_WaitingReads;
+
+        /** The edits for the next ticks. Tick thread, or this thread while no tick thread runs. */
+        std::deque<PendingEdit> m_WaitingEdits;
 #endif
 
 #if WITH_PROFILER

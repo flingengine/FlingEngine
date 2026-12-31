@@ -40,7 +40,9 @@ $FLING spawn Cone 0,2,-3 --components '{"MeshRenderer":{"mesh":"Models/cone.obj"
 $FLING move Cone 0,4,-3 --scale 2,2,2
 $FLING set Cone Transform.position 1,2,3     # one field
 $FLING set Cone --components '{"RigidBody":{"mass":2,"friction":1}}'
-$FLING get Cone                              # every field
+$FLING get Cone                              # every field of one entity
+$FLING get Cone --only Transform             # one component of it
+$FLING entities --name Con --only Transform,RigidBody   # those fields of every match, in one request
 $FLING screenshot shot.png                   # the path is relative to your folder
 $FLING destroy Cone
 ```
@@ -51,7 +53,11 @@ $FLING destroy Cone
   lines. An error goes to standard error, and names the field and its valid range.
 - `--port N` selects a game when more than one runs. `--session FILE` names a session
   file, for use from another folder. `--timeout S` is the longest wait (15 seconds).
-- `entities` gives at most 100 entities, and `total` says how many there are.
+- Ask for what you need, not for the world. `get` takes an exact name. `entities` filters in the
+  game by `--name` (a part of the name) and `--with` (components), and `--only` picks the
+  components whose fields come back.
+- `entities` gives 100 entities (`--limit`, up to 200), and `total` says how many match.
+  `--skip` gives the next page.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -82,6 +88,42 @@ It works with a window, with `--offscreen`, and with `--null-render` (without
 - A recording (`--record-input`) keeps each edit with its tick, so a replay makes it
   again before the same tick ([`input-playback.md`](input-playback.md#edits)). An edit
   that comes during a replay makes the run different from the recording.
+
+## What it costs the game
+
+With no request, nothing measurable: two empty queues to look at on each tick. The limits below
+keep a busy client from making the ticks late.
+
+- The sockets, the JSON of a request and the text of an answer are on a thread of their own.
+- Reads run between two ticks, because only then is the world whole. A wake starts no
+  new read after 1 ms (`World::MaxReadTimeNs`), and the others wait for the next wake. One read
+  is never cut in two, so keep a read short.
+- A tick makes at most 64 edits (`World::MaxEditsPerTick`), in order.
+- `FindEntities` (`Ecs/EntitySearch.h`) reads the storage as an ECS query does: it skips the
+  archetypes that cannot match, and walks the name column of the others. There is no name index,
+  because gameplay would pay for it on each spawn.
+
+Time on the tick thread for one request, in a Release build:
+
+| Request | 3 000 entities | 100 000 | 1 000 000 |
+| --- | --- | --- | --- |
+| `get 12:0` | 0.003 ms | 0.003 ms | 0.003 ms |
+| `get <name>` | 0.005 ms | 0.12 ms | 1.3 ms |
+| `entities --with Transform --limit 10` | 0.04 ms | 0.2 ms | 9 ms |
+| `entities --name <part> --limit 10` | 0.09 ms | 3.7 ms | 60 ms |
+
+A part of a name is the slow one, because it must look at the text of every name. In a big
+world use the exact name or the handle. In a profile capture the scopes are `World.Reads`,
+`World.Edits` and `Frame.Remote`.
+
+### Why an edit is not a system
+
+A system declares the components that it uses, and the schedule is built from that. An edit
+can change any component, so as a system it would need all of them and stop every other system
+from running next to it, in each tick, also when there is no edit. So edits are like
+the other changes from outside (a level load, a pause): they wait in a queue, and are made at
+one point between two ticks. The systems then see normal entities. A module that must react uses
+`OnEdited`, and a gameplay rule goes in a system, never in a command.
 
 ## Protocol
 
@@ -134,7 +176,7 @@ The `fling` tool needs no change: it asks the game for its commands.
 - `Run` is called on the main thread, once a frame, with params that are already
   checked against `Params`. Say in the error what is valid.
 - Do not touch the simulation from there. `World::RequestRead` runs a function that
-  reads the world, and `World::RequestEdit` makes a change between two ticks. Both call
+  reads the world (keep it short, and bound what it returns), and `World::RequestEdit` makes a change between two ticks. Both call
   back on the thread that runs the ticks.
 - `RemoteReply` can answer later, from any thread. When every copy is gone with no
   answer, the client gets an error.
@@ -147,6 +189,7 @@ The `fling` tool needs no change: it asks the game for its commands.
 | Code | Place |
 | --- | --- |
 | Checks and makes an edit (`ApplyWorldEdit`), handles, component text | `Engine/inc/Ecs/WorldEdit.h` |
+| Finds entities by name and components (`FindEntities`) | `Engine/inc/Ecs/EntitySearch.h` |
 | The point between two ticks (`RequestRead`, `RequestEdit`) | `Engine/inc/World.h` |
 | Server, session, client, world commands | `FlingEngine/Remote/` |
 | `camera`, `screenshot` | `Graphics/src/GraphicsCommands.cpp` |

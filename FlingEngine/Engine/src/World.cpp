@@ -328,6 +328,7 @@ namespace Fling
 #if WITH_DEV_TOOLS
         RefuseEdits("the game is closing");
         m_NewReads.Drain([](std::function<void(const WorldView&)>&) {});
+        m_WaitingReads.clear();
 #endif
 
         // Systems remove their singletons in reverse schedule order (the frame storage still
@@ -575,7 +576,9 @@ namespace Fling
 
     void World::ServeRequests()
     {
-        if (!m_NewReads.IsEmpty())
+        m_NewReads.Drain([this](std::function<void(const WorldView&)>& t_Read)
+                         { m_WaitingReads.push_back(std::move(t_Read)); });
+        if (!m_WaitingReads.empty())
         {
             FLING_PROFILE_SCOPE("World.Reads");
             const WorldView View{.Storage = m_Storage,
@@ -583,7 +586,14 @@ namespace Fling
                                  .Tick = m_Runner->TickCount(),
                                  .IsPlaying = m_TickRole == WorldRole::Play,
                                  .IsPaused = m_Runner->IsPaused()};
-            m_NewReads.Drain([&View](const std::function<void(const WorldView&)>& t_Read) { t_Read(View); });
+            const int64 StartNs = PlatformTime::SteadyNanoseconds();
+            do
+            {
+                m_WaitingReads.front()(View);
+                m_WaitingReads.pop_front();
+                // In a pause no tick is late, and no wake comes by itself for the others
+            } while (!m_WaitingReads.empty() &&
+                     (View.IsPaused || PlatformTime::SteadyNanoseconds() - StartNs < MaxReadTimeNs));
         }
         if (m_TickRole != WorldRole::Play)
         {
@@ -615,9 +625,16 @@ namespace Fling
             }
         }
 #endif
-        for (const PendingEdit& Each : std::exchange(m_WaitingEdits, {}))
+        if (m_WaitingEdits.empty())
         {
-            Each.OnDone(ApplyEdit(Each.Edit, t_Tick));
+            return;
+        }
+        FLING_PROFILE_SCOPE("World.Edits");
+        for (size_t i = 0; i < MaxEditsPerTick && !m_WaitingEdits.empty(); ++i)
+        {
+            const PendingEdit Next = std::move(m_WaitingEdits.front());
+            m_WaitingEdits.pop_front();
+            Next.OnDone(ApplyEdit(Next.Edit, t_Tick));
         }
     }
 

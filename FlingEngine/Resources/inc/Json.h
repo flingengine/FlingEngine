@@ -48,7 +48,9 @@ namespace Fling
         Json Get(StringView key) const;
         Json At(std::size_t index) const;
         void Set(StringView key, const Json& value);
+        void Set(StringView key, Json&& value);
         void PushBack(const Json& value);
+        void PushBack(Json&& value);
 
         String GetString(StringView key, StringView def = {}) const;
         float GetFloat(StringView key, float def = 0.f) const;

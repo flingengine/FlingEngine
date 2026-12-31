@@ -6,7 +6,10 @@
 #include "HierarchyUtil.h"
 #include "ThreadedWorldHarness.h"
 
+#include <algorithm>
+#include <chrono>
 #include <filesystem>
+#include <thread>
 #include <tuple>
 
 // Edits of the world from outside the simulation: the checks of each field, and that a recording
@@ -354,5 +357,62 @@ TEST_CASE("World edits and reads that no tick can serve are answered", "[worlded
     REQUIRE(Errors.size() == 3);
     CHECK_THAT(Errors[2], ContainsSubstring("closing"));
     CHECK_FALSE(bRead);
+}
+
+TEST_CASE("A flood of reads and edits is spread over the ticks", "[worldedit][threads]")
+{
+    const ExecMode Mode = GENERATE(ExecMode::Direct, ExecMode::Threaded);
+    CAPTURE(ExecModeName(Mode));
+    ThreadedWorldHarness Harness({.Mode = Mode});
+    Harness.StartPlay();
+    Harness.StepTicks(1);
+
+    // Each read takes more than the time that a wake has for all of them, so each wake runs one
+    int Reads = 0;
+    for (int i = 0; i < 3; ++i)
+    {
+        Harness.GetWorld().RequestRead(
+            [&](const WorldView&)
+            {
+                ++Reads;
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            });
+    }
+    for (int i = 1; i <= 3; ++i)
+    {
+        Harness.StepTicks(1);
+        REQUIRE(Reads == i);
+    }
+
+    // The edits keep their order, and each tick takes the same number on every machine
+    std::vector<WorldEditResult> Edits;
+    for (int i = 0; i < 150; ++i)
+    {
+        Harness.GetWorld().RequestEdit(Json::Parse(R"({"op":"spawn"})"),
+                                       [&](const WorldEditResult& t_Result) { Edits.push_back(t_Result); });
+    }
+    Harness.StepTicks(1);
+    REQUIRE(Edits.size() == 64);
+    Harness.StepTicks(1);
+    Harness.StepTicks(1);
+    REQUIRE(Edits.size() == 150);
+    REQUIRE(Edits[63].Tick == Edits[0].Tick);
+    REQUIRE(Edits[64].Tick == Edits[0].Tick + 1);
+    REQUIRE(Edits[149].Tick == Edits[0].Tick + 2);
+    REQUIRE(std::is_sorted(Edits.begin(),
+                           Edits.end(),
+                           [](const WorldEditResult& a, const WorldEditResult& b) { return a.Target < b.Target; }));
+
+    // Those that no tick took are answered when play stops
+    for (int i = 0; i < 100; ++i)
+    {
+        Harness.GetWorld().RequestEdit(Json::Parse(R"({"op":"spawn"})"),
+                                       [&](const WorldEditResult& t_Result) { Edits.push_back(t_Result); });
+    }
+    Harness.StepTicks(1);
+    Harness.StopPlay();
+    REQUIRE(Edits.size() == 250);
+    REQUIRE(Edits[213].Ok);
+    REQUIRE_FALSE(Edits[214].Ok);
 }
 #endif // WITH_DEV_TOOLS

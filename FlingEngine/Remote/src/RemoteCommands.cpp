@@ -28,11 +28,11 @@ namespace Fling
     {
     }
 
-    void RemoteReply::Result(const Json& t_Result) const
+    void RemoteReply::Result(Json t_Result) const
     {
         if (!m_State->Sent.exchange(true))
         {
-            m_State->Send(true, 0, String(), t_Result);
+            m_State->Send(true, 0, String(), std::move(t_Result));
         }
     }
 
