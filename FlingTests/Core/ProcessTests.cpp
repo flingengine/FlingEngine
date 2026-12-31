@@ -2,7 +2,10 @@
 #include "Platform.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <thread>
 
 using namespace Fling;
@@ -36,6 +39,44 @@ TEST_CASE("RunProcess says when a program does not start", "[process]")
     CHECK_FALSE(Missing.Succeeded());
     CHECK(Missing.Output.find("no-such-program-at-all") != String::npos);
 }
+
+TEST_CASE("OpenFolder refuses a folder that does not exist", "[process]")
+{
+    CHECK_FALSE(OpenFolder("no-such-folder-at-all"));
+}
+
+#if FLING_LINUX
+TEST_CASE("OpenFolder gives the folder to xdg-open and does not wait", "[process]")
+{
+    // A stand-in for xdg-open, first on PATH, that stays open as a file manager does
+    const std::filesystem::path Root = std::filesystem::absolute("Logs/open-folder-test");
+    std::filesystem::remove_all(Root);
+    std::filesystem::create_directories(Root / "two words");
+    const std::filesystem::path Fake = Root / "xdg-open";
+    std::ofstream(Fake) << "#!/bin/sh\nprintf %s \"$1\" > \"$(dirname \"$0\")/opened.tmp\"\n"
+                           "mv \"$(dirname \"$0\")/opened.tmp\" \"$(dirname \"$0\")/opened\"\nsleep 3\n";
+    std::filesystem::permissions(Fake, std::filesystem::perms::owner_all);
+    const String OldPath = std::getenv("PATH");
+    setenv("PATH", (Root.string() + ":" + OldPath).c_str(), 1);
+
+    const String Folder = PathToUtf8(Root / "two words");
+    const auto Start = std::chrono::steady_clock::now();
+    const bool bOpened = OpenFolder(Folder);
+    const auto Took = std::chrono::steady_clock::now() - Start;
+    setenv("PATH", OldPath.c_str(), 1);
+    CHECK(bOpened);
+    CHECK(Took < std::chrono::seconds(2));
+
+    while (!std::filesystem::exists(Root / "opened") &&
+           std::chrono::steady_clock::now() - Start < std::chrono::seconds(10))
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    String Opened;
+    std::getline(std::ifstream(Root / "opened"), Opened);
+    CHECK(Opened == Folder);
+}
+#endif
 
 #if FLING_WINDOWS
 TEST_CASE("A child of RunProcess gets only its own handles", "[process]")
