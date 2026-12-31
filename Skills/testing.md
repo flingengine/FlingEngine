@@ -15,6 +15,7 @@ Graphics relinks `ApplicationTests` and leaves `CoreTests` alone.
 | `ApplicationTests` | `Fling::Application` | `FlingTests/Application/`: `Fling::Engine` smoke test (`Engine.h` lives in Application) |
 | `GraphicsTests` | `Fling::Graphics` | `FlingTests/Graphics/`: interpolation in every exec mode, the present mode choice, render proxies, culling, shader programs, surfaces and materials |
 | `ShaderReflectTests` | `Fling::ShaderReflect` | `FlingTests/ShaderReflect/`: reflection of SPIR-V, the generated C++ header (compared with `Golden/`), and `.surface` files. It runs `glslangValidator` |
+| `RemoteTests` | `Fling::Remote` | `FlingTests/Remote/`: the protocol and the token, the world commands in every exec mode, and the `fling` tool as a real process. Not in shipping builds |
 | `EditorTests` | `Fling::Editor` | `FlingTests/Editor/`: the editor panels with ImGui input, no window and no renderer. Built only with `WITH_EDITOR_FLAG` |
 | `SandboxExampleTests` | `Fling::Engine` plus four Sandbox system sources | `FlingTests/SandboxExample/`: the Sandbox look camera and stasis (`LookCameraTests.cpp`, `StasisTests.cpp`). It compiles `CameraStatusSystem.cpp`, `LookCameraSystem.cpp`, `LookCameraViewSystem.cpp` and `StasisSystem.cpp` from `Sandbox/Gameplay/src/Systems/`; no engine test target compiles Sandbox code |
 
@@ -56,6 +57,7 @@ root.
 ./build/FlingTests/bin/PhysicsTests
 ./build/FlingTests/bin/ApplicationTests
 ./build/FlingTests/bin/GraphicsTests
+./build/FlingTests/bin/RemoteTests
 ./build/FlingTests/bin/SandboxExampleTests
 ```
 

@@ -9,6 +9,7 @@
 #include "Ecs/SystemRegistry.h"
 #include "Ecs/SystemRunner.h"
 #include "Ecs/TypeRegistry.h"
+#include "Ecs/WorldEdit.h"
 #include "ExecMode.h"
 #include "FlingTypes.h"
 #include "Game.h"
@@ -39,6 +40,21 @@ namespace Fling
 {
     class PresentationLink;
     class PublishChannel;
+
+#if WITH_DEV_TOOLS
+    /** The simulation between two ticks, for World::RequestRead. */
+    struct WorldView
+    {
+        const EntityStorage& Storage;
+        const TypeRegistry& Types;
+
+        /** The last tick that ran. */
+        uint64 Tick = 0;
+
+        bool IsPlaying = false;
+        bool IsPaused = false;
+    };
+#endif
 
     /**
      * The world holds all active levels in the game. There will only ever be exactly one World
@@ -262,6 +278,29 @@ namespace Fling
 
         /** Any thread: the rate the ticks run at now. SystemRunnerConfig::SimHz until a SetRate command ran. */
         uint32 GetSimHz() const { return m_SimHz.load(std::memory_order_acquire); }
+
+#if WITH_DEV_TOOLS
+        /**
+         * Read the simulation from outside it: t_Read runs once between two ticks, at the next
+         * wake, on the thread that runs the ticks (the game thread in Threaded play). It works
+         * in Edit, in play and while the ticks are paused. The ticks wait for it, so it must be
+         * short. It must not change anything. If the world shuts down first, it is destroyed
+         * and never called.
+         */
+        void RequestRead(std::function<void(const WorldView&)> t_Read);
+
+        /**
+         * Change the simulation from outside it (Ecs/WorldEdit.h has the format of an edit). The
+         * edit is made right before the next tick runs, so the tick sees all of it, and an input
+         * recording keeps it with the tick. A replay makes it again before the same tick.
+         *
+         * It works only in play and while the ticks run: the ticks of Edit and of a pause would
+         * not show it, and a stop of play puts the entities back as they were.
+         *
+         * @param t_OnDone  Called once, on the thread that runs the ticks or on this one
+         */
+        void RequestEdit(Json t_Edit, std::function<void(const WorldEditResult&)> t_OnDone);
+#endif
 
         /**
          * Draw between the latest two published ticks (on, the default) or the latest tick only
@@ -526,6 +565,36 @@ namespace Fling
          * AppRequests into the outbox and its record to the feed. False: a Quit.
          */
         bool OnTickDone(uint64 t_Tick);
+
+#if WITH_DEV_TOOLS
+        /** An edit that waits for the next tick. */
+        struct PendingEdit
+        {
+            Json Edit;
+            std::function<void(const WorldEditResult&)> OnDone;
+        };
+
+        /** Tick thread, at the start of a wake: run the waiting reads, and take the edits that came in. */
+        void ServeRequests();
+
+        /** Tick thread, right before a tick: make its edits, from the replay first and then from RequestEdit. */
+        void ApplyEdits(uint64 t_Tick);
+
+        /** Make one edit, and give it to the recording if it changed something. */
+        WorldEditResult ApplyEdit(const Json& t_Edit, uint64 t_Tick);
+
+        /** No tick will make the edits that wait: answer each with the reason. */
+        void RefuseEdits(StringView t_Reason);
+
+        /** Main thread to tick thread: @see RequestRead */
+        ThreadQueue<std::function<void(const WorldView&)>> m_NewReads;
+
+        /** Main thread to tick thread: @see RequestEdit */
+        ThreadQueue<PendingEdit> m_NewEdits;
+
+        /** The edits for the next tick. Tick thread, or this thread while no tick thread runs. */
+        std::vector<PendingEdit> m_WaitingEdits;
+#endif
 
 #if WITH_PROFILER
         /** Give the profiler the number of entities, of each component and of chunks. Tick thread, while a capture

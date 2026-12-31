@@ -94,6 +94,11 @@ else()
 	)
 endif()
 
+# The camera and screenshot commands of remote control (RegisterGraphicsCommands)
+if(TARGET Remote)
+	target_link_libraries(Graphics PRIVATE Fling::Remote)
+endif()
+
 # Keep prototypes off even when a file includes vulkan.h before FlingVulkan.h.
 # The loader is opened at runtime. Do not link Vulkan::Vulkan.
 target_compile_definitions(Graphics PRIVATE VK_NO_PROTOTYPES)

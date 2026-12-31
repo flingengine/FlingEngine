@@ -1,4 +1,5 @@
-# Fails when a binary has code of a feature that is compiled out (the profiler, debug shapes).
+# Fails when a binary has code of a feature that is compiled out (the profiler, debug shapes,
+# remote control).
 # fling_check_compiled_out (FlingTargets.cmake) runs this after the link.
 #
 # -DBINARY=<exe> -DNM=<nm> -DCONFIG=<build type> -DDEFINE=<the define that is 0>
@@ -13,6 +14,7 @@ endif()
 # Here and not on the command line: cmd.exe reads a | in an argument as a pipe
 set( _pattern_WITH_PROFILER "Fling::[A-Za-z:]*Profil" )
 set( _pattern_WITH_DEBUG_DRAW "Fling::[A-Za-z:]*(DebugDraw|DebugLine|DrawCollidersSystem)" )
+set( _pattern_WITH_DEV_TOOLS "Fling::[A-Za-z:]*(Remote|WorldEdit)" )
 if( NOT DEFINED _pattern_${DEFINE} )
 	message( FATAL_ERROR "CheckCompiledOut.cmake has no pattern for ${DEFINE}" )
 endif()

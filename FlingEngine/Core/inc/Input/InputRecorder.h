@@ -85,6 +85,15 @@ namespace Fling
         void NoteTickCut(const InputCut& t_Cut);
 
         /**
+         * Note a change to the world that was made before the tick whose cut was noted last, so a
+         * replay makes it before the same tick (InputRecording::Edits). The tick lane calls it,
+         * after NoteTickCut of that tick. Does nothing while not recording.
+         *
+         * @param t_Text The edit, as one line of JSON text
+         */
+        void NoteTickEdit(String t_Text);
+
+        /**
          * The simulation rate of the ticks whose cuts NoteTickCut gets. The saved file stores it
          * with the cuts (InputRecording::TickCutRate) and as its "tickRate". Set it before Start:
          * while the recorder is active a change is refused (false, and a log line), because a
@@ -137,7 +146,16 @@ namespace Fling
 
         void ReadMessages();
 
-        /** Move the cuts that NoteTickCut sent into m_TickCutSequences. */
+        /** What the tick lane sends: the cut of a tick, or an edit of the tick whose cut came last. */
+        struct TickNote
+        {
+            uint64 Cut = 0;
+
+            /** Not empty: this is an edit, and Cut has no meaning. */
+            String Edit;
+        };
+
+        /** Move the cuts and the edits that the tick lane sent into m_TickCutSequences and m_Recording. */
         void TakeTickCuts();
 
         /** Remove the last MouseLeft KeyDown and the mouse messages after it, if only mouse messages follow it. */
@@ -156,10 +174,10 @@ namespace Fling
         /** The cut of each tick that ran while recording, as a queue sequence. */
         std::vector<uint64> m_TickCutSequences;
 
-        /** True while recording: NoteTickCut sends its cut to m_TickCutInbox. */
+        /** True while recording: the tick lane sends its notes to m_TickCutInbox. */
         std::atomic<bool> m_TakesTickCuts{false};
 
-        ThreadQueue<uint64> m_TickCutInbox;
+        ThreadQueue<TickNote> m_TickCutInbox;
 
         InputRecording m_Recording;
 

@@ -87,13 +87,16 @@ function(fling_profile_memory TARGET)
 endfunction()
 
 # Fails the build of an executable that still has code of a feature that is compiled out (the profiler,
-# debug shapes). Only where nm can read the symbols, so not with MSVC.
+# debug shapes, remote control). Only where nm can read the symbols, so not with MSVC.
 function(fling_check_compiled_out TARGET)
 	if(MSVC OR NOT CMAKE_NM)
 		return()
 	endif()
 	if(NOT FLING_PROFILER_ENABLED)
 		_fling_check_no_symbols(${TARGET} WITH_PROFILER)
+	endif()
+	if(DEFINE_SHIPPING)
+		_fling_check_no_symbols(${TARGET} WITH_DEV_TOOLS)
 	endif()
 	# Off in Release by default (WithDebugDraw.h). The script does nothing when a project defines it as 1
 	_fling_check_no_symbols(${TARGET} WITH_DEBUG_DRAW)

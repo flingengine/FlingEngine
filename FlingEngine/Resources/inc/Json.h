@@ -26,8 +26,15 @@ namespace Fling
         ~Json();
 
         static Json Parse(StringView text);
+
+        /** Parse text that can be wrong, without a log line. False, with the reason, if it is not valid JSON. */
+        static bool TryParse(StringView text, Json& out, String& error);
+
         static Json Object();
         static Json Array();
+
+        /** Text as a value of its own, for PushBack. */
+        static Json Text(StringView text);
 
         String Dump(int indent = 4) const;
         bool LoadFromFile(StringView path);
@@ -92,6 +99,7 @@ namespace Fling
         bool IsObject() const;
         bool IsArray() const;
         bool IsBool() const;
+        bool IsNumber() const;
 
     private:
         struct Impl;

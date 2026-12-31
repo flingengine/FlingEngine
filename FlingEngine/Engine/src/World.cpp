@@ -243,7 +243,25 @@ namespace Fling
         // Each system makes its singletons before the first level loads
         m_Runner = std::make_unique<SystemRunner>(m_Systems, std::move(Schedule.Value), m_Storage, m_RunnerConfig);
         m_SimHz.store(m_RunnerConfig.SimHz, std::memory_order_release);
+#if WITH_DEV_TOOLS
+        // Right after the tick got its input and before any system runs: the edits from outside. After the
+        // input, because a recording and a replay count ticks by their input cuts
+        m_Runner->SetTickInputSource(
+            [this](TickInput& t_Out, const TickWindow& t_Window)
+            {
+                if (m_TickInputSource)
+                {
+                    m_TickInputSource(t_Out, t_Window);
+                }
+                else
+                {
+                    t_Out.Clear();
+                }
+                ApplyEdits(m_Runner->TickCount());
+            });
+#else
         m_Runner->SetTickInputSource(m_TickInputSource);
+#endif
         m_Runner->SetPendingInputSource(m_PendingInputSource);
         m_Runner->SetTickOutput([this](const uint64 t_Tick) { return OnTickDone(t_Tick); });
         // The ledger's state hash: the saved simulation components of this world's types
@@ -307,6 +325,10 @@ namespace Fling
         }
 
         m_CurrentState = WorldState::ShuttingDown;
+#if WITH_DEV_TOOLS
+        RefuseEdits("the game is closing");
+        m_NewReads.Drain([](std::function<void(const WorldView&)>&) {});
+#endif
 
         // Systems remove their singletons in reverse schedule order (the frame storage still
         // exists), then the game shuts down
@@ -459,6 +481,9 @@ namespace Fling
     {
         F_LOG_TRACE("World: stop play");
         UseEditDriver();
+#if WITH_DEV_TOOLS
+        RefuseEdits("play stopped before the next tick");
+#endif
 
         // Systems and the game clean up their own state while the entities still exist
         m_Runner->PlayEnd(WorldRole::Play);
@@ -512,15 +537,119 @@ namespace Fling
     {
         const int64 ClockNs = m_TickClock();
         ApplyClockCommands(WakeTimeFrom(ClockNs));
+#if WITH_DEV_TOOLS
+        ServeRequests();
+#endif
         // After the commands: a new rate changes the step and MaxTicksPerWake
         const uint32 Ticks = m_Runner->RunFixedAt(WakeTimeFrom(ClockNs), m_TickRole, TickLimit());
         m_TickCount.store(m_Runner->TickCount(), std::memory_order_release);
         if (m_Runner->TickCount() >= LastTickOfSession())
         {
             m_RanLastTick.store(true, std::memory_order_release);
+#if WITH_DEV_TOOLS
+            RefuseEdits("the last tick of the run is done");
+#endif
         }
         return Ticks;
     }
+
+#if WITH_DEV_TOOLS
+    void World::RequestRead(std::function<void(const WorldView&)> t_Read)
+    {
+        m_NewReads.Push(std::move(t_Read));
+        if (m_Driver)
+        {
+            // A game thread that sleeps in a pause wakes for a clock command. It looks at the reads too
+            m_Driver->OnClockCommand();
+        }
+    }
+
+    void World::RequestEdit(Json t_Edit, std::function<void(const WorldEditResult&)> t_OnDone)
+    {
+        m_NewEdits.Push(PendingEdit{std::move(t_Edit), std::move(t_OnDone)});
+        if (m_Driver)
+        {
+            m_Driver->OnClockCommand();
+        }
+    }
+
+    void World::ServeRequests()
+    {
+        if (!m_NewReads.IsEmpty())
+        {
+            FLING_PROFILE_SCOPE("World.Reads");
+            const WorldView View{.Storage = m_Storage,
+                                 .Types = m_Types,
+                                 .Tick = m_Runner->TickCount(),
+                                 .IsPlaying = m_TickRole == WorldRole::Play,
+                                 .IsPaused = m_Runner->IsPaused()};
+            m_NewReads.Drain([&View](const std::function<void(const WorldView&)>& t_Read) { t_Read(View); });
+        }
+        if (m_TickRole != WorldRole::Play)
+        {
+            RefuseEdits("the game is not playing. Edits work only while it plays: start play first");
+        }
+        else if (m_Runner->IsPaused())
+        {
+            RefuseEdits("the game is paused. Edits work only while the ticks run: resume it first");
+        }
+        else
+        {
+            m_NewEdits.Drain([this](PendingEdit& t_Edit) { m_WaitingEdits.push_back(std::move(t_Edit)); });
+        }
+    }
+
+    void World::ApplyEdits(const uint64 t_Tick)
+    {
+#if WITH_INPUT_RECORDING
+        if (m_TickRole == WorldRole::Play && Input::Get().IsInitialized())
+        {
+            for (const String& Text : Input::Get().GetPlayback().TakeTickEdits())
+            {
+                const WorldEditResult Result = ApplyEdit(Json::Parse(Text), t_Tick);
+                if (!Result.Ok)
+                {
+                    F_LOG_ERROR(
+                        "The replay made an edit before tick {} that failed: {} ({})", t_Tick, Result.Error, Text);
+                }
+            }
+        }
+#endif
+        for (const PendingEdit& Each : std::exchange(m_WaitingEdits, {}))
+        {
+            Each.OnDone(ApplyEdit(Each.Edit, t_Tick));
+        }
+    }
+
+    WorldEditResult World::ApplyEdit(const Json& t_Edit, const uint64 t_Tick)
+    {
+        WorldEditResult Result = ApplyWorldEdit(m_Storage, m_Types, t_Edit);
+        Result.Tick = t_Tick;
+        if (Result.Ok)
+        {
+            const String Text = t_Edit.Dump(-1);
+            F_LOG_TRACE("World edit before tick {}: {} (entity {})", t_Tick, Text, EntityToText(Result.Target));
+#if WITH_INPUT_RECORDING
+            if (Input::Get().IsInitialized())
+            {
+                Input::Get().GetRecorder().NoteTickEdit(Text);
+            }
+#endif
+        }
+        return Result;
+    }
+
+    void World::RefuseEdits(const StringView t_Reason)
+    {
+        m_NewEdits.Drain([this](PendingEdit& t_Edit) { m_WaitingEdits.push_back(std::move(t_Edit)); });
+        for (const PendingEdit& Each : std::exchange(m_WaitingEdits, {}))
+        {
+            WorldEditResult Result;
+            Result.Error = t_Reason;
+            Each.OnDone(Result);
+        }
+    }
+#endif
 
     int64 World::WakeTimeFrom(const int64 t_ClockNs) const
     {

@@ -36,6 +36,16 @@ namespace Fling
         InputMessage Message;
     };
 
+    /** A change to the world from outside the simulation (World::RequestEdit), for one tick. */
+    struct InputRecordedEdit
+    {
+        /** The tick it was made before, as an index into InputRecording::TickCuts: 0 is the first recorded tick. */
+        uint64 Tick = 0;
+
+        /** The edit, as one line of JSON text (Ecs/WorldEdit.h has the format). */
+        String Text;
+    };
+
     /**
      * A recorded or hand-written input stream. The file format is JSON Lines
      * (*.input.jsonl). See Skills/input-playback.md.
@@ -93,6 +103,12 @@ namespace Fling
          */
         uint32 TickCutRate = 0;
 
+        /**
+         * The changes that remote control made while recording, in the order they were made, so Tick
+         * never decreases. A replay makes each one before the same tick.
+         */
+        std::vector<InputRecordedEdit> Edits;
+
         /** The larger of Duration and the time of the last message. */
         double GetLength() const;
 
@@ -118,7 +134,7 @@ namespace Fling
 
     /**
      * Write an input recording as JSON Lines text, in the CurrentVersion format: a header line,
-     * one line for each message, then the tick cuts with their rate (if it has cuts).
+     * one line for each message, one line for each edit, then the tick cuts with their rate (if it has cuts).
      */
     String WriteInputRecording(const InputRecording& t_Recording);
 

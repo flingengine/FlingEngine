@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <limits>
 
 namespace Fling
 {
@@ -30,6 +31,7 @@ namespace Fling
         constexpr StringView LogInputFlag = "log-input";
         constexpr StringView ReplayInputFlag = "replay-input";
         constexpr StringView RecordInputFlag = "record-input";
+        constexpr StringView RemoteFlag = "remote";
         constexpr StringView DumpScheduleFlag = "dump-schedule";
         constexpr StringView ValidateScheduleFlag = "validate-schedule";
         constexpr StringView LanguageFlag = "language";
@@ -568,6 +570,25 @@ namespace Fling
             }
         }
 #endif
+
+        if (const std::optional<StringView> Remote = t_CmdLine.GetValueAsString(RemoteFlag))
+        {
+#if WITH_DEV_TOOLS
+            // A flag with no value has the value "true"
+            uint32 Port = 0;
+            if (*Remote != "true" && (!TryParseUint32(*Remote, Port) || Port > std::numeric_limits<uint16>::max()))
+            {
+                t_OutError =
+                    "--remote needs a port from 0 to 65535 (0 or none: any free port), not '" + String(*Remote) + "'";
+                return false;
+            }
+            t_Out.RemotePort = static_cast<uint16>(Port);
+#else
+            // A shipped game cannot be controlled from outside
+            t_OutError = "--remote is not available in shipping builds";
+            return false;
+#endif
+        }
 
         // A capture with no tick list is at the last tick of the run, so the run must have one
         if (t_Out.Frames == 0)

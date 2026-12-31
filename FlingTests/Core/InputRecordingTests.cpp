@@ -566,6 +566,53 @@ TEST_CASE("Input recordings with tick cuts replay only at the rate they were rec
     REQUIRE(Error.find("recorded at 60 ticks a second") != String::npos);
 }
 
+TEST_CASE("A recording keeps the edits of the world with their ticks", "[InputRecording]")
+{
+    const String Header = R"({"format":"fling-input","version":2})"
+                          "\n";
+    InputRecording Recording;
+    String Error;
+    REQUIRE(ParseInputRecording(Header + R"({"tick":3,"edit":{"op":"spawn","name":"A"}})"
+                                         "\n"
+                                         R"({"tick":3,"edit":{"op":"spawn"}})"
+                                         "\n",
+                                Recording,
+                                Error));
+    REQUIRE(Recording.Edits.size() == 2);
+    REQUIRE(Recording.Edits[0].Tick == 3);
+
+    // Written and read again it is the same
+    InputRecording Again;
+    REQUIRE(ParseInputRecording(WriteInputRecording(Recording), Again, Error));
+    REQUIRE(Again.Edits.size() == 2);
+    REQUIRE(Again.Edits[0].Text == Recording.Edits[0].Text);
+    REQUIRE(Again.Edits[1].Tick == 3);
+
+    // The ticks get their edits in order, each one time. The file has no message, and the replay
+    // still goes on to the tick of the last edit
+    const std::shared_ptr<InputMessageHandler> Handler = InputMessageHandler::Create();
+    InputPlayback Playback(Handler);
+    REQUIRE(Playback.TakeTickEdits().empty());
+    REQUIRE(Playback.Start(Recording, 0.0f, Error));
+    for (int Tick = 0; Tick <= 3; ++Tick)
+    {
+        CAPTURE(Tick);
+        REQUIRE(Playback.ClaimTickCut().has_value());
+        REQUIRE(Playback.TakeTickEdits().size() == (Tick == 3 ? 2u : 0u));
+        REQUIRE(Playback.TakeTickEdits().empty());
+    }
+
+    for (const char* Wrong : {R"({"edit":{}})",
+                              R"({"tick":-1,"edit":{}})",
+                              R"({"tick":1,"edit":"spawn"})",
+                              "{\"tick\":2,\"edit\":{}}\n{\"tick\":1,\"edit\":{}}"})
+    {
+        CAPTURE(Wrong);
+        REQUIRE_FALSE(ParseInputRecording(Header + Wrong + "\n", Recording, Error));
+        REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("tick") || Catch::Matchers::ContainsSubstring("edit"));
+    }
+}
+
 TEST_CASE("The recorder stores the tick rate with its cuts", "[time][InputRecording]")
 {
     const std::shared_ptr<InputMessageHandler> Handler = InputMessageHandler::Create();

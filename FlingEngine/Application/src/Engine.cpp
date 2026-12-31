@@ -27,6 +27,11 @@
 #include "VulkanApp.h"
 #include "WithDebugDraw.h"
 
+#if WITH_DEV_TOOLS
+#include "RemoteServer.h"
+#include "WorldCommands.h"
+#endif
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
@@ -41,6 +46,9 @@ namespace Fling
     {
         // An exception out of Tick skips Shutdown: stop play first, so the game thread never
         // runs on the members below (the headless clock, the input) after they are gone
+#if WITH_DEV_TOOLS
+        m_Remote.reset();
+#endif
         if (m_World)
         {
             m_World->Shutdown();
@@ -601,6 +609,13 @@ namespace Fling
             return ExitCode::Failure;
         }
 
+#if WITH_DEV_TOOLS
+        if (const ExitCode Code = StartRemote(); Code != ExitCode::Success)
+        {
+            return Code;
+        }
+#endif
+
         // The developer UI starts the game with its "Play" button. With no developer
         // UI (a game build, or --null-render), the game starts on the first tick.
         if (m_DebugUI)
@@ -667,6 +682,13 @@ namespace Fling
 #endif
                 m_Controls->OnFrame(PlatformTime::NowNanoseconds());
             }
+#if WITH_DEV_TOOLS
+            if (m_Remote)
+            {
+                FLING_PROFILE_SCOPE("Frame.Remote");
+                m_Remote->Pump();
+            }
+#endif
 
             // The play requests, this frame's ticks (the game thread runs them itself in
             // threaded play), the ticks' outbox, then the frame systems on what the world shows
@@ -728,6 +750,9 @@ namespace Fling
         }
         // A request that no frame served (the loop ended first) fails, so its caller hears back
         Screenshot::FailPending("the run ended before the next frame was drawn");
+#if WITH_DEV_TOOLS
+        m_Remote.reset();
+#endif
 
         // A screenshot that was asked for and not made fails the run, so a script does not read an old file
         bool bCapturesOk = m_ScreenshotsFailed == 0;
@@ -778,6 +803,26 @@ namespace Fling
         }
         return ExitCode::Success;
     }
+
+#if WITH_DEV_TOOLS
+    ExitCode Engine::StartRemote()
+    {
+        if (!m_Options.RemotePort)
+        {
+            return ExitCode::Success;
+        }
+        m_Remote = std::make_shared<RemoteServer>();
+        RegisterWorldCommands(m_Remote->Commands(), *m_World);
+        RegisterGraphicsCommands(m_Remote->Commands());
+        String Error;
+        if (!m_Remote->Start(RemoteServerDesc{.Port = *m_Options.RemotePort, .SessionFolder = {}}, Error))
+        {
+            F_LOG_ERROR("--remote: {}", Error);
+            return ExitCode::Failure;
+        }
+        return ExitCode::Success;
+    }
+#endif
 
 #if WITH_PROFILER
     void Engine::UpdateProfileCapture()

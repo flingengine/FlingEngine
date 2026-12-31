@@ -72,6 +72,13 @@ if( TARGET FlingProf )
 	)
 endif()
 
+# Remote control: the server and the world commands in process, and the fling tool as a program
+if( TARGET fling )
+	fling_add_module_tests( Remote )
+	target_compile_definitions( RemoteTests PRIVATE "FLING_TEST_CLI=\"$<TARGET_FILE:fling>\"" )
+	add_dependencies( RemoteTests fling )
+endif()
+
 # Tests of an example game system, not of the engine: the Sandbox look camera
 # (Plans/improve-input.md, late look) and stasis (Docs/tutorial-systems-and-camera.md).
 # Its sources use the Engine module only, so they build here, headless, without the rest
@@ -94,6 +101,9 @@ catch_discover_tests( SandboxExampleTests
 	WORKING_DIRECTORY "${FLING_ROOT_DIR}"
 )
 fling_add_module_tests( Graphics Fling::ShaderReflect Vulkan::Headers )
+if( TARGET Remote )
+	target_link_libraries( GraphicsTests PRIVATE Fling::Remote )
+endif()
 # These tests also reach private Graphics code that needs no device: the load check of shader programs, the
 # vertex inputs, and the generated headers
 target_include_directories( GraphicsTests PRIVATE $<TARGET_PROPERTY:Graphics,INCLUDE_DIRECTORIES> )
@@ -186,6 +196,12 @@ fling_add_isolation_test( ResourcesCannotSeeEngine Fling::Resources "World.h"   
 fling_add_isolation_test( EngineHeaders            Fling::Engine    "World.h"           VISIBLE )
 fling_add_isolation_test( EngineCannotSeeGraphics  Fling::Engine   "VulkanApp.h"       HIDDEN )
 fling_add_isolation_test( EngineCannotSeeApplication Fling::Engine "FlingEngine.h"     HIDDEN )
+if( TARGET Remote )
+	fling_add_isolation_test( RemoteHeaders           Fling::Remote   "RemoteServer.h"    VISIBLE )
+	fling_add_isolation_test( RemoteCannotSeeGraphics Fling::Remote   "VulkanApp.h"       HIDDEN )
+	fling_add_isolation_test( RemoteCannotSeePhysics  Fling::Remote   "Physics.h"         HIDDEN )
+	fling_add_isolation_test( GraphicsCannotSeeRemote Fling::Graphics "RemoteServer.h"    HIDDEN )
+endif()
 fling_add_isolation_test( PhysicsHeaders           Fling::Physics   "Physics.h"         VISIBLE )
 fling_add_isolation_test( PhysicsCannotSeeGraphics Fling::Physics   "VulkanApp.h"       HIDDEN )
 fling_add_isolation_test( PhysicsCannotSeeBullet   Fling::Physics   "btBulletDynamicsCommon.h" HIDDEN )

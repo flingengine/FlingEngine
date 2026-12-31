@@ -119,7 +119,8 @@ namespace Fling
 
         /**
          * Destroy the bodies of entities that were destroyed, or that lost their
-         * RigidBody or Collider. This also covers registry.Clear() when a level loads.
+         * RigidBody, Collider or PhysicsBody. This also covers registry.Clear() when a level
+         * loads. An entity that lost only its PhysicsBody has a new body by now (CreateBodiesSystem).
          * Reads: entity validity, RigidBody, Collider. Writes: PhysicsBody (removes), PhysicsWorld.
          */
         void RemoveStaleBodiesSystem(Fling::EntityStorage& t_Reg, PhysicsWorld& t_World)
@@ -131,12 +132,14 @@ namespace Fling
             auto IsStale = [&t_Reg, &ToDestroy](const PhysicsTrackedBody& t_Tracked)
             {
                 const Fling::Entity Entity = t_Tracked.m_Entity;
-                if (t_Reg.IsValid(Entity) && t_Reg.Has<RigidBody, Collider>(Entity))
+                const PhysicsBody* Body = t_Reg.IsValid(Entity) ? t_Reg.TryGet<PhysicsBody>(Entity) : nullptr;
+                const bool bIsItsBody = Body != nullptr && Body->m_Id == t_Tracked.m_Id;
+                if (bIsItsBody && t_Reg.Has<RigidBody, Collider>(Entity))
                 {
                     return false;
                 }
 
-                if (t_Reg.IsValid(Entity) && t_Reg.Has<PhysicsBody>(Entity))
+                if (bIsItsBody)
                 {
                     t_Reg.Remove<PhysicsBody>(Entity);
                 }

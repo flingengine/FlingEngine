@@ -846,6 +846,9 @@ To see what a run did without a window, read the state (`--dump-state`), or rend
 offscreen and look at a PNG (`--offscreen --screenshot`; a software Vulkan driver such
 as llvmpipe is enough): `Skills/testing.md`, "Seeing the game without a window".
 
+To look at and change a game while it runs, start it with `--remote` and use the `fling` CLI:
+`Skills/remote-control.md`. Edits run between two ticks and are in the input recording.
+
 Test layout (Catch2 3; each executable links only its module):
 
 | Executable or test set | Source | Covers |
@@ -855,6 +858,7 @@ Test layout (Catch2 3; each executable links only its module):
 | `EngineTests` | `FlingTests/Engine/` | ECS, schedule (`EcsScheduleTests.cpp`), publish, blend, threaded world (`ThreadedWorldTests.cpp`), tick time and hash (`TickTimeTests.cpp`), input boundary |
 | `GraphicsTests` | `FlingTests/Graphics/` | Interpolation in every mode, present mode |
 | `PhysicsTests` | `FlingTests/Physics/` | Provider determinism, order test and checked-in schedule |
+| `RemoteTests` | `FlingTests/Remote/` | Remote control: protocol, world commands, the `fling` tool |
 | `ApplicationTests` | `FlingTests/Application/` | Engine smoke test |
 | `SandboxExampleTests` | `FlingTests/SandboxExample/` | Look camera and stasis (`LookRig.h`, `LookCameraTests.cpp`, `StasisTests.cpp`) |
 | `ECS compile check: ...` | `FlingTests/EcsCompileFail/` | Must-not-compile rules |

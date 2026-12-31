@@ -1,0 +1,67 @@
+#pragma once
+
+#include "FlingTypes.h"
+#include "RemoteCommands.h"
+#include "Strings/String.h"
+
+#include <memory>
+
+namespace Fling
+{
+    class RemoteConnections;
+    class Thread;
+
+    struct RemoteServerDesc
+    {
+        /** The port on 127.0.0.1. 0: any free one. */
+        uint16 Port = 0;
+
+        /** The folder for the session file. Empty: RemoteSession::DefaultFolder(). */
+        String SessionFolder;
+    };
+
+    /**
+     * Lets programs on this computer call commands in the running game (Skills/remote-control.md).
+     *
+     * One thread owns the sockets: it reads the requests, checks the token, and writes the
+     * replies. The commands run on the main thread, in Pump, so a client that is slow or
+     * silent never holds a frame. Only 127.0.0.1 is open, and each run has a new
+     * random token, in a file that only this user can read (RemoteSession).
+     */
+    class RemoteServer
+    {
+    public:
+        RemoteServer();
+
+        /** Stops first. */
+        ~RemoteServer();
+
+        RemoteServer(const RemoteServer&) = delete;
+        RemoteServer& operator=(const RemoteServer&) = delete;
+
+        /** Add the commands before Start. */
+        RemoteCommands& Commands() { return m_Commands; }
+
+        /** Open the port, write the session file, and start the thread. False, with the reason, if one fails. */
+        bool Start(const RemoteServerDesc& t_Desc, String& t_OutError);
+
+        /** Main thread, once per frame: run the commands that came in. */
+        void Pump();
+
+        /** Close the connections and the port, and delete the session file. A request with no reply gets none. */
+        void Stop();
+
+        /** The port it listens on. 0 when it does not run. */
+        uint16 GetPort() const { return m_Port; }
+
+        /** The session file, for a client's --session. */
+        const String& GetSessionPath() const { return m_SessionPath; }
+
+    private:
+        RemoteCommands m_Commands;
+        std::unique_ptr<RemoteConnections> m_Connections;
+        std::shared_ptr<Thread> m_Thread;
+        uint16 m_Port = 0;
+        String m_SessionPath;
+    };
+} // namespace Fling

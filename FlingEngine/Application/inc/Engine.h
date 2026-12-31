@@ -48,6 +48,8 @@
 
 namespace Fling
 {
+    class RemoteServer;
+
     /**
      * Core engine class of Fling. This is where the core update loop lives
      * along with all startup/shutdown ordering.
@@ -131,6 +133,14 @@ namespace Fling
          * @return ExitCode::Failure if the system schedule has errors, otherwise ExitCode::Success
          */
         ExitCode RunFrames();
+
+#if WITH_DEV_TOOLS
+        /** --remote: start the server, with the commands of each module. After World::Init. */
+        ExitCode StartRemote();
+
+        /** The server of --remote, or null. */
+        std::shared_ptr<RemoteServer> m_Remote;
+#endif
 
         /** True while the main loop must run one more frame. */
         bool ShouldTick() const;

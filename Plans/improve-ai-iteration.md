@@ -179,8 +179,10 @@ The engine has one set of commands. All clients use it:
 - **The editor UI calls the same commands.** This gives undo and redo, and it
   makes sure that a script can do anything a human does in the editor.
   Editor panels stop changing the registry directly.
-- Transport: JSON-RPC 2.0 over a local socket (`--rpc-port <port>`, bound to
-  localhost only), and over stdin and stdout for one-shot runs.
+- Transport: JSON-RPC 2.0 over a local socket (`--remote [port]`, bound to
+  localhost only), and over stdin and stdout for one-shot runs. The socket and
+  the `fling` CLI (C++, not the Python one below) are built for play mode:
+  [`Skills/remote-control.md`](../Skills/remote-control.md).
 - Commands that change the world run at one point in the frame (a command
   queue drained by one system), the same as other deferred side effects in
   `ecs-plan.md`.

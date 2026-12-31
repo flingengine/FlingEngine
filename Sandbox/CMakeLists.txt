@@ -536,6 +536,19 @@ if( FLING_BUILD_TESTS )
             -P "${FLING_ROOT_DIR}/FlingTests/VulkanLoad/ExpectNoVulkanImport.cmake"
     )
 
+    # Remote control is compiled out of shipping builds (WITH_DEV_TOOLS)
+    add_test( NAME "Sandbox: remote control"
+        COMMAND ${PROJECT_NAME} --null-render --unattended --frames 10 --seed 1 --remote
+        WORKING_DIRECTORY "${FLING_ROOT_DIR}"
+    )
+    if( DEFINE_SHIPPING )
+        set_tests_properties( "Sandbox: remote control" PROPERTIES
+            PASS_REGULAR_EXPRESSION "--remote is not available in shipping builds" )
+    else()
+        set_tests_properties( "Sandbox: remote control" PROPERTIES
+            PASS_REGULAR_EXPRESSION "Remote control: 127\\.0\\.0\\.1:[0-9]+.*Fling exit: code=0 ticks=10" )
+    endif()
+
     # Input replay is compiled out of shipping builds (WITH_INPUT_RECORDING)
     if( NOT DEFINE_SHIPPING )
         # Replay an input file on one thread. The Escape press at 0.5 s goes out on tick 15

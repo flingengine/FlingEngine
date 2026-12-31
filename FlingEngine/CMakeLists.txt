@@ -5,6 +5,13 @@ add_subdirectory( Resources )
 add_subdirectory( Engine )
 add_subdirectory( Physics )
 
+# Remote control of a running game, and the fling command line tool (Skills/remote-control.md).
+# Before the modules that register commands with it. Not in shipping builds.
+if( NOT DEFINE_SHIPPING )
+    add_subdirectory( Remote )
+    add_subdirectory( FlingCli )
+endif()
+
 # The physics provider that FLING_PHYSICS_PROVIDER selects, and
 # Fling::DefaultPhysicsProvider. Other providers are not configured or compiled.
 # See CMake/FlingPhysicsProvider.cmake.

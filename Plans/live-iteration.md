@@ -55,7 +55,7 @@ not go in Editor. A panel that has logic of its own is a sign that the logic is 
 | Game camera | A game sets only yaw and pitch (`CameraView`). FOV is a constant in `FirstPersonCamera`, and the debug camera owns the position | A camera component | | Fly camera |
 | Edit commands, undo | None. Panels write the storage, and are read only in play | | Engine | Panels use them |
 | Selection | A member of `WorldOutlinePanel` | | | One shared selection |
-| Remote control | None | | `Remote` module, `fling` CLI | |
+| Remote control | Done for play: `Remote` module, `fling` CLI ([`Skills/remote-control.md`](../Skills/remote-control.md)). Edits while paused, undo and `context` are missing | | The commands of the other rows | |
 | Placement on a surface | None | Pure function in Engine | `spawn --on-surface` | Ghost preview |
 | Fire, smoke | No particles, no transparent pass (emissive surfaces and glow are done) | Graphics, later | | |
 | Hot reload | Shaders, surfaces and materials are done ([`Skills/shaders.md`](../Skills/shaders.md)). For C++: `DynamicLibrary` only | | Engine, Application | A status line |
@@ -150,6 +150,10 @@ like all others: the agent sets it, the editor shows it, the level saves it.
 
 ### 8. Remote control (`Remote` module, dev tools)
 
+The first slice is done, and its rules are in [`Skills/remote-control.md`](../Skills/remote-control.md): reads, edits
+that last until Stop, the camera and screenshots, all during play. `pick`, `selection`, `context` and the chat hook
+wait for the steps before them.
+
 - JSON-RPC on a localhost socket, off by default, compiled out of shipping builds.
 - `Remote` depends on Engine only. Graphics, Physics and Editor **register** their commands (`pick`, `screenshot`,
   `selection`), so there is no dependency on them.
@@ -198,6 +202,6 @@ needs it.
 - **Large meshes.** `ScenePick` tests each triangle. Measure it before adding a tree.
 - **An open port.** Any local program can use it. It needs a token for each session.
 
-## Open question
+## Decided
 
-- **Dev flag.** Proposed: one new flag, `WITH_DEV_TOOLS`, on in every build that is not shipping. `WITH_EDITOR` stays for the UI.
+- **Dev flag.** `WITH_DEV_TOOLS`, on in every build that is not shipping. `WITH_EDITOR` stays for the UI.

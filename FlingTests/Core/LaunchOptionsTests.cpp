@@ -427,3 +427,29 @@ TEST_CASE("Capture file names", "[Launch Options]")
     REQUIRE(CaptureFilePath("frames/{tick}.png", 120, false) == "frames/120.png");
     REQUIRE(CaptureFilePath("frames/f{tick}.png", 5, true) == "frames/f5.png");
 }
+
+TEST_CASE("Launch Options: remote control", "[Launch Options]")
+{
+    Fling::LaunchOptions Options;
+    Fling::String Error;
+    REQUIRE(ParseLaunchArgs({}, Options, Error));
+    REQUIRE_FALSE(Options.RemotePort.has_value());
+
+#if WITH_DEV_TOOLS
+    REQUIRE(ParseLaunchArgs({"--remote"}, Options, Error));
+    REQUIRE(Options.RemotePort == 0);
+    REQUIRE(ParseLaunchArgs({"--remote", "--unattended"}, Options, Error));
+    REQUIRE(Options.RemotePort == 0);
+    REQUIRE(ParseLaunchArgs({"--remote", "4567"}, Options, Error));
+    REQUIRE(Options.RemotePort == 4567);
+    for (const char* Wrong : {"--remote=65536", "--remote=-1", "--remote=yes"})
+    {
+        CAPTURE(Wrong);
+        REQUIRE_FALSE(ParseLaunchArgs({Wrong}, Options, Error));
+        REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("0 to 65535"));
+    }
+#else
+    REQUIRE_FALSE(ParseLaunchArgs({"--remote"}, Options, Error));
+    REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("shipping"));
+#endif
+}

@@ -58,6 +58,20 @@ namespace Fling
         return result;
     }
 
+    bool Json::TryParse(const StringView text, Json& out, String& error)
+    {
+        try
+        {
+            out.m_Impl->data = nlohmann::json::parse(text.begin(), text.end());
+            return true;
+        }
+        catch (const std::exception& e)
+        {
+            error = e.what();
+            return false;
+        }
+    }
+
     Json Json::Object()
     {
         Json result;
@@ -69,6 +83,13 @@ namespace Fling
     {
         Json result;
         result.m_Impl->data = nlohmann::json::array();
+        return result;
+    }
+
+    Json Json::Text(const StringView text)
+    {
+        Json result;
+        result.m_Impl->data = String(text);
         return result;
     }
 
@@ -517,6 +538,11 @@ namespace Fling
     bool Json::IsArray() const
     {
         return m_Impl->data.is_array();
+    }
+
+    bool Json::IsNumber() const
+    {
+        return m_Impl->data.is_number();
     }
 
     bool Json::IsBool() const

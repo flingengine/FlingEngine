@@ -23,6 +23,11 @@ namespace Fling
         std::function<void(EntityStorage&, Entity, const Json&)> Convert;
     };
 
+#if WITH_DEV_TOOLS
+    /** @see ModuleRegistration::OnEdited */
+    using ComponentEditedFn = std::function<void(EntityStorage&, Entity, const TypeDesc&)>;
+#endif
+
     /**
      * What each module adds to a world: its component types and its systems. Each
      * module has one `void Register<Module>(ModuleRegistration&)` function, and that
@@ -83,6 +88,18 @@ namespace Fling
         {
             m_Removed.push_back(RemovedComponentDesc{name, std::move(convert)});
         }
+
+#if WITH_DEV_TOOLS
+        /**
+         * Add a function to call after a person or an agent changed a component of an entity from
+         * outside the simulation (ApplyWorldEdit), between two ticks. A module uses it to drop
+         * what it made from the old values, for example a physics body at the old position. It is
+         * not called when a system writes the component.
+         */
+        void OnEdited(ComponentEditedFn t_Fn) { m_OnEdited.push_back(std::move(t_Fn)); }
+
+        const std::vector<ComponentEditedFn>& EditedFunctions() const { return m_OnEdited; }
+#endif
 
         const std::vector<TypeDesc>& Types() const { return m_Types; }
 
@@ -200,5 +217,8 @@ namespace Fling
         std::vector<TypeDesc> m_Types;
         std::vector<RemovedComponentDesc> m_Removed;
         std::vector<String> m_Errors;
+#if WITH_DEV_TOOLS
+        std::vector<ComponentEditedFn> m_OnEdited;
+#endif
     };
 } // namespace Fling

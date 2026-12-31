@@ -1,0 +1,157 @@
+# Remote control: the `fling` CLI
+
+A person or an agent can look at and change a running game from a shell. The game
+goes on in its window, the user keeps the camera, and no restart is necessary.
+
+## The rule: what the editor can do, the CLI can do
+
+The editor and the agent are two clients of the same functions. When you add an
+editor capability or an engine API that a person or a tool can use at run time:
+
+- Put the logic in the module that owns it (Engine, Graphics, Physics), not in an
+  editor panel. The panel calls it.
+- Register a remote command that calls the same function, in the same pull
+  request, with a test.
+- A new component needs no command of its own: the generic commands work on
+  every reflected field. Register its fields, with `Range` where there is one.
+- If a command does not make sense (a purely visual panel layout, for example),
+  say so in the pull request.
+
+## Use it
+
+Start the game with `--remote`. It is off by default.
+
+```bash
+./build/Sandbox/bin/Sandbox --play --remote          # any free port
+./build/Sandbox/bin/Sandbox --play --remote 4567     # this port
+```
+
+Then call commands from the project folder (`fling` looks for the running game in
+`Saved/Remote/`):
+
+```bash
+FLING=./build/FlingEngine/FlingCli/bin/fling
+$FLING help                                  # the commands of this game, with their parameters
+$FLING status
+$FLING camera                                # position and direction
+$FLING entities --with RigidBody --limit 20
+$FLING types RigidBody                       # the fields, with the valid ranges
+$FLING spawn Cone 0,2,-3 --components '{"MeshRenderer":{"mesh":"Models/cone.obj"}}'
+$FLING move Cone 0,4,-3 --scale 2,2,2
+$FLING set Cone Transform.position 1,2,3     # one field
+$FLING set Cone --components '{"RigidBody":{"mass":2,"friction":1}}'
+$FLING get Cone                              # every field
+$FLING screenshot shot.png                   # the path is relative to your folder
+$FLING destroy Cone
+```
+
+- An entity is a handle (`12:0`, from `entities` or `spawn`) or a name that only one
+  entity has.
+- The answer is one line of JSON on standard output. `--pretty` prints it on many
+  lines. An error goes to standard error, and names the field and its valid range.
+- `--port N` selects a game when more than one runs. `--session FILE` names a session
+  file, for use from another folder. `--timeout S` is the longest wait (15 seconds).
+- `entities` gives at most 100 entities, and `total` says how many there are.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Done |
+| `1` | The game refused it |
+| `2` | No game answered |
+| `3` | The arguments are wrong |
+
+It works with a window, with `--offscreen`, and with `--null-render` (without
+`camera` and `screenshot`). A headless run without `--max-fps` goes as fast as it can, so add
+`--max-fps 60` to one that you want to talk to.
+
+## What an edit does
+
+- An edit runs between two ticks, on the thread that owns the world. The answer comes
+  after that tick started, with its number (`tick`).
+- All of an edit is checked first. If one field is wrong, nothing changes.
+- Edits are only for play. In edit mode, and while the game is paused, an edit is
+  refused with the reason. Reads work at any time.
+- Edits are not saved: they end when play stops.
+- A system that writes a field on each tick overwrites an edit of that field.
+- When two clients edit the same field, the last edit wins. Requests that a client
+  sends without a wait for the answers can run in any order, so wait for each answer.
+- Not every field can change: read-only and transient fields, singletons,
+  `LocalToWorld` and `EntityGuid` are refused. A `Parent` edit keeps the `Children`
+  of both parents correct. An edit of a body's `Transform`, `RigidBody` or `Collider`
+  makes a new body from the components, which keeps its `velocity`.
+- A recording (`--record-input`) keeps each edit with its tick, so a replay makes it
+  again before the same tick ([`input-playback.md`](input-playback.md#edits)). An edit
+  that comes during a replay makes the run different from the recording.
+
+## Protocol
+
+JSON-RPC 2.0 on a TCP socket on `127.0.0.1`, one JSON object on each line.
+Any language can be a client:
+
+1. Read `Saved/Remote/<port>.json`: `{"port":...,"token":"..."}`. The game writes it
+   when it starts and deletes it when it exits. After a crash the file stays, and a
+   client then finds no game at its port.
+2. Connect, and send `hello` with the token first:
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hello","params":{"token":"..."}}
+{"jsonrpc":"2.0","id":2,"method":"set","params":{"entity":"Cone","field":"Transform.position","value":[1,2,3]}}
+```
+
+The error codes are the ones of JSON-RPC, and `-32000` (not possible now, for example
+paused) and `-32001` (no `hello`, or a wrong token). The limits are in
+`RemoteProtocol.h`.
+
+**Security.** The server listens on the loopback address only. Any program on the
+computer can connect, so each run has a new random token, and the first line of a
+connection must have it. That also stops a web page that sends requests to local
+ports. On Linux only the user can read the session file. On Windows it has the
+rights of its folder. Shipping builds have none of this code
+([`WITH_DEV_TOOLS`](building.md#define_shipping)): `--remote` exits with code `3`.
+
+## Add a command
+
+The module that owns the function registers the command. `Remote` depends on Engine
+only, so it knows nothing about your module. See `GraphicsCommands.cpp`:
+
+```cpp
+void RegisterGraphicsCommands(RemoteCommands& t_Commands)
+{
+    t_Commands.Add({.Name = "camera",
+                    .Description = "Where the camera is, where it looks, and its field of view",
+                    .Params = {},
+                    .Run = [](const Json&, const RemoteReply& t_Reply) { /* t_Reply.Result(...) */ }});
+}
+```
+
+1. Write `Register<Module>Commands(RemoteCommands&)` in the module, in
+   `#if WITH_DEV_TOOLS`. Link `Fling::Remote` PRIVATE, if the target exists.
+2. Call it from `Engine::StartRemote`.
+3. Add a test that calls `RemoteCommands::Run` with no socket.
+
+The `fling` tool needs no change: it asks the game for its commands.
+
+- `Run` is called on the main thread, once a frame, with params that are already
+  checked against `Params`. Say in the error what is valid.
+- Do not touch the simulation from there. `World::RequestRead` runs a function that
+  reads the world, and `World::RequestEdit` makes a change between two ticks. Both call
+  back on the thread that runs the ticks.
+- `RemoteReply` can answer later, from any thread. When every copy is gone with no
+  answer, the client gets an error.
+- A module that keeps something made from a component (a physics body, for example)
+  registers `ModuleRegistration::OnEdited`, to drop it when an edit changes the
+  component.
+
+## Where the code is
+
+| Code | Place |
+| --- | --- |
+| Checks and makes an edit (`ApplyWorldEdit`), handles, component text | `Engine/inc/Ecs/WorldEdit.h` |
+| The point between two ticks (`RequestRead`, `RequestEdit`) | `Engine/inc/World.h` |
+| Server, session, client, world commands | `FlingEngine/Remote/` |
+| `camera`, `screenshot` | `Graphics/src/GraphicsCommands.cpp` |
+| The tool | `FlingEngine/FlingCli/` |
+| Tests | `FlingTests/Remote/`, `WorldEditTests.cpp`, `PhysicsEditTests.cpp`, `GraphicsCommandsTests.cpp` |
+
+What comes later (edits while paused, edits that stay after Stop, undo, picking):
+[`Plans/live-iteration.md`](../Plans/live-iteration.md).

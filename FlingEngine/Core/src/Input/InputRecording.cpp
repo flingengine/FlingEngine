@@ -230,6 +230,10 @@ namespace Fling
                     {
                         Error = ParseTickCuts(Value["tickCuts"]);
                     }
+                    else if (Value.contains("edit"))
+                    {
+                        Error = ParseEdit(Value);
+                    }
                     else
                     {
                         Error = ParseMessage(Value);
@@ -254,6 +258,31 @@ namespace Fling
 
         private:
             static String Quote(const StringView t_Text) { return "'" + String(t_Text) + "'"; }
+
+            /** An edit of the world: {"tick":12,"edit":{...}}. The tick is an index into the tick cuts. */
+            String ParseEdit(const Json& t_Line)
+            {
+                String Error;
+                std::optional<int64> Tick;
+                if (!ReadInteger(t_Line, "tick", Tick, Error, 0, std::numeric_limits<int64>::max()))
+                {
+                    return Error;
+                }
+                if (!Tick)
+                {
+                    return "an \"edit\" needs a \"tick\"";
+                }
+                if (!t_Line["edit"].is_object())
+                {
+                    return "\"edit\" must be an object";
+                }
+                if (!m_Out.Edits.empty() && static_cast<uint64>(*Tick) < m_Out.Edits.back().Tick)
+                {
+                    return "the \"tick\" of an \"edit\" must never decrease";
+                }
+                m_Out.Edits.push_back(InputRecordedEdit{static_cast<uint64>(*Tick), t_Line["edit"].dump()});
+                return {};
+            }
 
             /**
              * The per-tick cuts line. Version 2: {"tickCuts":{"tickRate":30,"counts":[0,2,2,5,...]}}.
@@ -1073,6 +1102,11 @@ namespace Fling
             }
             Text += Line.Finish();
             Text += '\n';
+        }
+
+        for (const InputRecordedEdit& Edit : t_Recording.Edits)
+        {
+            Text += "{\"tick\":" + std::to_string(Edit.Tick) + ",\"edit\":" + Edit.Text + "}\n";
         }
 
         if (!t_Recording.TickCuts.empty())

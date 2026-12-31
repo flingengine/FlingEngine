@@ -117,7 +117,7 @@ namespace Fling
         m_Elapsed = 0.0;
         m_SourceSequences.clear();
         m_TickCutSequences.clear();
-        m_TickCutInbox.Drain([](uint64&) {});
+        m_TickCutInbox.Drain([](TickNote&) {});
         m_TakesTickCuts.store(true, std::memory_order_release);
         m_State = InputRecorderState::Recording;
         m_Log.Add("Recording started -> " + m_Path);
@@ -251,13 +251,34 @@ namespace Fling
     {
         if (m_TakesTickCuts.load(std::memory_order_acquire))
         {
-            m_TickCutInbox.Push(t_Cut.LastSequence);
+            m_TickCutInbox.Push(TickNote{.Cut = t_Cut.LastSequence, .Edit = {}});
+        }
+    }
+
+    void InputRecorder::NoteTickEdit(String t_Text)
+    {
+        if (m_TakesTickCuts.load(std::memory_order_acquire) && !t_Text.empty())
+        {
+            m_TickCutInbox.Push(TickNote{.Cut = 0, .Edit = std::move(t_Text)});
         }
     }
 
     void InputRecorder::TakeTickCuts()
     {
-        m_TickCutInbox.Drain([this](const uint64 t_Cut) { m_TickCutSequences.push_back(t_Cut); });
+        m_TickCutInbox.Drain(
+            [this](TickNote& t_Note)
+            {
+                if (t_Note.Edit.empty())
+                {
+                    m_TickCutSequences.push_back(t_Note.Cut);
+                }
+                else if (!m_TickCutSequences.empty())
+                {
+                    m_Recording.Edits.push_back(
+                        InputRecordedEdit{m_TickCutSequences.size() - 1, std::move(t_Note.Edit)});
+                }
+                // No cut yet: the recording started inside this tick, so the tick is not in the file
+            });
     }
 
     bool InputRecorder::FinishRecording()

@@ -190,6 +190,11 @@ and `--record-input` / `--replay-input` exit with code 3. A shipped game cannot 
 driven by an input file. Guard code that uses them with `#if WITH_INPUT_RECORDING`.
 `VirtualInputDeviceInterface` stays, because only code can make one.
 
+It also turns off `WITH_DEV_TOOLS` (a PUBLIC definition on Core, 0 or 1): the
+functions that let a tool control a running game from outside. Shipping builds then have
+no `Remote` module, no `fling` tool and no world edits, and `--remote` exits with code 3.
+Guard such code with `#if WITH_DEV_TOOLS`. See [`remote-control.md`](remote-control.md).
+
 ## `WITH_DEBUG_DRAW`
 
 Debug shapes are compiled into Debug builds and not into Release builds. A project changes that with
