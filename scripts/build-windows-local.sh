@@ -12,6 +12,7 @@
 #   --toolset 2022|2026   Visual Studio compiler (default 2026)
 #   --config <type>       Debug or Release (default Debug)
 #   --target <name>       Build one CMake target
+#   --networking          Build with FLING_WITH_NETWORKING=ON, so NetCore is compiled
 #   --test                Also run CTest under Wine
 #   --jobs <n>            Parallel compile jobs
 #   --rebuild-image       Download the toolchain again
@@ -34,6 +35,7 @@ toolset=2026
 config=Debug
 target=
 run_tests=0
+networking=OFF
 jobs=
 rebuild=0
 accept=0
@@ -49,6 +51,7 @@ while [ $# -gt 0 ]; do
 				--jobs) jobs=$2 ;;
 			esac
 			shift ;;
+		--networking) networking=ON ;;
 		--test) run_tests=1 ;;
 		--rebuild-image) rebuild=1 ;;
 		--accept-license) accept=1 ;;
@@ -133,7 +136,7 @@ build_dir="$root/build/windows-msvc$toolset-$config"
 # the mount points to exist.
 mkdir -p "$build_dir/Logs" "$build_dir/Saved" "$root/Logs" "$root/Saved"
 
-echo "== MSVC $toolset $config, $jobs jobs, in $build_dir"
+echo "== MSVC $toolset $config, networking $networking, $jobs jobs, in $build_dir"
 docker run --rm --init --network none \
 	--user "$(id -u):$(id -g)" \
 	-v "$root:/src:ro" \
@@ -141,4 +144,5 @@ docker run --rm --init --network none \
 	-v "$build_dir/Logs:/src/Logs" \
 	-v "$build_dir/Saved:/src/Saved" \
 	-e BUILD_TYPE="$config" -e JOBS="$jobs" -e RUN_TESTS="$run_tests" -e TARGET="$target" \
+	-e NETWORKING="$networking" \
 	"$image"

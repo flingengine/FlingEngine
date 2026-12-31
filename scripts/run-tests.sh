@@ -50,6 +50,10 @@ fi
 targets=""
 modules=$(sed -n 's/^[[:space:]]*fling_add_module_tests([[:space:]]*\([A-Za-z0-9_]*\)[[:space:]]*).*/\1/p' "$list")
 for module in $modules; do
+	# NetCoreTests exists only in a build with networking
+	if [ "$module" = NetCore ] && ! grep -qiE '^FLING_WITH_NETWORKING:[A-Z]+=(ON|1|TRUE|YES|Y)$' "$build_dir/CMakeCache.txt"; then
+		continue
+	fi
 	if find "$root/FlingTests/$module" -maxdepth 1 -name '*.cpp' 2>/dev/null | grep -q .; then
 		targets="$targets ${module}Tests"
 	fi

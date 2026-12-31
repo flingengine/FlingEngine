@@ -1,6 +1,12 @@
 # Engine modules, added bottom-up so each module's dependencies exist first.
 # See Plans/module-split-plan.md for the module graph.
 add_subdirectory( Core )
+
+# Not part of Fling::GameStack: a multiplayer game links it itself
+if( FLING_WITH_NETWORKING )
+    add_subdirectory( NetCore )
+endif()
+
 add_subdirectory( Resources )
 add_subdirectory( Engine )
 add_subdirectory( Physics )

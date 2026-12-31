@@ -1,6 +1,6 @@
 # NetCore plan: sockets, packets, streams, serializer
 
-Status: not started. Overview, module graph and order of work: [`networking.md`](networking.md). The gameplay side:
+Status: C1 (sockets and transports) is done. C2, C3 and C4 are not. Overview, module graph and order of work: [`networking.md`](networking.md). The gameplay side:
 [`net-game.md`](net-game.md).
 
 `NetCore` moves bytes between machines. It depends on Core only. It does not know what an entity, a
@@ -40,8 +40,8 @@ struct IpAddress
     std::array<uint8, 16> Bytes{};
 
     static std::optional<IpAddress> Parse(StringView t_Text);
-    static IpAddress Loopback();
-    static IpAddress Any();
+    static IpAddress Loopback();        // 127.0.0.1
+    static IpAddress Any();             // ::, every address of both families
     bool IsV4() const;
     bool operator==(const IpAddress&) const = default;
 };
@@ -69,10 +69,10 @@ class NETCORE_API UdpSocket
 public:
     static std::optional<UdpSocket> Open(const UdpSocketDesc& t_Desc, String& t_OutError);
 
-    /** Sends up to all datagrams. Returns how many the OS took. */
+    /** Sends up to all datagrams, in order. Returns how many the OS took. The result says why it stopped at the next one. */
     uint32 Send(std::span<const Datagram> t_Datagrams, SocketResult& t_OutResult);
 
-    /** Fills up to all datagrams with what has arrived. Returns how many. */
+    /** Fills up to all datagrams with what has arrived. Returns how many. One that does not fit in its buffer comes back empty. */
     uint32 Receive(std::span<Datagram> t_Datagrams, SocketResult& t_OutResult);
 
     /** Sleeps until a datagram arrives, Wake is called, or the time is over. */
@@ -90,7 +90,9 @@ public:
   that last one, a client that closes makes the server's next receive fail.
 - "Don't fragment" is set. A datagram that is too big fails with `TooBig`, so we see it.
 - `HostResolver` turns a name into endpoints. The OS call blocks, so it runs on its own short thread, and the
-  result comes back through a queue.
+  result comes back through a queue. The OS cannot stop a lookup, so the destructor of `HostResolver` waits for the ones
+  that still run: up to some seconds when the name server does not answer.
+- An `IpAddress` has no zone, so a link-local IPv6 address (`fe80::1%eth0`) cannot be used.
 - `ws2_32` is linked PRIVATE.
 - `TcpSocket` is not in v1. HTTP uses the OS client, and games use UDP.
 
@@ -104,7 +106,14 @@ public:
 | `LoopbackTransport` | Two drivers in one process, through memory. Tests |
 | `SimulatedTransport` | Wraps another one. Latency, jitter, loss, duplicates, reordering, a bandwidth limit. From a seed (`SimRandom`), on the platform clock, so a test on the virtual clock is exact |
 
-`SimulatedTransport` also works in a real run, not in shipping builds: `--net-sim lag=100,jitter=10,loss=5`.
+`SimulatedTransport` also works in a real run, not in shipping builds: `--net-sim lag=100,jitter=10,loss=5`. The other keys are
+`dup`, `reorder`, `rate` (bytes per second) and `seed`. NetCore reads the flag (`NetSimSettings::FromCommandLine`); the code that
+makes the transport, later `NetSession`, calls it.
+
+- `lag` and `jitter` are for the **round trip**, and each way gets half. So one end is enough, and `lag=100` gives a ping of 100 ms.
+  The other values are for each way.
+- `jitter` keeps the order, as a queue in a router does. Only `reorder` changes it, and `dup`, whose second copy comes later.
+- Each datagram uses the same number of random draws, whatever the settings, so a change of one does not change what the others do.
 
 ## 3. Threads
 
