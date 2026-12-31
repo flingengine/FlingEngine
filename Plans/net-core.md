@@ -482,7 +482,12 @@ public:
 };
 ```
 
-- WinHTTP on Windows. On Linux, libcurl loaded at run time with `DynamicLibrary`; with no libcurl, a request
+- **The library behind it can be changed without a change to any caller.** Game and engine code sees only the types above. They have no WinHTTP or
+  libcurl type, option or error code in them. Each library is one file in `src/Platform/` that implements the same few internal functions (start, cancel, take the
+  finished ones), and CMake picks the file. So a new library, or the SDK of a console, is one new file.
+- The rules (https only, size limit, timeout, cancel) are in `HttpClient` itself where possible, and one set of tests runs against each library. So
+  they all behave the same.
+- Now: WinHTTP on Windows. On Linux, libcurl loaded at run time with `DynamicLibrary`; with no libcurl, a request
   fails with `HttpError::NotAvailable`.
 - Certificates are always checked. There is no option to turn it off.
 - A fixed system must not call it. `FLING_SIMULATION_FORBID` guards `Send` and `Poll`, as for `Timing`.
@@ -495,7 +500,7 @@ public:
 | **C1** Sockets and transports | Localhost round trip on Linux and Windows. Address parsing table. `SimulatedTransport` gives the same delivery list for the same seed |
 | **C2** Serializer | Round trip of every call at its limits. Each step of a quantized range gives itself back, also at the largest range, a range far from zero (100000 to 100100) is refused, and a symmetric one gives exactly 0. Same bytes from MSVC, GCC and Clang (a pinned hash). A fuzzer runs clean under ASan and UBSan |
 | **C3** Protocol and streams | At 30% loss, with reordering and duplicates: every reliable message arrives once and in order; every packet gets exactly one of `OnDelivered` and `OnLost`; sequence wrap. With a tick thread that stops until the pool is full, nothing that was acked is missing. A burst of 200 packets with no loss counts none as lost. A flood of false requests makes no connection, and a lost `Accepted` makes only one. On the virtual clock: each status and each reason in the tables above, the heartbeat of an idle connection, and the ping within 1 ms of the simulated one |
-| **C4** HTTP | Against a small local test server: success, timeout, too big, cancel, bad certificate |
+| **C4** HTTP | Against a small local test server: success, timeout, too big, cancel, bad certificate. The same tests for each library. No file outside `src/Platform/` includes a header of WinHTTP or libcurl |
 
 ## 11. Sources
 

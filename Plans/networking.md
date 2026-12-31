@@ -88,13 +88,15 @@ Settled by the request:
   dependencies.
 - Replicated properties are sent as deltas ([`net-game.md`](net-game.md) section 8).
 
-Proposed here. Please confirm or change:
+Confirmed on 2026-12-31:
 
-| # | Question | Proposal | Why |
-| --- | --- | --- | --- |
-| 1 | What rolls back: one entity or the world? | All simulated entities | Bodies push each other, so one body cannot replay alone. It also matches the hooks in `Docs/time-and-ticks.md` section 8 |
-| 2 | HTTP | A thin client on what the OS has: WinHTTP on Windows, libcurl loaded at run time on Linux | TLS comes from the OS. We do not write TLS |
-| 3 | Sim rate for net games | 30 Hz default, as today. 60 Hz for shooters | One rate per session. It cannot change while connected |
+- **What rolls back:** all simulated entities together, because bodies push each other and one body cannot replay alone. The server keeps the
+  state history and sends only what changed, stamped with its sim frame. The client compares it with what it predicted for that frame, and
+  runs again only if the difference is over a limit that the game sets per field, component or kind of entity ([`net-game.md`](net-game.md) section 8).
+  It keeps its own recent commands for this.
+- **HTTP:** WinHTTP on Windows and libcurl on Linux, behind a Fling API, so that the library can change with no change to the callers
+  ([`net-core.md`](net-core.md) section 9).
+- **Sim rate:** 30 Hz by default, as today. A game can pick another rate, but it cannot change while connected.
 
 ## 5. Order of work
 

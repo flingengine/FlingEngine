@@ -199,6 +199,9 @@ history of the command frame. Before the Simulation group of frame N, it writes 
 in a first run and in a resimulation. So the client simulates with exactly the bits that the server gets. Without this, each float
 would cause a correction.
 
+**The client keeps its own commands**, each with its sim frame, for as long as the state history, and at least until the server has acked them.
+The same buffer has two uses: a resimulation of frame N reads command N from it, and the packets are filled from it.
+
 Each packet has **every command that the server has not acked**, at most 32 frames, each as a difference from the one
 before. An unchanged command is one bit. So a lost packet costs nothing as long as one of the next arrives in time. An
 estimate for upload at 30 Hz: about 70 bytes a packet with all headers, so about 2 KB/s.
@@ -368,7 +371,8 @@ All of this is in one wake on the tick thread, before new sim frames run:
  1. Take the packets from the net thread. Put commands and states into the histories.
  2. Find the first frame to run again, R:
       - a used command for frame K differs from the one this client ran with     R = K
-      - a state of the server for frame t differs from the history               R = t + 1
+      - a state of the server for frame t is too far from the history of t       R = t + 1
+        ("too far": section 8, "When is a prediction wrong enough?")
       - the server says that an entity is gone, or has another mode, from t on    R = t + 1
       - a hash for frame t differs, and there is a proxy state in the history
         that is newer than the one t ran with                                    R = that proxy state's frame
@@ -379,7 +383,7 @@ All of this is in one wake on the tick thread, before new sim frames run:
       write SimTime(t), SimPass, the commands(t), the proxies(t)
       run Schedule::ResimRunOrder()          Simulation, Physics, ResolveDeferred
       apply the deferred changes, where a first run does
-      if the server sent a state for t that differs from the result: write it over, push it to physics
+      if the server sent a state for t: write it over, push it to physics
       remove the entities that the server says are gone from t on
       save the state and the hash of t again
  5. Run the new sim frames that are due, all groups. If a server state for one is known already, use it as in 4.
@@ -573,7 +577,36 @@ server sends the state. In a good run, entities that follow from commands cost 3
 equal on two machines that do not have the same entities. `NetStateHash` (32 bits per entity) has only replicated and deterministic types, in the order of a
 stable type id, with each `Entity` as its `SimId`, as little-endian numbers. The engine's hash stays for `--sync-test` and for replays.
 
-**Exact or near.** The choice is **per entity**, in `NetObject::Compare` or the prefab:
+### When is a prediction wrong enough?
+
+Each state from the server has the sim frame that it is for. The client compares it with **its own history of that same frame**, not with
+what it has now. If the prediction was good enough, nothing runs again. If not, the client puts the server's state in that frame and runs the frames
+since again, with its own recorded commands (section 6).
+
+**The game says what "good enough" is**, as fine as it wants. The default is the same bits:
+
+```cpp
+t_Net.Replicate<Health>();                                          // each bit must be right
+t_Net.Replicate<Stamina>().Tolerance(&Stamina::Value, 0.5f);        // one field
+t_Net.Replicate<Grapple>().NeedsCorrection(&GrappleIsWrong);        // a rule for the whole component
+
+/** A pure function: only these two values decide. */
+bool GrappleIsWrong(const Grapple& t_Predicted, const Grapple& t_Server);
+```
+
+| Level | Set by | Wins over |
+| --- | --- | --- |
+| Component or field | `Tolerance` or `NeedsCorrection`, in the register function next to the system that owns the component | The default |
+| Kind of entity | The prefab, or `NetObject::Compare` on one entity. For example a tighter tolerance for the ball that decides the match | The component |
+
+- What has a tolerance cannot be in a hash, so it is sent as state, as a delta, when it changed.
+- An error under the tolerance **stays**, and what is computed from it can differ too. So do not give a tolerance to a value that decides
+  something at a limit, such as health at 0.
+- When the client runs frames again for any reason, it takes all the server's values for those frames, also those within the tolerance. That
+  removes small errors at no extra cost.
+- `--net-graph` shows which component caused each correction, and by how much. This is how to find a good tolerance.
+
+**Exact or near** is the default for each kind of entity:
 
 | Compare | Default for | Sent |
 | --- | --- | --- |
