@@ -62,6 +62,8 @@ namespace Fling
 
         /** The last profile capture started with the GPU Options button. */
         String m_ProfilePath;
+        /** Why the Open profiles folder button did nothing. Empty when it worked. */
+        String m_ProfileFolderError;
         bool m_DisplayComponentEditor = true;
         bool m_DisplayWorldOutline = true;
         bool m_DisplayWindowOptions = false;

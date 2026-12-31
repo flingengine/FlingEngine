@@ -14,6 +14,7 @@
 #include "Lighting/PointLight.hpp"
 #include "Logger.h"
 #include "MeshRenderer.h"
+#include "Misc/Process.h"
 #include "PresentMode.h"
 #include "Profiler.h"
 #include "RunControls.h"
@@ -586,7 +587,27 @@ namespace Fling
         ImGui::TextDisabled("CPU, GPU, memory and entity counts, for FlingProf");
         if (!m_ProfilePath.empty())
         {
-            ImGui::TextWrapped("%s %s", Profiler::IsCapturing() ? "Recording" : "Recorded", m_ProfilePath.c_str());
+            ImGui::TextUnformatted(Profiler::IsCapturing() ? "Recording" : "Recorded");
+            // Read only, so the path can be selected and copied
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::InputText(
+                "##ProfilePath", m_ProfilePath.data(), m_ProfilePath.size() + 1, ImGuiInputTextFlags_ReadOnly);
+            if (ImGui::Button("Copy path"))
+            {
+                ImGui::SetClipboardText(m_ProfilePath.c_str());
+            }
+            ImGui::SameLine();
+        }
+        if (ImGui::Button("Open profiles folder"))
+        {
+            const String Folder = FlingPaths::ProjectSavedDir() + "/Profiles";
+            std::error_code Ignored;
+            std::filesystem::create_directories(PathFromUtf8(Folder), Ignored);
+            m_ProfileFolderError = OpenFolder(Folder) ? String() : "Could not open " + Folder;
+        }
+        if (!m_ProfileFolderError.empty())
+        {
+            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", m_ProfileFolderError.c_str());
         }
 #endif
 

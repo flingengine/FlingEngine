@@ -31,4 +31,13 @@ namespace Fling
     CORE_API ProcessResult RunProcess(StringView t_Program,
                                       const std::vector<String>& t_Arguments,
                                       StringView t_WorkingDir = {});
+
+    /**
+     * Show a folder in the file manager of the desktop. Does not wait for the file manager. For development
+     * tools. Any thread.
+     *
+     * @return False if the folder does not exist, or if no file manager could be started. On Linux, true says
+     *         that xdg-open started, not that a window opened
+     */
+    CORE_API bool OpenFolder(StringView t_Folder);
 } // namespace Fling
