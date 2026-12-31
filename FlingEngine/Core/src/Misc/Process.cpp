@@ -11,6 +11,10 @@
 #include <unistd.h>
 #endif
 
+#if FLING_WINDOWS
+#include <shellapi.h>
+#endif
+
 namespace Fling
 {
 #if FLING_WINDOWS
@@ -129,6 +133,21 @@ namespace Fling
         Result.ExitCode = static_cast<int32>(Code);
         return Result;
     }
+
+    bool OpenFolder(const StringView t_Folder)
+    {
+        std::filesystem::path Folder = PathFromUtf8(t_Folder);
+        std::error_code Ignored;
+        if (!std::filesystem::is_directory(Folder, Ignored))
+        {
+            return false;
+        }
+        // Explorer reads backslashes only
+        const HINSTANCE Result =
+            ShellExecuteW(nullptr, L"open", Folder.make_preferred().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        // A value of 32 or less is an error code
+        return reinterpret_cast<INT_PTR>(Result) > 32;
+    }
 #elif FLING_LINUX
     ProcessResult
     RunProcess(const StringView t_Program, const std::vector<String>& t_Arguments, const StringView t_WorkingDir)
@@ -219,6 +238,64 @@ namespace Fling
         Result.Started = true;
         Result.ExitCode = WIFEXITED(Status) ? WEXITSTATUS(Status) : 128 + WTERMSIG(Status);
         return Result;
+    }
+
+    bool OpenFolder(const StringView t_Folder)
+    {
+        std::error_code Ignored;
+        if (!std::filesystem::is_directory(PathFromUtf8(t_Folder), Ignored))
+        {
+            return false;
+        }
+        // Everything the children need is made before the fork: only async signal safe calls are allowed after it
+        const String Folder(t_Folder);
+
+        // Failure carries a byte when xdg-open could not start: exec closes it
+        int Failure[2] = {-1, -1};
+        if (pipe2(Failure, O_CLOEXEC) != 0)
+        {
+            return false;
+        }
+
+        // Two forks: the first child ends at once, so xdg-open is not our child and nothing has to wait for it
+        const pid_t Child = fork();
+        if (Child == 0)
+        {
+            const pid_t Opener = fork();
+            if (Opener == 0)
+            {
+                setsid();
+                const int Null = open("/dev/null", O_RDWR);
+                dup2(Null, STDIN_FILENO);
+                dup2(Null, STDOUT_FILENO);
+                dup2(Null, STDERR_FILENO);
+                execlp("xdg-open", "xdg-open", Folder.c_str(), static_cast<char*>(nullptr));
+            }
+            if (Opener <= 0)
+            {
+                const char Byte = 1;
+                const ssize_t Written = write(Failure[1], &Byte, 1);
+                (void)Written;
+            }
+            _exit(0);
+        }
+        close(Failure[1]);
+        if (Child < 0)
+        {
+            close(Failure[0]);
+            return false;
+        }
+        char Byte = 0;
+        ssize_t Count = 0;
+        do
+        {
+            Count = read(Failure[0], &Byte, 1);
+        } while (Count < 0 && errno == EINTR);
+        close(Failure[0]);
+        while (waitpid(Child, nullptr, 0) < 0 && errno == EINTR)
+        {
+        }
+        return Count == 0;
     }
 #endif
 } // namespace Fling
