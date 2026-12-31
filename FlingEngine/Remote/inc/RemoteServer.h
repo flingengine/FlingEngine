@@ -23,9 +23,10 @@ namespace Fling
     /**
      * Lets programs on this computer call commands in the running game (Skills/remote-control.md).
      *
-     * One thread owns the sockets: it reads the requests, checks the token, and writes the
-     * replies. The commands run on the main thread, in Pump, so a client that is slow or
-     * silent never holds a frame. Only 127.0.0.1 is open, and each run has a new
+     * One thread owns the sockets: it reads and checks the requests, and writes the replies, so a
+     * client that is slow or silent costs the frames nothing. The commands run on the main
+     * thread, in Pump, which starts no new one after MaxPumpTimeNs. One command is never cut in
+     * two, so it must be short. Only 127.0.0.1 is open, and each run has a new
      * random token, in a file that only this user can read (RemoteSession).
      */
     class RemoteServer
@@ -39,13 +40,17 @@ namespace Fling
         RemoteServer(const RemoteServer&) = delete;
         RemoteServer& operator=(const RemoteServer&) = delete;
 
-        /** Add the commands before Start. */
+        /** A frame starts no new command after this time. One always runs. */
+        static constexpr int64 MaxPumpTimeNs = 1'000'000;
+
+        /** Add the commands before Start: the thread of the server reads the list. */
         RemoteCommands& Commands() { return m_Commands; }
 
         /** Open the port, write the session file, and start the thread. False, with the reason, if one fails. */
         bool Start(const RemoteServerDesc& t_Desc, String& t_OutError);
 
-        /** Main thread, once per frame: run the commands that came in. */
+        /** Main thread, once per frame: run the commands that came in. Those with no time left run in the next frame.
+         */
         void Pump();
 
         /** Close the connections and the port, and delete the session file. A request with no reply gets none. */

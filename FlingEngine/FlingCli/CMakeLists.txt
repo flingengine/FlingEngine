@@ -4,3 +4,7 @@ add_executable( fling main.cpp )
 fling_configure_target( fling )
 fling_set_bin_output( fling )
 target_link_libraries( fling PRIVATE Fling::Remote )
+if( WIN32 )
+	# CommandLineToArgvW
+	target_link_libraries( fling PRIVATE shell32 )
+endif()

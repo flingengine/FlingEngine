@@ -586,14 +586,14 @@ namespace Fling
                                  .Tick = m_Runner->TickCount(),
                                  .IsPlaying = m_TickRole == WorldRole::Play,
                                  .IsPaused = m_Runner->IsPaused()};
+            const int64 MaxNs = m_RequestTimeNs.load(std::memory_order_relaxed);
             const int64 StartNs = PlatformTime::SteadyNanoseconds();
             do
             {
                 m_WaitingReads.front()(View);
                 m_WaitingReads.pop_front();
                 // In a pause no tick is late, and no wake comes by itself for the others
-            } while (!m_WaitingReads.empty() &&
-                     (View.IsPaused || PlatformTime::SteadyNanoseconds() - StartNs < MaxReadTimeNs));
+            } while (!m_WaitingReads.empty() && (View.IsPaused || PlatformTime::SteadyNanoseconds() - StartNs < MaxNs));
         }
         if (m_TickRole != WorldRole::Play)
         {
@@ -621,6 +621,7 @@ namespace Fling
                 {
                     F_LOG_ERROR(
                         "The replay made an edit before tick {} that failed: {} ({})", t_Tick, Result.Error, Text);
+                    Input::Get().GetPlayback().NoteEditFailed();
                 }
             }
         }
@@ -630,12 +631,14 @@ namespace Fling
             return;
         }
         FLING_PROFILE_SCOPE("World.Edits");
-        for (size_t i = 0; i < MaxEditsPerTick && !m_WaitingEdits.empty(); ++i)
+        const int64 MaxNs = m_RequestTimeNs.load(std::memory_order_relaxed);
+        const int64 StartNs = PlatformTime::SteadyNanoseconds();
+        do
         {
             const PendingEdit Next = std::move(m_WaitingEdits.front());
             m_WaitingEdits.pop_front();
             Next.OnDone(ApplyEdit(Next.Edit, t_Tick));
-        }
+        } while (!m_WaitingEdits.empty() && PlatformTime::SteadyNanoseconds() - StartNs < MaxNs);
     }
 
     WorldEditResult World::ApplyEdit(const Json& t_Edit, const uint64 t_Tick)

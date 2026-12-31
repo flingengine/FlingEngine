@@ -10,6 +10,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -197,7 +198,7 @@ TEST_CASE("Remote server: the errors name what is wrong", "[remote]")
         REQUIRE(Result.Code == t_Code);
         REQUIRE_THAT(Result.Error, ContainsSubstring(t_Text));
     };
-    Expect("nothing", "{}", RemoteProtocol::MethodNotFound, "no command 'nothing'");
+    Expect("nothing", "{}", RemoteProtocol::MethodNotFound, "no command \"nothing\"");
     Expect("echo", "[1]", RemoteProtocol::InvalidParams, "must be an object");
     Expect("echo", "{}", RemoteProtocol::InvalidParams, "echo needs \"text\"");
     Expect("echo", R"({"text":1})", RemoteProtocol::InvalidParams, "\"text\" must be text, not 1");
@@ -209,6 +210,218 @@ TEST_CASE("Remote server: the errors name what is wrong", "[remote]")
     Expect("throw", "{}", RemoteProtocol::InternalError, "oops");
     Expect("drop", "{}", RemoteProtocol::NotPossible, "dropped");
     REQUIRE(Fixture.Calls == 0);
+}
+
+TEST_CASE("Remote server: text that is not UTF-8 is an error for the client, not the end of the game", "[remote]")
+{
+    ServerFixture Fixture;
+    REQUIRE_THAT(Fixture.SendRaw("\xff\n"), ContainsSubstring("-32700"));
+    REQUIRE_THAT(Fixture.SendRaw("{\"id\":\"\xc3\"}\n"), ContainsSubstring("-32700"));
+    // An empty line is not hello
+    REQUIRE_THAT(Fixture.SendRaw("\n\n"), ContainsSubstring("-32700"));
+
+    std::vector<String> Lines;
+    Fixture.WhilePumping(
+        [&]()
+        {
+            RemoteClient Client;
+            String Error;
+            String Line;
+            if (Client.Connect(Fixture.Session, Error) && Client.Send("\xff\n\n{\"\xfe\n") && Client.ReadLine(Line))
+            {
+                Lines.push_back(Line);
+                if (Client.ReadLine(Line))
+                {
+                    Lines.push_back(Line);
+                }
+                if (Client.Call("echo", Parse(R"({"text":"x"})")).Ok())
+                {
+                    Lines.push_back("still here");
+                }
+            }
+        });
+    REQUIRE(Lines.size() == 3);
+    REQUIRE_THAT(Lines[1], ContainsSubstring("-32700"));
+
+    // A value of the game that is not UTF-8 is sent with a mark in its place
+    Fixture.Kept.clear();
+    RemoteResult Result;
+    std::thread ClientThread(
+        [&]()
+        {
+            RemoteClient Client;
+            if (Client.Connect(Fixture.Session, Result.Error))
+            {
+                Result = Client.Call("keep", Json::Object());
+            }
+        });
+    while (Fixture.Kept.empty())
+    {
+        Fixture.Server.Pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    Json Bad = Json::Object();
+    Bad.Set("name", "a\xff");
+    Fixture.Kept.front().Result(Bad);
+    ClientThread.join();
+    REQUIRE(Result.Ok());
+    REQUIRE(Result.Value.GetString("name") == "a\xef\xbf\xbd");
+}
+
+TEST_CASE("Remote server: a long value in an error is cut", "[remote]")
+{
+    ServerFixture Fixture;
+    Json Params = Json::Object();
+    Params.Set("text", "a");
+    Params.Set("count", String(30000, 'x'));
+    const RemoteResult Result = Fixture.Call("echo", Params);
+    REQUIRE(Result.State == RemoteResult::Status::Refused);
+    REQUIRE_THAT(Result.Error, ContainsSubstring("xxx..."));
+    REQUIRE(Result.Error.size() < 300);
+
+    // Never in the middle of a letter
+    REQUIRE(Json::Text("\xc3\xa9\xc3\xa9\xc3\xa9").DumpShort(4) == "\"\xc3\xa9...");
+}
+
+TEST_CASE("Remote server: a client that sends without a stop gets every answer, and others get theirs", "[remote]")
+{
+    ServerFixture Fixture;
+    constexpr int Count = 2000;
+    int Answers = 0;
+    bool bOther = false;
+    Fixture.WhilePumping(
+        [&]()
+        {
+            RemoteClient Client;
+            RemoteClient Other;
+            String Error;
+            if (!Client.Connect(Fixture.Session, Error) || !Other.Connect(Fixture.Session, Error))
+            {
+                return;
+            }
+            String Text;
+            for (int i = 0; i < Count; ++i)
+            {
+                Text += R"({"jsonrpc":"2.0","id":1,"method":"echo","params":{"text":"x"}})"
+                        "\n";
+            }
+            Client.Send(Text);
+            bOther = Other.Call("echo", Parse(R"({"text":"other"})")).Ok();
+            String Line;
+            while (Answers < Count && Client.ReadLine(Line))
+            {
+                ++Answers;
+            }
+        });
+    REQUIRE(bOther);
+    REQUIRE(Answers == Count);
+    REQUIRE(Fixture.Calls == Count + 1);
+}
+
+TEST_CASE("Remote server: a client that does not read its answers waits, and the server stops", "[remote]")
+{
+    ServerFixture Fixture;
+    RemoteClient Silent;
+    String Error;
+    REQUIRE(Silent.Connect(Fixture.Session, Error));
+    // Each answer is as long as its request, so what the server keeps would grow with no end
+    const String Request =
+        R"({"jsonrpc":"2.0","id":1,"method":"echo","params":{"text":")" + String(60000, 'x') + "\"}}\n";
+    Silent.SetTimeout(std::chrono::milliseconds(300));
+    std::atomic<bool> bDone{false};
+    std::thread Sender(
+        [&]()
+        {
+            while (Silent.Send(Request))
+            {
+            }
+            bDone = true;
+        });
+    while (!bDone)
+    {
+        Fixture.Server.Pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    Sender.join();
+    REQUIRE(Fixture.Call("echo", Parse(R"({"text":"other"})")).Ok());
+
+    // Stop does not wait for it, and also not for one that still sends
+    std::atomic<bool> bStop{false};
+    std::thread Flood(
+        [&]()
+        {
+            String Ignored;
+            RemoteClient Client;
+            if (Client.Connect(Fixture.Session, Ignored))
+            {
+                while (!bStop && Client.Send("{}\n"))
+                {
+                }
+            }
+        });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const auto Start = std::chrono::steady_clock::now();
+    Fixture.Server.Stop();
+    REQUIRE(std::chrono::steady_clock::now() - Start < std::chrono::seconds(3));
+    bStop = true;
+    Flood.join();
+}
+
+TEST_CASE("Remote server: connections with no hello do not keep a tool out", "[remote]")
+{
+    ServerFixture Fixture;
+    std::vector<std::unique_ptr<RemoteClient>> Strangers;
+    String Error;
+    for (int i = 0; i < 40; ++i)
+    {
+        Strangers.push_back(std::make_unique<RemoteClient>());
+        REQUIRE(Strangers.back()->Open(Fixture.Session.Port, Error));
+    }
+    REQUIRE(Fixture.Call("echo", Parse(R"({"text":"x"})")).Ok());
+
+    // The tools have a limit of their own, and the one too many hears why
+    std::vector<std::unique_ptr<RemoteClient>> Tools;
+    for (int i = 0; i < 16; ++i)
+    {
+        Tools.push_back(std::make_unique<RemoteClient>());
+        // The place of a client that closed a moment ago can be taken still
+        REQUIRE(Tools.back()->Connect(Fixture.Session, Error));
+    }
+    RemoteClient Last;
+    REQUIRE_FALSE(Last.Connect(Fixture.Session, Error));
+    REQUIRE_THAT(Error, ContainsSubstring("16 clients already"));
+}
+
+TEST_CASE("Remote server: slow commands are spread over the frames", "[remote]")
+{
+    ServerFixture Fixture;
+    RemoteServer Server;
+    int Runs = 0;
+    Server.Commands().Add({.Name = "slow",
+                           .Description = "Take more than the time of a frame",
+                           .Params = {},
+                           .Run = [&](const Json&, const RemoteReply&)
+                           {
+                               ++Runs;
+                               std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                           }});
+    String Error;
+    REQUIRE(Server.Start(
+        {.Port = 0, .SessionFolder = PathToUtf8(PathFromUtf8(Fixture.Server.GetSessionPath()).parent_path())}, Error));
+    RemoteSession Session;
+    REQUIRE(RemoteSession::Load(Server.GetSessionPath(), Session, Error));
+    RemoteClient Client;
+    REQUIRE(Client.Connect(Session, Error));
+    const String One = "{\"jsonrpc\":\"2.0\",\"method\":\"slow\"}\n";
+    // The error answers after the three requests, so they wait for the main thread when it is here
+    REQUIRE(Client.Send(One + One + One + "x\n"));
+    String Line;
+    REQUIRE(Client.ReadLine(Line));
+    for (int i = 1; i <= 3; ++i)
+    {
+        Server.Pump();
+        REQUIRE(Runs == i);
+    }
 }
 
 TEST_CASE("Remote server: a bad line after hello does not end the connection", "[remote]")

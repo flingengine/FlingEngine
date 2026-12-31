@@ -99,7 +99,17 @@ namespace Fling
 
         const std::vector<RemoteCommand>& All() const { return m_Commands; }
 
-        /** Check the params of a request against the command, then run it. */
+        /**
+         * The command for a request, if its params are what the command takes (no params count as none given).
+         * Null if not, with the code and the text of the error. Any thread, after the last Add.
+         */
+        const RemoteCommand*
+        Check(StringView t_Method, const Json& t_Params, int32& t_OutCode, String& t_OutError) const;
+
+        /** Run a command with params that passed Check. An exception is an error for the client, not for the game. */
+        static void Run(const RemoteCommand& t_Command, const Json& t_Params, const RemoteReply& t_Reply);
+
+        /** Check, then run it or answer with the error. */
         void Run(StringView t_Method, const Json& t_Params, const RemoteReply& t_Reply) const;
 
     private:

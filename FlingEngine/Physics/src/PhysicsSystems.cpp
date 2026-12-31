@@ -3,6 +3,7 @@
 #include "Physics.h"
 
 #include <algorithm>
+#include <cmath>
 #include <glm/gtc/quaternion.hpp>
 #include <type_traits>
 #include <utility>
@@ -29,6 +30,25 @@ namespace Fling
             return Fling::Entity::FromBits(t_UserData);
         }
 
+        // What a physics library can calculate with. A level is far inside of these, but an edit from outside
+        // can have any number, and an assert of the library then ends the game
+        constexpr float MaxCoordinate = 1.0e6f;
+        constexpr float MaxExtent = 1.0e5f;
+        constexpr float MinMass = 1.0e-3f;
+        constexpr float MaxMass = 1.0e6f;
+        constexpr float MaxSpeed = 500.0f;
+        constexpr float MaxSpin = 45.0f;
+
+        /** t_Value, made shorter if it is longer than t_Max. A vector that is not longer keeps its bits. */
+        glm::vec3 LimitLength(const glm::vec3& t_Value, const float t_Max)
+        {
+            // First each axis, so that the square of a very large one is still a number
+            const glm::vec3 Value = glm::clamp(t_Value, glm::vec3(-t_Max), glm::vec3(t_Max));
+            const float Squared = glm::dot(Value, Value);
+            // A little less than the limit, because the library rounds in another way
+            return Squared > t_Max * t_Max ? Value * (0.999f * t_Max / std::sqrt(Squared)) : Value;
+        }
+
         PhysicsShapeDesc MakeShapeDesc(const Collider& t_Collider, const glm::vec3& t_Scale)
         {
             const glm::vec3 Scale = glm::abs(t_Scale);
@@ -37,12 +57,13 @@ namespace Fling
             if (t_Collider.m_Shape == ColliderShape::Sphere)
             {
                 Shape.m_Type = PhysicsShapeType::Sphere;
-                Shape.m_Radius = t_Collider.m_Radius * Math::Max(Scale.x, Math::Max(Scale.y, Scale.z));
+                Shape.m_Radius =
+                    Math::Min(t_Collider.m_Radius * Math::Max(Scale.x, Math::Max(Scale.y, Scale.z)), MaxExtent);
             }
             else
             {
                 Shape.m_Type = PhysicsShapeType::Box;
-                Shape.m_HalfExtents = t_Collider.m_HalfExtents * Scale;
+                Shape.m_HalfExtents = glm::min(t_Collider.m_HalfExtents * Scale, glm::vec3(MaxExtent));
             }
             return Shape;
         }
@@ -86,16 +107,16 @@ namespace Fling
                 PhysicsBodyDesc Desc;
                 Desc.m_Shape = MakeShapeDesc(View.Get<Collider>(Entity), Trans.Scale);
                 Desc.m_MotionType = (Body.m_Mass > 0.0f) ? PhysicsMotionType::Dynamic : PhysicsMotionType::Static;
-                Desc.m_Position = Trans.Position;
+                Desc.m_Position = glm::clamp(Trans.Position, glm::vec3(-MaxCoordinate), glm::vec3(MaxCoordinate));
                 Desc.m_Rotation = Trans.Rotation;
-                Desc.m_Mass = Body.m_Mass;
+                Desc.m_Mass = Body.m_Mass > 0.0f ? Math::Clamp(Body.m_Mass, MinMass, MaxMass) : Body.m_Mass;
                 Desc.m_Friction = Body.m_Friction;
                 Desc.m_RollingFriction = Body.m_RollingFriction;
                 Desc.m_Restitution = Body.m_Restitution;
                 Desc.m_LinearDamping = Body.m_LinearDamping;
                 Desc.m_AngularDamping = Body.m_AngularDamping;
-                Desc.m_LinearVelocity = Body.m_Velocity;
-                Desc.m_AngularVelocity = Body.m_AngularVelocity;
+                Desc.m_LinearVelocity = LimitLength(Body.m_Velocity, MaxSpeed);
+                Desc.m_AngularVelocity = LimitLength(Body.m_AngularVelocity, MaxSpin);
                 Desc.m_UserData = ToUserData(Entity);
 
                 Entities.push_back(Entity);

@@ -36,7 +36,14 @@ namespace Fling
         /** Text as a value of its own, for PushBack. */
         static Json Text(StringView text);
 
+        /** Throws if a string is not valid UTF-8. */
         String Dump(int indent = 4) const;
+
+        /** The value on one line, for a message. Never throws: bytes that are not UTF-8 become U+FFFD. */
+        String DumpSafe() const;
+
+        /** As DumpSafe, but at most about t_MaxBytes long: "..." stands for the rest. For the text of an error. */
+        String DumpShort(std::size_t t_MaxBytes = 100) const;
         bool LoadFromFile(StringView path);
         bool SaveToFile(StringView path) const;
 

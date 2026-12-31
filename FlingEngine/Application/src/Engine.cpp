@@ -791,6 +791,11 @@ namespace Fling
                         "tick took them, so a tick lost input");
             return ExitCode::Failure;
         }
+        if (Input::Get().GetPlayback().HasFailedEdit())
+        {
+            F_LOG_ERROR("The input replay failed: an edit of the recording did not work in this run");
+            return ExitCode::Failure;
+        }
 #endif
         // A fixed rate system that read the wall clock, the global random stream or the frame's
         // input makes a run that is not the same every time: fail it, also in a Release build

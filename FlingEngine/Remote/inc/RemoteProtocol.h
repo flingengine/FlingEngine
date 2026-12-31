@@ -20,7 +20,7 @@ namespace Fling::RemoteProtocol
 
     /** The longest line before hello, and after it. */
     inline constexpr size_t MaxHelloBytes = 4 * 1024;
-    inline constexpr size_t MaxLineBytes = 1024 * 1024;
+    inline constexpr size_t MaxLineBytes = 64 * 1024;
 
     /** How deep the lists and objects of a request may nest. */
     inline constexpr uint32 MaxDepth = 64;

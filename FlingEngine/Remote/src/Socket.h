@@ -27,11 +27,15 @@ namespace Fling
         struct WaitItem
         {
             const Socket* Target = nullptr;
+            bool ToRead = true;
             bool ToWrite = false;
 
             /** A read or an accept has something, also when the connection closed. */
             bool CanRead = false;
             bool CanWrite = false;
+
+            /** The connection is gone in both directions, or it failed. Known also with ToRead false. */
+            bool HasFailed = false;
         };
 
         Socket() = default;

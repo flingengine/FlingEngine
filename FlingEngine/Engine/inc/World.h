@@ -285,7 +285,7 @@ namespace Fling
          * Read the simulation from outside it: t_Read runs once between two ticks, at the next
          * wake, on the thread that runs the ticks (the game thread in Threaded play). It works
          * in Edit, in play and while the ticks are paused. The ticks wait for it, so it must be
-         * short. When many reads wait, some of them run at a later wake (MaxReadTimeNs). It must
+         * short. When many reads wait, some of them run at a later wake (SetRequestTime). It must
          * not change anything. If the world shuts down first, it is destroyed
          * and never called.
          */
@@ -294,8 +294,8 @@ namespace Fling
         /**
          * Change the simulation from outside it (Ecs/WorldEdit.h has the format of an edit). The
          * edit is made right before the next tick runs, so the tick sees all of it, and an input
-         * recording keeps it with the tick. A replay makes it again before the same tick. A tick
-         * takes MaxEditsPerTick, and the next ticks take the others, in order.
+         * recording keeps it with the tick. A replay makes it again before the same tick. When
+         * many edits wait, the next ticks make some of them (SetRequestTime), in order.
          *
          * It works only in play and while the ticks run: the ticks of Edit and of a pause would
          * not show it, and a stop of play puts the entities back as they were.
@@ -303,6 +303,19 @@ namespace Fling
          * @param t_OnDone  Called once, on the thread that runs the ticks or on this one
          */
         void RequestEdit(Json t_Edit, std::function<void(const WorldEditResult&)> t_OnDone);
+
+        /** @see SetRequestTime */
+        static constexpr int64 DefaultRequestTimeNs = 1'000'000;
+
+        /**
+         * Any thread: a wake starts no new read (RequestRead) after this time, and a tick starts no
+         * new edit (RequestEdit), so that a client that asks for a lot does not make the ticks late. One of
+         * each always runs, so 0 is one at a time.
+         *
+         * The clock can decide this: a read is not part of the simulation, and a recording has
+         * the tick that each edit was made in, so a replay does not look at the clock.
+         */
+        void SetRequestTime(int64 t_Ns) { m_RequestTimeNs.store(t_Ns, std::memory_order_relaxed); }
 #endif
 
         /**
@@ -570,15 +583,8 @@ namespace Fling
         bool OnTickDone(uint64 t_Tick);
 
 #if WITH_DEV_TOOLS
-        /**
-         * The reads of one wake start no new one after this time, so that a client that asks for a
-         * lot does not make the ticks late. One always runs. A read is not part of the simulation, so the clock
-         * can decide this.
-         */
-        static constexpr int64 MaxReadTimeNs = 1'000'000;
-
-        /** The edits before one tick. A number and not a time: it is the same on every machine. */
-        static constexpr size_t MaxEditsPerTick = 64;
+        /** @see SetRequestTime */
+        std::atomic<int64> m_RequestTimeNs{DefaultRequestTimeNs};
 
         /** An edit that waits for the next tick. */
         struct PendingEdit

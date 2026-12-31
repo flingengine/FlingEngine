@@ -34,7 +34,7 @@ namespace Fling
         }
         m_Port = Port;
         m_SessionPath = Path;
-        m_Connections = std::make_unique<RemoteConnections>(std::move(Listener), Session.Token);
+        m_Connections = std::make_unique<RemoteConnections>(std::move(Listener), Session.Token, m_Commands);
         m_Thread = Thread::Create(ThreadDesc{.Name = "Remote Control"},
                                   [Connections = m_Connections.get()]() { Connections->Run(); });
         if (!m_Thread)
@@ -51,8 +51,7 @@ namespace Fling
     {
         if (m_Connections)
         {
-            m_Connections->DrainRequests([this](const RemoteRequest& t_Request)
-                                         { m_Commands.Run(t_Request.Method, t_Request.Params, t_Request.Reply); });
+            m_Connections->RunRequests(MaxPumpTimeNs);
         }
     }
 

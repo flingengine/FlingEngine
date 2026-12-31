@@ -68,4 +68,46 @@ TEST_CASE("Physics: an edit moves the body, not only the Transform", "[physics][
     // One body for each entity: the old ones are gone
     REQUIRE(Storage.Singleton<PhysicsWorld>().m_Bodies.size() == 2);
 }
+
+TEST_CASE("Physics: an edit with extreme numbers does not break the physics library", "[physics][worldedit]")
+{
+    using namespace Fling;
+    SystemRegistry Systems;
+    ModuleRegistration Modules(Systems);
+    RegisterEngine(Modules);
+    RegisterPhysics(Modules);
+    const TypeRegistry Types = TypeRegistry::Build(Modules);
+    EntityStorage Storage;
+    Physics::InitWorld(Storage, CreateDefaultPhysicsProvider());
+
+    // A debug build of the library asserts on a number that it cannot use, which ends the process
+    const char* Extremes[] = {
+        R"("Transform":{},"RigidBody":{"mass":1,"velocity":[1e30,-1e38,1e38]},"Collider":{})",
+        R"("Transform":{},"RigidBody":{"mass":1,"angularVelocity":[1e30,1e30,1e30]},"Collider":{})",
+        R"("Transform":{"position":[1e38,-1e38,1e20]},"RigidBody":{"mass":1},"Collider":{})",
+        R"("Transform":{"position":[1e38,0,0]},"RigidBody":{"mass":0},"Collider":{})",
+        R"("Transform":{"rotation":[0,0,0,1.0009]},"RigidBody":{"mass":1},"Collider":{})",
+        R"("Transform":{"scale":[1e38,1e38,1e38]},"RigidBody":{"mass":1},"Collider":{"halfExtents":[1e38,1,1]})",
+        R"("Transform":{"scale":[0,0,0]},"RigidBody":{"mass":10000},"Collider":{})",
+        R"("Transform":{},"RigidBody":{"mass":1e-38},"Collider":{"halfExtents":[0,-5,1e38]})",
+        R"("Transform":{},"RigidBody":{"mass":1e-38},"Collider":{"shape":"sphere","radius":1e-38})",
+        R"("Transform":{},"RigidBody":{"mass":10000},"Collider":{"shape":"sphere","radius":1e38})",
+        R"("Transform":{},"RigidBody":{"mass":1},"Collider":{"shape":"sphere","radius":-1e38})",
+    };
+    const char* Floor = R"({"op":"spawn","components":{"Transform":{"position":[0,-1,0]},"RigidBody":{"mass":0},
+        "Collider":{"halfExtents":[5,1,5]}}})";
+    REQUIRE(ApplyWorldEdit(Storage, Types, Json::Parse(Floor)).Ok);
+    for (const char* Components : Extremes)
+    {
+        CAPTURE(Components);
+        const String Text = R"({"op":"spawn","components":{)" + String(Components) + "}}";
+        const WorldEditResult Result = ApplyWorldEdit(Storage, Types, Json::Parse(Text));
+        INFO(Result.Error);
+        REQUIRE(Result.Ok);
+        for (int i = 0; i < 30; ++i)
+        {
+            Physics::Tick(Storage, 1.0f / 60.0f);
+        }
+    }
+}
 #endif // WITH_DEV_TOOLS

@@ -11,15 +11,18 @@
 #include "Threading/ThreadSafety.h"
 
 #include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <deque>
 #include <memory>
 #include <vector>
 
 namespace Fling
 {
-    /** A request that passed the checks of the protocol, for the main thread. */
+    /** A request that passed all the checks, for the main thread. */
     struct RemoteRequest
     {
-        String Method;
+        const RemoteCommand* Command = nullptr;
         Json Params;
         RemoteReply Reply;
     };
@@ -31,7 +34,8 @@ namespace Fling
     class RemoteConnections
     {
     public:
-        RemoteConnections(Socket t_Listener, String t_Token);
+        /** @param t_Commands  Must not change while this exists: the thread checks the requests against it. */
+        RemoteConnections(Socket t_Listener, String t_Token, const RemoteCommands& t_Commands);
 
         RemoteConnections(const RemoteConnections&) = delete;
         RemoteConnections& operator=(const RemoteConnections&) = delete;
@@ -42,14 +46,12 @@ namespace Fling
         /** Any thread. Run returns soon after, and sends the replies that it has first. */
         void RequestStop() { m_StopRequested.store(true, std::memory_order_release); }
 
-        /** Main thread: give each request that came in to t_Fn. */
-        template <typename Fn>
-        void DrainRequests(Fn&& t_Fn)
-        {
-            m_Requests.Drain(t_Fn);
-        }
+        /** Main thread: run the requests in order. Start no new one after t_MaxNs. One always runs. */
+        void RunRequests(int64 t_MaxNs);
 
     private:
+        using Clock = std::chrono::steady_clock;
+
         struct Client
         {
             uint64 Id = 0;
@@ -61,6 +63,10 @@ namespace Fling
             bool CloseAfterSend = false;
             /** Requests that have no answer yet. */
             uint32 InFlight = 0;
+            /** Close at this time: hello did not come, or the client does not read why it is closed. */
+            Clock::time_point Deadline = Clock::time_point::max();
+
+            bool HasLine() const { return Received.find('\n') != String::npos; }
         };
 
         /** An answer. The thread of the server makes its text, so the ticks do not wait for that. */
@@ -81,7 +87,15 @@ namespace Fling
 
         void TakeReplies();
         void AcceptClients();
-        void ReadFrom(Client& t_Client);
+        size_t CountClients(bool t_HasSaidHello) const;
+
+        /** False: leave the requests of the client where they are, until it takes the answers that it has. */
+        static bool CanServe(const Client& t_Client);
+
+        /** One turn of a client: a bounded part of what it sent, so that the others and a stop get their turn. */
+        void Serve(Client& t_Client, const Socket::WaitItem& t_Ready);
+        static void ReadFrom(Client& t_Client);
+        void HandleLines(Client& t_Client);
         void HandleLine(Client& t_Client, StringView t_Line);
         void HandleHello(Client& t_Client, const Json& t_Request);
         void Flush(Client& t_Client);
@@ -92,10 +106,15 @@ namespace Fling
 
         Socket m_Listener;
         const String m_Token;
+        const RemoteCommands& m_Commands;
+        /** After a failed accept, such as no more file handles: do not try again before this. */
+        Clock::time_point m_AcceptAfter{};
         std::vector<Client> m_Clients;
         uint64 m_NextClientId = 1;
         std::atomic<bool> m_StopRequested{false};
         ThreadQueue<RemoteRequest> m_Requests;
+        /** Main thread only: the requests that had no time in the last frame. */
+        std::deque<RemoteRequest> m_WaitingRequests;
         std::shared_ptr<Outbox> m_Replies = std::make_shared<Outbox>();
     };
 } // namespace Fling

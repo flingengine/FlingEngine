@@ -196,6 +196,15 @@ namespace Fling
         /** Any thread: true if a tick of the last playback overran the queue (NoteTickOverran). */
         bool HasOverrun() const { return m_TickOverran.load(std::memory_order_acquire); }
 
+        /**
+         * Tick lane, thread safe: an edit of the recording did not work, so the simulation is no
+         * longer the recording's. Playback goes on, and the process exits with an error at its end.
+         */
+        void NoteEditFailed() { m_EditFailed.store(true, std::memory_order_release); }
+
+        /** Any thread: true if an edit of the last playback failed (NoteEditFailed). */
+        bool HasFailedEdit() const { return m_EditFailed.load(std::memory_order_acquire); }
+
         InputPlaybackState GetState() const { return m_State; }
 
         bool IsActive() const { return m_State != InputPlaybackState::Idle; }
@@ -277,6 +286,9 @@ namespace Fling
 
         /** @see NoteTickOverran. Cleared by Start. */
         std::atomic<bool> m_TickOverran{false};
+
+        /** @see NoteEditFailed. Cleared by Start. */
+        std::atomic<bool> m_EditFailed{false};
 
         float m_CountdownRemaining = 0.0f;
 

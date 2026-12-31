@@ -1,7 +1,9 @@
 #include "Platform.h"
 #include "Socket.h"
 
+#include <algorithm>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 #if FLING_WINDOWS
@@ -257,7 +259,7 @@ namespace Fling
         {
             PollEntry Entry{};
             Entry.fd = static_cast<NativeSocket>(Item.Target->m_Handle);
-            Entry.events = static_cast<short>(POLLIN | (Item.ToWrite ? POLLOUT : 0));
+            Entry.events = static_cast<short>((Item.ToRead ? POLLIN : 0) | (Item.ToWrite ? POLLOUT : 0));
             Entries.push_back(Entry);
         }
         const int Timeout = static_cast<int>(t_Timeout.count());
@@ -266,12 +268,18 @@ namespace Fling
 #else
         const int Ready = poll(Entries.data(), static_cast<nfds_t>(Entries.size()), Timeout);
 #endif
+        if (Ready < 0)
+        {
+            // A signal, or the system is out of memory. Do not turn the loop of the caller into a busy one
+            std::this_thread::sleep_for(std::min(t_Timeout, std::chrono::milliseconds(10)));
+        }
         for (size_t i = 0; i < t_Items.size(); ++i)
         {
             const int Events = Ready > 0 ? Entries[i].revents : 0;
             // After an error or a close a read says what happened
             t_Items[i].CanRead = (Events & (POLLIN | POLLERR | POLLHUP | POLLNVAL)) != 0;
             t_Items[i].CanWrite = (Events & POLLOUT) != 0;
+            t_Items[i].HasFailed = (Events & (POLLERR | POLLHUP | POLLNVAL)) != 0;
         }
     }
 } // namespace Fling

@@ -98,6 +98,28 @@ namespace Fling
         return m_Impl->data.dump(indent);
     }
 
+    String Json::DumpSafe() const
+    {
+        return m_Impl->data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    }
+
+    String Json::DumpShort(const std::size_t t_MaxBytes /* = 100 */) const
+    {
+        String Text = DumpSafe();
+        if (Text.size() > t_MaxBytes)
+        {
+            std::size_t End = t_MaxBytes;
+            // Not in the middle of a letter: the bytes after the first one of a UTF-8 letter are 10xxxxxx
+            while (End > 0 && (static_cast<unsigned char>(Text[End]) & 0xC0) == 0x80)
+            {
+                --End;
+            }
+            Text.resize(End);
+            Text += "...";
+        }
+        return Text;
+    }
+
     bool Json::LoadFromFile(StringView path)
     {
         std::ifstream ifs(PathFromUtf8(path));

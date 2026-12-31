@@ -1,6 +1,7 @@
 #include "FlingPaths.h"
 #include "Json.h"
 #include "Logger.h"
+#include "Platform.h"
 #include "RemoteClient.h"
 #include "RemoteSession.h"
 #include "Strings/String.h"
@@ -11,7 +12,14 @@
 #include <exception>
 #include <filesystem>
 #include <optional>
+#include <utility>
 #include <vector>
+
+#if FLING_WINDOWS
+// Windows.h must be first: shellapi.h needs it
+#include <shellapi.h>
+#include <Windows.h>
+#endif
 
 using namespace Fling;
 
@@ -44,7 +52,9 @@ namespace
         "  fling camera\n"
         "  fling screenshot shot.png\n"
         "\n"
-        "Options, before the command:\n"
+        "  fling set --help                  The parameters of one command\n"
+        "\n"
+        "Options, before the command (--pretty also after it):\n"
         "  --port N         The game on this port, when more than one runs\n"
         "  --session FILE   The session file of the game (the game logs its path)\n"
         "  --timeout S      Wait at most S seconds for an answer (15)\n"
@@ -94,10 +104,13 @@ namespace
 
         String LastError;
         std::vector<RemoteSession> Running;
+        // A program that is stuck, or that has the port of a game that crashed, must not hold up the search
+        const std::chrono::seconds ProbeTime(Files.size() > 1 ? 1 : t_Options.TimeoutSeconds);
         for (const String& File : Files)
         {
             RemoteSession Session;
             RemoteClient Probe;
+            Probe.SetTimeout(ProbeTime);
             // A game that crashed leaves a file that nobody answers for
             if (RemoteSession::Load(File, Session, LastError) && Probe.Connect(Session, LastError))
             {
@@ -122,11 +135,16 @@ namespace
         return false;
     }
 
-    void PrintHelp(const Json& t_Commands)
+    /** All the commands, or only the one with this name. */
+    void PrintHelp(const Json& t_Commands, const StringView t_Only = {})
     {
         for (size_t i = 0; i < t_Commands.Size(); ++i)
         {
             const Json Command = t_Commands.At(i);
+            if (!t_Only.empty() && Command.GetString("name") != t_Only)
+            {
+                continue;
+            }
             const Json Params = Command.Get("params");
             String Line = Command.GetString("name");
             for (size_t k = 0; k < Params.Size(); ++k)
@@ -288,6 +306,27 @@ namespace
         return true;
     }
 
+#if FLING_WINDOWS
+    /** The arguments as UTF-8. The ones of main are in the code page of the system, which has not every letter. */
+    std::vector<String> WindowsArguments()
+    {
+        std::vector<String> Arguments;
+        int Count = 0;
+        wchar_t** Wide = CommandLineToArgvW(GetCommandLineW(), &Count);
+        for (int i = 1; Wide != nullptr && i < Count; ++i)
+        {
+            const int Size = WideCharToMultiByte(CP_UTF8, 0, Wide[i], -1, nullptr, 0, nullptr, nullptr);
+            String Text(static_cast<size_t>(Size), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, Wide[i], -1, Text.data(), Size, nullptr, nullptr);
+            // Size counts the zero at the end
+            Text.resize(Size > 0 ? static_cast<size_t>(Size) - 1 : 0);
+            Arguments.push_back(std::move(Text));
+        }
+        LocalFree(static_cast<HLOCAL>(Wide));
+        return Arguments;
+    }
+#endif
+
     int Run(const std::vector<String>& t_Arguments)
     {
         Options Settings;
@@ -336,7 +375,14 @@ namespace
         }
 
         const String Word = t_Arguments[At];
-        const std::vector<String> Rest(t_Arguments.begin() + static_cast<std::ptrdiff_t>(At) + 1, t_Arguments.end());
+        std::vector<String> Rest(t_Arguments.begin() + static_cast<std::ptrdiff_t>(At) + 1, t_Arguments.end());
+        const bool bWantsHelp = Rest.size() == 1 && (Rest[0] == "--help" || Rest[0] == "-h");
+        // The last word is where a person adds it
+        if (!Rest.empty() && Rest.back() == "--pretty")
+        {
+            Settings.Pretty = true;
+            Rest.pop_back();
+        }
         RemoteClient Client;
         Client.SetTimeout(std::chrono::seconds(Settings.TimeoutSeconds));
         String Error;
@@ -374,6 +420,12 @@ namespace
             return Fail(BadArguments, "the game has no command '" + Word + "'. See: fling help");
         }
 
+        if (bWantsHelp)
+        {
+            PrintHelp(Commands, Word);
+            return Success;
+        }
+
         Json Params = Json::Object();
         if (!ReadParams(Command, Rest, Params, Error))
         {
@@ -389,11 +441,15 @@ namespace
     }
 } // namespace
 
-int main(int argc, char* argv[])
+int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[])
 {
     try
     {
+#if FLING_WINDOWS
+        return Run(WindowsArguments());
+#else
         return Run(std::vector<String>(argv + 1, argv + argc));
+#endif
     }
     catch (const std::exception& e)
     {

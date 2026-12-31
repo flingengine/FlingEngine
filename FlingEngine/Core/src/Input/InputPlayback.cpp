@@ -94,6 +94,7 @@ namespace Fling
 
         m_Recording = std::move(t_Recording);
         m_TickOverran.store(false, std::memory_order_release);
+        m_EditFailed.store(false, std::memory_order_release);
         m_Path.clear();
         m_Time = 0.0;
         m_NextMessage = 0;

@@ -209,7 +209,8 @@ A recording also keeps each edit of the world that came through
 `tick` is the position in `counts`, so 0 is the first recorded tick. The replay makes the edit
 again right before that tick, in every exec mode. The numbers never decrease, and edits
 of the same tick run in the order of the file. `op` is `spawn`, `set` or `destroy`. An edit that
-the game refused is not in the file.
+the game refused is not in the file. If an edit does not work in the replay, the simulation is no longer
+the recording's: the replay goes on, and the process exits with code `1`.
 
 ### Devices
 

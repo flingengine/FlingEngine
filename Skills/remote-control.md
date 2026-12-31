@@ -49,8 +49,8 @@ $FLING destroy Cone
 
 - An entity is a handle (`12:0`, from `entities` or `spawn`) or a name that only one
   entity has.
-- The answer is one line of JSON on standard output. `--pretty` prints it on many
-  lines. An error goes to standard error, and names the field and its valid range.
+- The answer is one line of JSON on standard output. `--pretty` (first or last) prints it on many
+  lines. `fling <command> --help` shows one command. An error goes to standard error, and names the field and its valid range.
 - `--port N` selects a game when more than one runs. `--session FILE` names a session
   file, for use from another folder. `--timeout S` is the longest wait (15 seconds).
 - Ask for what you need, not for the world. `get` takes an exact name. `entities` filters in the
@@ -88,17 +88,27 @@ It works with a window, with `--offscreen`, and with `--null-render` (without
 - A recording (`--record-input`) keeps each edit with its tick, so a replay makes it
   again before the same tick ([`input-playback.md`](input-playback.md#edits)). An edit
   that comes during a replay makes the run different from the recording.
+- An edit in a recording names its entity by handle or by name. A handle is the same in a replay only
+  if the same entities were made before it. So record from the start of the process
+  (`--record-input`), not from the middle of a session that loaded other levels. A replay that has an
+  edit that does not work logs it, and the process exits with code `1`.
+- Physics limits what a body gets from the components, because the library cannot calculate
+  with every number: a speed of 500, a spin of 45 rad/s, a position of 1e6, a half extent or radius of 1e5.
 
 ## What it costs the game
 
 With no request, nothing measurable: two empty queues to look at on each tick. The limits below
-keep a busy client from making the ticks late.
+bound what a busy client costs. They do not make it free: each frame and each tick can lose about
+1 ms, and one long command or read is never cut in two.
 
-- The sockets, the JSON of a request and the text of an answer are on a thread of their own.
+- The sockets, the check of a request and the text of an answer are on a thread of their own.
+- `RemoteServer::Pump` starts no new command after 1 ms of a frame (`MaxPumpTimeNs`).
+- A client that has 32 requests with no answer, or 1 MB of answers that it did not read, must wait:
+  the server leaves its next requests in the socket. Nothing is lost.
 - Reads run between two ticks, because only then is the world whole. A wake starts no
-  new read after 1 ms (`World::MaxReadTimeNs`), and the others wait for the next wake. One read
-  is never cut in two, so keep a read short.
-- A tick makes at most 64 edits (`World::MaxEditsPerTick`), in order.
+  new read after 1 ms (`World::SetRequestTime`), and the others wait for the next wake.
+- A tick starts no new edit after 1 ms, and the next ticks make the others, in order. The clock can
+  decide this because a recording has the tick that each edit was made in.
 - `FindEntities` (`Ecs/EntitySearch.h`) reads the storage as an ECS query does: it skips the
   archetypes that cannot match, and walks the name column of the others. There is no name index,
   because gameplay would pay for it on each spawn.
@@ -140,6 +150,10 @@ Any language can be a client:
 {"jsonrpc":"2.0","id":2,"method":"set","params":{"entity":"Cone","field":"Transform.position","value":[1,2,3]}}
 ```
 
+A line has at most 64 KB. A connection that sends no valid `hello` in 5 seconds is closed, and 16 clients
+can be connected at a time. An answer can be longer than a request, and the answers can come in another order
+than the requests, so look at the `id`.
+
 The error codes are the ones of JSON-RPC, and `-32000` (not possible now, for example
 paused) and `-32001` (no `hello`, or a wrong token). The limits are in
 `RemoteProtocol.h`.
@@ -173,7 +187,7 @@ void RegisterGraphicsCommands(RemoteCommands& t_Commands)
 
 The `fling` tool needs no change: it asks the game for its commands.
 
-- `Run` is called on the main thread, once a frame, with params that are already
+- `Run` is called on the main thread, in a frame, with params that are already
   checked against `Params`. Say in the error what is valid.
 - Do not touch the simulation from there. `World::RequestRead` runs a function that
   reads the world (keep it short, and bound what it returns), and `World::RequestEdit` makes a change between two ticks. Both call

@@ -90,6 +90,10 @@ namespace
             }
             Frame();
             REQUIRE(TheWorld.IsPlaying() == t_Play);
+            // The first tick adds LocalToWorld, so what the entities have does not depend on the speed of the computer
+            while (t_Play && Call("status").Value.GetInt("tick") == 0)
+            {
+            }
         }
 
         ~RemoteWorld()
@@ -224,7 +228,7 @@ TEST_CASE("Remote world: the entity list has filters and a limit", "[remote]")
     REQUIRE(List.Value.Get("entities").Size() == 3);
     REQUIRE(List.Value.Get("entities").At(0).GetString("name") == "First");
     // The name is the label of the entity, not one of its components
-    REQUIRE(List.Value.Get("entities").At(0).Get("components").Dump(-1) == R"(["Lamp","Transform"])");
+    REQUIRE(List.Value.Get("entities").At(0).Get("components").Dump(-1) == R"(["Lamp","LocalToWorld","Transform"])");
     REQUIRE(List.Value.Get("entities").At(0).Contains("transform"));
 
     List = Remote.Call("entities", R"({"name":"Lam","with":"Lamp,Transform","limit":1,"skip":1})");

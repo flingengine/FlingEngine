@@ -184,7 +184,7 @@ namespace Fling
                 if (!t_Data.IsString(t_Key))
                 {
                     return String(t_Label) + " must be an entity (\"index:generation\" or a name) or null, not " +
-                           t_Data.Get(t_Key).Dump(-1);
+                           t_Data.Get(t_Key).DumpShort();
                 }
                 String Error;
                 t_OutEntity = FindEntity(m_Storage, t_Data.GetString(t_Key), Error);
@@ -253,7 +253,7 @@ namespace Fling
                 }
                 if (const String Expected = CheckValue(*Field, t_Key, t_Data); !Expected.empty())
                 {
-                    return Label + " must be " + Expected + ", not " + t_Data.Get(t_Key).Dump(-1);
+                    return Label + " must be " + Expected + ", not " + t_Data.Get(t_Key).DumpShort();
                 }
                 t_Out.Set(Field->Name, t_Data.Get(t_Key));
                 return {};

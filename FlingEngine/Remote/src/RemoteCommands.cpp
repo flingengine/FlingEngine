@@ -153,65 +153,82 @@ namespace Fling
         return Found == m_Commands.end() ? nullptr : &*Found;
     }
 
-    void RemoteCommands::Run(const StringView t_Method, const Json& t_Params, const RemoteReply& t_Reply) const
+    const RemoteCommand*
+    RemoteCommands::Check(const StringView t_Method, const Json& t_Params, int32& t_OutCode, String& t_OutError) const
     {
         const RemoteCommand* Command = Find(t_Method);
         if (Command == nullptr)
         {
-            t_Reply.Error(RemoteProtocol::MethodNotFound,
-                          "there is no command '" + String(t_Method) + "'. Call \"commands\" for the list");
-            return;
+            t_OutCode = RemoteProtocol::MethodNotFound;
+            t_OutError = "there is no command " + Json::Text(t_Method).DumpShort() + ". Call \"commands\" for the list";
+            return nullptr;
         }
-        const Json Params = t_Params.IsNull() ? Json::Object() : t_Params;
-        if (!Params.IsObject())
+        t_OutCode = RemoteProtocol::InvalidParams;
+        if (!t_Params.IsNull() && !t_Params.IsObject())
         {
-            t_Reply.Error(RemoteProtocol::InvalidParams, "\"params\" must be an object with a value for each name");
-            return;
+            t_OutError = "\"params\" must be an object with a value for each name";
+            return nullptr;
         }
         String Names;
         for (const RemoteParam& Param : Command->Params)
         {
             Names += (Names.empty() ? "" : ", ") + Param.Name;
-            if (!Params.Contains(Param.Name))
+            if (!t_Params.Contains(Param.Name))
             {
                 if (Param.Required)
                 {
-                    t_Reply.Error(RemoteProtocol::InvalidParams,
-                                  Command->Name + " needs \"" + Param.Name + "\": " + Param.Description);
-                    return;
+                    t_OutError = Command->Name + " needs \"" + Param.Name + "\": " + Param.Description;
+                    return nullptr;
                 }
                 continue;
             }
-            if (const StringView Expected = CheckKind(Param, Params); !Expected.empty())
+            if (const StringView Expected = CheckKind(Param, t_Params); !Expected.empty())
             {
-                t_Reply.Error(RemoteProtocol::InvalidParams,
-                              "\"" + Param.Name + "\" must be " + String(Expected) + ", not " +
-                                  Params.Get(Param.Name).Dump(-1));
-                return;
+                t_OutError = "\"" + Param.Name + "\" must be " + String(Expected) + ", not " +
+                             t_Params.Get(Param.Name).DumpShort();
+                return nullptr;
             }
         }
-        for (const String& Key : Params.Keys())
+        for (const String& Key : t_Params.Keys())
         {
             const bool bKnown = std::any_of(Command->Params.begin(),
                                             Command->Params.end(),
                                             [&](const RemoteParam& t_Param) { return t_Param.Name == Key; });
             if (!bKnown)
             {
-                t_Reply.Error(RemoteProtocol::InvalidParams,
-                              Command->Name + " has no parameter \"" + Key +
-                                  "\". It has: " + (Names.empty() ? String("none") : Names));
-                return;
+                t_OutError = Command->Name + " has no parameter " + Json::Text(Key).DumpShort() +
+                             ". It has: " + (Names.empty() ? String("none") : Names);
+                return nullptr;
             }
         }
+        return Command;
+    }
+
+    void RemoteCommands::Run(const RemoteCommand& t_Command, const Json& t_Params, const RemoteReply& t_Reply)
+    {
         try
         {
-            Command->Run(Params, t_Reply);
+            t_Command.Run(t_Params.IsNull() ? Json::Object() : t_Params, t_Reply);
         }
         catch (const std::exception& e)
         {
             // A tool must not end the game
-            F_LOG_ERROR("Remote command '{}' failed: {}", Command->Name, e.what());
+            F_LOG_ERROR("Remote command '{}' failed: {}", t_Command.Name, e.what());
             t_Reply.Error(RemoteProtocol::InternalError, String("the command failed: ") + e.what());
+        }
+    }
+
+    void RemoteCommands::Run(const StringView t_Method, const Json& t_Params, const RemoteReply& t_Reply) const
+    {
+        int32 Code = 0;
+        String Error;
+        if (const RemoteCommand* Command = Check(t_Method, t_Params, Code, Error))
+        {
+            Run(*Command, t_Params, t_Reply);
+        }
+        else
+        {
+            t_Reply.Error(Code, Error);
         }
     }
 } // namespace Fling
