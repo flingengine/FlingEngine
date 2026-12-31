@@ -1,0 +1,516 @@
+# NetCore plan: sockets, packets, streams, serializer
+
+Status: not started. Overview, module graph and order of work: [`networking.md`](networking.md). The gameplay side:
+[`net-game.md`](net-game.md).
+
+`NetCore` moves bytes between machines. It depends on Core only. It does not know what an entity, a
+component or a sim frame is. A tool, a test or a chat client can use it with no world.
+
+## 1. Layers
+
+```
+ NetGame streams (commands, relay, replication)      game code
+ ------------------------------------------------------------------
+ NetStream       each stream decides what to do when a packet is lost
+ NetConnection   status, heartbeat, ping, sequence numbers, acks, send budget
+ NetDriver       handshake, the table of connections, the net thread
+ NetTransport    UDP | loopback | simulated            moves datagrams
+ UdpSocket       Windows | POSIX                       the only OS code
+```
+
+Files, as in the other modules:
+
+```
+FlingEngine/NetCore/
+  CMakeLists.txt        fling_add_module(NetCore PUBLIC_DEPS Core)
+  inc/                  IpAddress.h, NetEndpoint.h, UdpSocket.h, NetTransport.h, NetDriver.h, NetConnection.h,
+                        NetStream.h, BitWriter.h, BitReader.h, NetSerializer.h, HttpClient.h, ...
+  src/Platform/         SocketWindows.cpp, SocketPosix.cpp, HttpWinHttp.cpp, HttpCurl.cpp
+```
+
+## 2. Platform layer
+
+The rule is the one of `Threading/`: **no public header includes an OS header**, and each OS has one `.cpp`. The OS is
+picked at compile time, so there is no virtual call and no base class for sockets.
+
+```cpp
+/** An IPv4 or IPv6 address. 16 bytes in network order; IPv4 is stored as ::ffff:a.b.c.d. */
+struct IpAddress
+{
+    std::array<uint8, 16> Bytes{};
+
+    static std::optional<IpAddress> Parse(StringView t_Text);
+    static IpAddress Loopback();
+    static IpAddress Any();
+    bool IsV4() const;
+    bool operator==(const IpAddress&) const = default;
+};
+
+/** Where to send: an address and a port, in host order. "1.2.3.4:7777" or "[::1]:7777". */
+struct NetEndpoint
+{
+    IpAddress Address;
+    uint16 Port = 0;
+    bool operator==(const NetEndpoint&) const = default;
+};
+
+enum class SocketResult : uint8 { Ok, WouldBlock, TooBig, Unreachable, Closed, Failed };
+
+/** One datagram, in memory that the caller owns. */
+struct Datagram
+{
+    NetEndpoint Remote;
+    std::span<uint8> Bytes;
+};
+
+/** A UDP socket that never blocks. Move only. The destructor closes it. */
+class NETCORE_API UdpSocket
+{
+public:
+    static std::optional<UdpSocket> Open(const UdpSocketDesc& t_Desc, String& t_OutError);
+
+    /** Sends up to all datagrams. Returns how many the OS took. */
+    uint32 Send(std::span<const Datagram> t_Datagrams, SocketResult& t_OutResult);
+
+    /** Fills up to all datagrams with what has arrived. Returns how many. */
+    uint32 Receive(std::span<Datagram> t_Datagrams, SocketResult& t_OutResult);
+
+    /** Sleeps until a datagram arrives, Wake is called, or the time is over. */
+    bool Wait(std::chrono::nanoseconds t_Timeout);
+    void Wake();
+
+    NetEndpoint LocalEndpoint() const;
+};
+```
+
+- **Calls take arrays.** On Linux they become `recvmmsg` and `sendmmsg`, one system call for many players. On Windows
+  they are a loop at first.
+- One dual-stack IPv6 socket serves both families. If the OS has no IPv6, it is an IPv4 socket.
+- Differences that the `.cpp` files hide: `WSAStartup`, error codes, and on Windows `SIO_UDP_CONNRESET`. Without
+  that last one, a client that closes makes the server's next receive fail.
+- "Don't fragment" is set. A datagram that is too big fails with `TooBig`, so we see it.
+- `HostResolver` turns a name into endpoints. The OS call blocks, so it runs on its own short thread, and the
+  result comes back through a queue.
+- `ws2_32` is linked PRIVATE.
+- `TcpSocket` is not in v1. HTTP uses the OS client, and games use UDP.
+
+### Transports
+
+`NetTransport` is an interface because there really are several at run time:
+
+| Transport | Use |
+| --- | --- |
+| `UdpTransport` | The real one |
+| `LoopbackTransport` | Two drivers in one process, through memory. Tests |
+| `SimulatedTransport` | Wraps another one. Latency, jitter, loss, duplicates, reordering, a bandwidth limit. From a seed (`SimRandom`), on the platform clock, so a test on the virtual clock is exact |
+
+`SimulatedTransport` also works in a real run, not in shipping builds: `--net-sim lag=100,jitter=10,loss=5`.
+
+## 3. Threads
+
+One **net thread** (`Fling::Thread`, "Net Thread") owns the socket and the connections. It receives, checks,
+handles acks, and sends. It never touches the ECS, as [`Skills/threading.md`](../Skills/threading.md)
+asks.
+
+```
+ net thread                                   tick thread (between two sim frames)
+ receive -> check -> acks -> NetEvent queue    ----> NetSession applies them
+ send <- packet  <- write requests             <---- NetSession fills the streams
+```
+
+- The two directions are `ThreadQueue`s. Packet memory comes from a fixed pool per connection, so a flood cannot use
+  more than its share, and a steady run does not allocate.
+- **A packet is acked only after it is in the queue to the tick thread.** If the pool is full, because the tick thread
+  hangs, the net thread drops the packet **before** it records the sequence. The sender then sees a loss, which is true. An ack for data that
+  nobody read would lose it for good.
+- **Two numbers for a packet.** The tick thread names each packet that it fills with a `PacketId`, its own count. The net thread
+  gives the sequence number and the acks when it sends, so that they are fresh, and keeps the map from sequence to `PacketId`. Streams only
+  see `PacketId`. Heartbeats have a sequence and no `PacketId`. A packet that was filled and then never sent is reported as `OnLost`, or its
+  streams would wait for it forever.
+- The net thread owns the send budget. It tells the tick thread how many bytes it may fill, and the tick thread
+  fills no more than that.
+- `NetConnection` on the tick thread is a copy that is updated when the events are taken. No lock, and it does not change in the
+  middle of a sim frame.
+- Stream `Write`, `Read` and delivery calls run on the **tick thread**, so gameplay streams need no lock. The net thread hands
+  over packets that are already checked, and lists of delivered and lost packets.
+- **Tests and `--exec direct` have no net thread.** They call `NetDriver::Pump(nowNs)`, which does the same work on the
+  caller's thread. All time comes from `PlatformTime`, never from the OS directly.
+
+## 4. The packet protocol
+
+One UDP datagram is one **packet**. A packet is at most **1200 bytes** of UDP payload. That fits the IPv6 minimum MTU of
+1280 bytes, and is the usual safe size for games. There is no path MTU discovery in v1.
+
+```
+ +------+--------------+-------+-----+----------+-----------+-------------------+
+ | type | connectionId | seq   | ack | ackBits  | ackDelay  | stream sections   |
+ | u8   | u64          | u16   | u16 | u64      | u16       | up to 1161 bytes  |
+ +------+--------------+-------+-----+----------+-----------+-------------------+
+```
+
+16 bytes at the end stay unused for now, for the tag of a later encryption (section 8). So no stream has to change
+its sizes then.
+
+- **Sequence.** Each packet gets a new number, also when it carries old data again. **Packets are never sent
+  again; streams put data again into new packets.** The wire has the low 16 bits. Both sides keep the full
+  64-bit number.
+- **Ack.** `ack` is the newest sequence received, and bit n of `ackBits` says that `ack - 1 - n` arrived. So each
+  ack is sent up to 64 times, and a lost ack rarely matters. A packet with no ack counts as **lost** as soon as three
+  newer packets are acked. To wait until it leaves the window would take about 2 s at 30 packets per second. It may have arrived all the same, only late, so "lost" is
+  a guess: every stream must accept the same data twice, and an ack that comes after `OnLost` is ignored.
+- **An ack goes out after at most 16 received packets**, also when there is nothing else to send. Else a burst (a join at full speed) could
+  push packets out of the window before one ack was sent, and good packets would count as lost.
+- **`ackDelay`** is how long the receiver held the packet `ack`, in steps of 10 µs, so the round trip time does not include
+  the wait for the next send. The largest value, about 655 ms, means "at least this", and gives no ping sample.
+- **`connectionId`** finds the connection. It is random, and 64 bits, so that someone who cannot see the packets cannot guess
+  it. A player whose address changes (Wi-Fi to mobile) stays connected: the server sends a challenge to the new
+  address, and moves the connection when the answer comes back.
+- An old or repeated sequence is dropped by a replay window of 256 packets.
+
+### Packet types
+
+`ConnectRequest`, `Challenge`, `ChallengeResponse`, `Accepted`, `Denied` (with a reason), `Payload`, `Heartbeat`,
+`Disconnect` (with a reason).
+
+### Handshake
+
+```
+ client                                              server
+ ConnectRequest: version, schema hash          --->  checks the size and version. Keeps nothing
+                                               <---  Challenge: cookie
+ ChallengeResponse: the cookie                 --->  checks the cookie. Now it makes a connection
+                                               <---  Accepted: connectionId, session facts
+```
+
+- **The cookie** is a keyed hash (SipHash) of the client's address and the time, with a key that the server makes at
+  start. So the server can check it without keeping it.
+- **The server keeps no memory** for a client until the cookie comes back. So a flood of requests with false
+  addresses cannot fill the table.
+- **No amplification.** `ConnectRequest` must be padded to the full 1200 bytes, and every answer is smaller.
+- Requests are rate limited per address prefix, and one address can have only so many connections (a setting).
+- **`Accepted` can be lost.** The client then sends `ChallengeResponse` again, and the server answers with the same `Accepted`. It does not
+  make a second connection.
+- The **schema hash** covers the protocol version, the registered streams, and whatever the user of NetCore adds
+  (NetGame adds its types). A different build is refused with a clear reason, not a crash later.
+
+### Connection status
+
+`NetConnection` is one connection, seen from one end. A client has one, to the server. A server has one per client.
+
+```
+ Disconnected -> Resolving -> Connecting -> Connected <-> Unstable
+      ^              |            |             |            |
+      +--------------+------------+-------------+------------+     always with a NetDisconnectReason
+```
+
+```cpp
+enum class NetConnectionStatus : uint8
+{
+    Disconnected,
+    Resolving,      // looking up a host name
+    Connecting,     // the handshake
+    Connected,
+    Unstable,       // connected, but nothing has arrived for a while. Show a "connection problem" icon
+};
+
+enum class NetDisconnectReason : uint8
+{
+    None,
+    LocalRequest,       // this side called Disconnect
+    RemoteRequest,      // the other side left or shut down
+    HostNotFound,
+    NoAnswer,           // the handshake got no answer
+    TimedOut,           // was connected, then silence
+    ServerFull,
+    VersionMismatch,    // another build or schema
+    Kicked,             // with a text from the game
+    BadData,            // a packet that no correct build sends
+};
+
+/** One connection. Read it on the tick thread. */
+class NETCORE_API NetConnection
+{
+public:
+    NetConnectionStatus Status() const;
+    NetDisconnectReason DisconnectReason() const;
+    const NetEndpoint& Remote() const;
+
+    /** The smoothed round trip time, and more. Zero until the first ack. */
+    const NetStats& Stats() const;
+
+    void Disconnect(NetDisconnectReason t_Reason, StringView t_Text = {});
+};
+```
+
+- A change of status is also a `NetEvent` in the queue to the tick thread, so nothing is missed between two looks.
+- `Disconnect` is sent three times, because nobody answers it. If all are lost, the other side times out.
+
+### Heartbeat and timeouts
+
+**Each side sends a packet at a constant rate, at least one every 100 ms, for as long as the connection lives.** A
+`Payload` counts, so in play the normal traffic is the heartbeat. When there is nothing to send, the net thread sends a
+`Heartbeat`: a header with the acks, and one more byte.
+
+- It comes from the **net thread**. So a client that loads a level, or a server in a long hitch, stays connected.
+- The extra byte says if the **game** is alive too: whether the tick thread has used the connection in the last
+  2 s. So the server can tell "his network is gone" from "his game hangs", and the game can decide to remove a player
+  that hangs.
+
+| Setting (`[Net]` in `EngineConf.ini`) | Default | What happens |
+| --- | --- | --- |
+| `HeartbeatMs` | 100 | The longest time between two packets |
+| `UnstableMs` | 1000 | Nothing arrived for this long: `Unstable`. The next packet makes it `Connected` again |
+| `TimeoutMs` | 10000 | Nothing arrived for this long: `Disconnected`, `TimedOut` |
+| `ConnectRetryMs` | 250 | The handshake packet is sent again |
+| `ConnectTimeoutMs` | 5000 | `Disconnected`, `NoAnswer` |
+
+`--net-timeout 0` turns the timeouts off, so a breakpoint does not end the connection.
+
+### Ping
+
+Ping is the round trip time. It needs no packet of its own: each ack gives a sample.
+
+```
+ sample = time the ack arrived - time the packet was sent - ackDelay
+ ping   = ping + (sample - ping) / 8
+ jitter = jitter + (|sample - ping| - jitter) / 4
+```
+
+- A sample is taken only when the packet named by `ack` itself is acked for the first time, because `ackDelay` is about that
+  packet. One that is only in `ackBits` gives no sample. Times are from `PlatformTime`, taken on the net thread. So the rate of the sim
+  frames and the rendered frames is not in the number.
+- `NetStats` has `PingMs`, `JitterMs`, the lowest ping of the last 10 s, the loss in percent, and the bytes and packets
+  per second each way.
+- The server measures its own ping to each client. `ackDelay` is the one number in it that the client says. A client that says too much
+  gets a ping that is too low. A client that holds its acks back and says too little gets one that is too **high**. So a rule of the game that trusts the ping
+  needs its own limit, such as the 200 ms for shots ([`net-game.md`](net-game.md) section 11). The result is never under zero.
+
+## 5. Streams
+
+This is the part taken from Unreal's Iris. An Iris data stream writes its own part of each packet, keeps a record of
+what it wrote, and later hears whether that packet arrived. That gives each kind of data its own meaning
+of "reliable", with no single global queue.
+
+```cpp
+enum class StreamWriteResult : uint8
+{
+    NoData,     // Nothing written. The other side does not hear of this stream
+    Done,       // Wrote all it wants to in this packet
+    HasMore,    // Has more, if the budget allows another packet
+};
+
+/** One kind of data on a connection. All calls are on the tick thread. */
+class NetStream
+{
+public:
+    virtual ~NetStream() = default;
+
+    /** Write into the space that is left. Remember under t_Packet what was written. */
+    virtual StreamWriteResult Write(BitWriter& t_Out, PacketId t_Packet) = 0;
+
+    /** Read what the other side's Write made. False: the data is bad, and the connection closes. */
+    virtual bool Read(BitReader& t_In, PacketId t_Packet) = 0;
+
+    /** Exactly one of these comes for each packet that Write put data in, as soon as it is known. Not in packet order. */
+    virtual void OnDelivered(PacketId t_Packet) = 0;
+    virtual void OnLost(PacketId t_Packet) = 0;
+};
+```
+
+Each section in a packet is `streamId` (u8), `bitCount`, then the bits. The reader gives a stream only its own bits. A
+stream that reads past them fails and cannot damage another stream.
+
+Streams write in the order that they are registered, so the first one never starves. The list is fixed before the
+handshake and is part of the schema hash.
+
+| Stream | Module | When a packet is lost |
+| --- | --- | --- |
+| `MessageStream` | NetCore | Sends the messages again, in a new packet |
+| `BulkStream` | NetCore | Sends the missing blocks again. For a large payload (state for a late join). Uses only spare budget |
+| `CommandStream` | NetGame | Nothing: each packet has all commands that are not acked yet |
+| `RelayStream` | NetGame | Nothing: the same |
+| `ReplicationStream` | NetGame | Nothing: its baseline did not move, so the next delta has the change, with the **newest** value |
+
+**What differs from Iris.** Iris has filters, priorities and copies of the object state in the same library. Here those are in
+NetGame. Iris keeps one quantized copy of the state and shares the work between connections: NetGame does the
+same. We do not copy its RPCs: a request is a queue component, or a message.
+
+### Reliable messages
+
+`MessageStream` has channels. The game registers them:
+
+| Mode | Use |
+| --- | --- |
+| `ReliableOrdered` | Chat, score events, session control. A lost message holds back later ones **on its channel only** |
+| `ReliableUnordered` | Independent events |
+| `Unreliable` | Cosmetic events. Newest wins, old ones are dropped |
+
+- Each message has a 16-bit id. The sender keeps a message until a packet that had it is acked, and puts it in a new
+  packet after about 1.25 round trips.
+- At most 256 unacked messages per channel. The receiver holds the same number, so the sender can never send one
+  that the receiver has no place for. A full channel that stays full closes the connection.
+- A message that does not fit in one packet is split. The limit is 16 KiB. Larger data uses `BulkStream`.
+
+So we have ordering in three places, and only where it is needed: packets by sequence, messages by channel, and game
+data by sim frame number.
+
+## 6. Send rate and congestion
+
+- Each connection has a budget in bytes per second (a token bucket). Streams stop when it is empty.
+- It starts at 32 KiB/s, grows slowly while packets arrive, and drops by a third when loss goes over a limit or the round
+  trip time rises well over its minimum. Limits are set per server.
+- Commands and acks are always sent. If a connection gets nothing through for a second, it sends only those (a circuit
+  breaker, as RFC 8085 asks of UDP applications).
+- `NetStats` (section 4) also has the bytes per stream. The numbers go to `FLING_PROFILE_COUNTER` and later to an editor window.
+
+## 7. Bits and the serializer
+
+`BitWriter` and `BitReader` pack bits into a fixed buffer, in little-endian order on every platform.
+
+**The reader does not trust its data.** This is the most important rule of the module:
+
+- A read past the end sets a sticky error, and returns zero from then on. The caller checks once, at the end.
+- Every count and length has a maximum in the call. There is no overload without it. Nothing is allocated from
+  a size in the packet before the size is checked against the bits that are left.
+- An enum out of its range, a NaN or an infinity in a float, and a bad UTF-8 text are errors.
+
+**One function for both directions**, so that write and read cannot disagree. The archive is a template
+parameter, so there is no virtual call per field:
+
+```cpp
+struct ChatMessage
+{
+    uint32 Sender = 0;
+    String Text;
+};
+
+template <>
+struct NetSerializer<ChatMessage>
+{
+    template <typename Archive>
+    static void Serialize(Archive& t_Ar, ChatMessage& t_Value)
+    {
+        t_Ar.Bits(t_Value.Sender, 8);
+        t_Ar.Text(t_Value.Text, 256);      // the maximum length is required
+    }
+};
+```
+
+`NetWriter` and `NetReader` are the two archives. Built-in calls:
+
+| Call | Bits |
+| --- | --- |
+| `Bool` | 1 |
+| `Bits(value, n)`, `Ranged(value, min, max)` | n, or as few as the range needs |
+| `VarUint`, `VarInt` | Groups of 8. Small numbers are short |
+| `Float` | 32, exact |
+| `Quantized(value, min, max, step)` | As few as the range needs |
+| `Vec3Quantized`, `QuatSmallest3` | For example 3 x 16, and 2 + 3 x 10 |
+| `Name` | Its 64-bit hash the first time, then a short id once the other side has acked it (like Iris's net tokens) |
+| `Text(value, max)`, `Array(value, max)`, `Bytes(value, max)` | A length, then the data |
+
+**Delta calls** take the value and a baseline that both sides have: `Changed(value, baseline)` writes one bit, and
+`DeltaInt(value, baseline, sizes)` writes a small difference in few bits. A type can add
+`SerializeDelta(ar, value, baseline)` next to `Serialize`. Which baseline to use is NetGame's work
+([`net-game.md`](net-game.md) section 8, "Delta serialization").
+
+Quantizers use only `+ - * /` and `floor`, so each platform gets the same bits, and
+`Quantize(Dequantize(q)) == q` always. NetGame depends on that rule. A `float` cannot hold it when the values are large next to the
+step, so a range is an error at registration if its largest absolute value, or its size, is more than 2^22 steps. With steps of 0.001 m, that is about 4 km from the origin. A signed range has a **symmetric** mode, whose middle step is exactly 0.
+
+NetGame does not ask for such a function per component: it makes the serializer from the reflected fields. Only
+messages and special types write one.
+
+## 8. Encryption (later)
+
+**Not in v1.** Packets are plain text, for local development, LAN and tests. There is no phase, class or setting for encryption
+until we need it. What we do now, so that it fits later: 16 free bytes in each packet, a 64-bit sequence on both
+sides, and a protocol version in the handshake.
+
+Without it, the server cannot prove who a player is (see "Profiles" in [`net-game.md`](net-game.md) section 10), and someone on the
+same network can read and change packets. So **it must be done before the first public online release**. A shipping build
+logs a warning when it listens on a public address without it.
+
+The design for that day:
+
+| Mode | When | What |
+| --- | --- | --- |
+| **Token** (later) | Online games | The player logs in to your backend over HTTPS. It returns a **connect token**: a public part with the two keys and the server's address for the client, and a private part, sealed with a key that only the backend and the servers have. The server opens the private part and knows the player's id and the keys. This is the design of the open netcode standard |
+| **Open** (now) | LAN, development, tests | No proof of identity and no encryption |
+
+- One cipher: ChaCha20-Poly1305 (RFC 8439), with the header as authenticated data. Each direction has its own key. The
+  nonce is the packet's 64-bit sequence, so it never repeats. The connection keys are derived from the token's
+  keys and a fresh value from each side, so a token that is used again does not repeat a key and nonce.
+- A token is valid for a short time (about 45 s), for one server list, and for one use.
+- Random keys come from the OS (`BCryptGenRandom`, `getrandom`), never from `Random` or `SimRandom`.
+- We do not design a key exchange. The keys come through HTTPS, from the OS's TLS.
+- Our own code or a vetted library: decide then ([`networking.md`](networking.md), section 4).
+
+Encryption stops other people from reading or changing packets. It does **not** stop the player: they own the client
+and its keys. That is the server's job ([`net-game.md`](net-game.md) section 11).
+
+## 9. HTTP
+
+For a backend: log in, player profiles, a server list, telemetry. Never for gameplay.
+
+```cpp
+struct HttpRequest
+{
+    HttpMethod Method = HttpMethod::Get;
+    String Url;                                  // https only, unless the host is localhost
+    std::vector<HttpHeader> Headers;
+    std::vector<uint8> Body;
+    std::chrono::milliseconds Timeout{10'000};
+    uint32 MaxResponseBytes = 1024 * 1024;
+};
+
+struct HttpResponse
+{
+    HttpError Error = HttpError::None;           // no answer: DNS, TLS, timeout, too big
+    int32 Status = 0;
+    std::vector<HttpHeader> Headers;
+    std::vector<uint8> Body;
+};
+
+/** Runs requests on one worker thread. Poll gives the finished ones to the caller's thread. */
+class NETCORE_API HttpClient
+{
+public:
+    HttpHandle Send(HttpRequest t_Request);
+    void Cancel(HttpHandle t_Handle);
+    bool Poll(HttpHandle& t_OutHandle, HttpResponse& t_OutResponse);
+};
+```
+
+- **The library behind it can be changed without a change to any caller.** Game and engine code sees only the types above. They have no WinHTTP or
+  libcurl type, option or error code in them. Each library is one file in `src/Platform/` that implements the same few internal functions (start, cancel, take the
+  finished ones), and CMake picks the file. So a new library, or the SDK of a console, is one new file.
+- The rules (https only, size limit, timeout, cancel) are in `HttpClient` itself where possible, and one set of tests runs against each library. So
+  they all behave the same.
+- Now: WinHTTP on Windows. On Linux, libcurl loaded at run time with `DynamicLibrary`; with no libcurl, a request
+  fails with `HttpError::NotAvailable`.
+- Certificates are always checked. There is no option to turn it off.
+- A fixed system must not call it. `FLING_SIMULATION_FORBID` guards `Send` and `Poll`, as for `Timing`.
+- No HTTP server, no WebSocket.
+
+## 10. Phases and tests
+
+| Phase | Done when |
+| --- | --- |
+| **C1** Sockets and transports | Localhost round trip on Linux and Windows. Address parsing table. `SimulatedTransport` gives the same delivery list for the same seed |
+| **C2** Serializer | Round trip of every call at its limits. Each step of a quantized range gives itself back, also at the largest range, a range far from zero (100000 to 100100) is refused, and a symmetric one gives exactly 0. Same bytes from MSVC, GCC and Clang (a pinned hash). A fuzzer runs clean under ASan and UBSan |
+| **C3** Protocol and streams | At 30% loss, with reordering and duplicates: every reliable message arrives once and in order; every packet gets exactly one of `OnDelivered` and `OnLost`; sequence wrap. With a tick thread that stops until the pool is full, nothing that was acked is missing. A burst of 200 packets with no loss counts none as lost. A flood of false requests makes no connection, and a lost `Accepted` makes only one. On the virtual clock: each status and each reason in the tables above, the heartbeat of an idle connection, and the ping within 1 ms of the simulated one |
+| **C4** HTTP | Against a small local test server: success, timeout, too big, cancel, bad certificate. The same tests for each library. No file outside `src/Platform/` includes a header of WinHTTP or libcurl |
+
+## 11. Sources
+
+- Iris: [introduction](https://dev.epicgames.com/documentation/en-us/unreal-engine/introduction-to-iris-in-unreal-engine),
+  [components](https://dev.epicgames.com/documentation/en-us/unreal-engine/components-of-iris-in-unreal-engine),
+  [glossary](https://dev.epicgames.com/documentation/en-us/unreal-engine/glossary-of-iris-terms-in-unreal-engine),
+  [`UDataStream`](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/IrisCore/UDataStream),
+  [`EWriteResult`](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/IrisCore/UDataStream/EWriteResult).
+  The public pages do not describe the packet layout or delta compression, so those parts here are our own.
+- [Reliable ordered messages](https://www.gafferongames.com/post/reliable_ordered_messages/) and
+  [packet fragmentation](https://www.gafferongames.com/post/packet_fragmentation_and_reassembly/), Gaffer On Games
+- [The netcode standard](https://github.com/mas-bandwidth/netcode/blob/main/STANDARD.md): connect tokens, challenge, replay window
+- [RFC 8085](https://www.rfc-editor.org/rfc/rfc8085): message size and congestion rules for UDP
