@@ -336,6 +336,11 @@ namespace Fling
                 imageMemoryBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
                 break;
 
+            case VK_IMAGE_LAYOUT_GENERAL:
+                // Image is written by a compute shader or a clear
+                imageMemoryBarrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+                break;
+
             case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
                 // Image is read by a shader
                 // Make sure any shader reads from the image have been finished
