@@ -926,8 +926,9 @@ namespace Fling
 
         // Color attachments
 
-        // Attachment 0: (World space) Positions
-        attachmentInfo.Format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        // Attachment 0: (World space) Positions. 32 bit: 16 bit steps are wider than a shadow texel a few units from
+        // the origin
+        attachmentInfo.Format = VK_FORMAT_R32G32B32A32_SFLOAT;
         m_OffscreenFrameBuf->AddAttachment(attachmentInfo);
 
         // Attachment 1: (World space) Normals
