@@ -501,6 +501,16 @@ namespace Fling
             m_ControlsError.clear();
             Controls.SetGpuCullStats(bGpuCullStats);
         }
+        bool bShadows = Controls.Shadows();
+        if (ImGui::Checkbox("Shadows", &bShadows))
+        {
+            Controls.SetShadows(bShadows);
+        }
+        bool bLightCulling = Controls.LightCulling();
+        if (ImGui::Checkbox("Light culling (same picture, faster with many lights)", &bLightCulling))
+        {
+            Controls.SetLightCulling(bLightCulling);
+        }
         // In the order of AntiAliasingMethod
         const char* AntiAliasingItems[] = {"Off", "FXAA", "FXAA fast"};
         int AntiAliasingItem = static_cast<int>(Controls.AntiAliasing());
@@ -513,6 +523,11 @@ namespace Fling
         if (ImGui::SliderFloat("Glow strength", &GlowStrength, 0.0f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
         {
             VulkanApp::Get().SetGlowStrength(GlowStrength);
+        }
+        float AmbientStrength = VulkanApp::Get().GetAmbientStrength();
+        if (ImGui::SliderFloat("Ambient light", &AmbientStrength, 0.0f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+        {
+            VulkanApp::Get().SetAmbientStrength(AmbientStrength);
         }
         const CullStats Culled = VulkanApp::Get().GetCullStats();
         if (bGpuCullStats)

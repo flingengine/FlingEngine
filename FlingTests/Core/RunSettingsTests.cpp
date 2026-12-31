@@ -41,6 +41,8 @@ TEST_CASE("Run settings: the defaults are threaded play at 30 Hz with VSync and 
     REQUIRE(Settings.FrustumCullingSource == SettingSource::Default);
     REQUIRE(Settings.OcclusionCulling);
     REQUIRE(Settings.OcclusionCullingSource == SettingSource::Default);
+    REQUIRE(Settings.Shadows);
+    REQUIRE(Settings.ShadowsSource == SettingSource::Default);
     REQUIRE(Settings.AntiAliasing == AntiAliasingMethod::Fxaa);
     REQUIRE(Settings.AntiAliasingSource == SettingSource::Default);
     REQUIRE(Settings.Ignored.empty());
@@ -168,17 +170,19 @@ TEST_CASE("Run settings: the command line wins over the config file, which wins 
     REQUIRE(Settings.Describe() == "tick rate 20 Hz (command line), exec inline (command line), frame cap 75 fps "
                                    "(command line), vsync on (command line), interpolation on (command line), "
                                    "frustum culling on (command line), occlusion culling on (command line), gpu blend "
-                                   "on (default), anti-aliasing fxaa (default), draw colliders off "
+                                   "on (default), shadows on (default), light culling on (default), anti-aliasing fxaa "
+                                   "(default), draw colliders off "
                                    "(default)");
 
     // A key with no value is the default
     REQUIRE(Resolve({}, RunSettingsConfig{}, Settings, Error));
     Settings.ResolveFrameCap(144u);
-    REQUIRE(Settings.Describe() == "tick rate 30 Hz (default), exec threaded (default), frame cap 144 fps (the "
-                                   "monitor's refresh rate), vsync on (default), interpolation on (default), "
-                                   "frustum culling on (default), occlusion culling on (default), gpu blend on "
-                                   "(default), anti-aliasing fxaa (default), draw "
-                                   "colliders off (default)");
+    REQUIRE(Settings.Describe() ==
+            "tick rate 30 Hz (default), exec threaded (default), frame cap 144 fps (the "
+            "monitor's refresh rate), vsync on (default), interpolation on (default), "
+            "frustum culling on (default), occlusion culling on (default), gpu blend on "
+            "(default), shadows on (default), light culling on (default), anti-aliasing fxaa (default), draw "
+            "colliders off (default)");
 }
 
 TEST_CASE("Run settings: every config key is read by its name", "[RunSettings]")
@@ -192,6 +196,7 @@ TEST_CASE("Run settings: every config key is read by its name", "[RunSettings]")
                                                            {{"Engine", "OcclusionCulling"}, "off"},
                                                            {{"Engine", "DrawColliders"}, "on"},
                                                            {{"Engine", "PresentMode"}, "mailbox"},
+                                                           {{"Graphics", "Shadows"}, "off"},
                                                            {{"Graphics", "AntiAliasing"}, "off"}};
     const RunSettingsConfig Config = RunSettingsConfig::Read(
         [&File](const char* t_Section, const char* t_Key)
@@ -206,6 +211,7 @@ TEST_CASE("Run settings: every config key is read by its name", "[RunSettings]")
     REQUIRE(Config.Interpolation == "off");
     REQUIRE(Config.FrustumCulling == "off");
     REQUIRE(Config.OcclusionCulling == "off");
+    REQUIRE(Config.Shadows == "off");
     REQUIRE(Config.AntiAliasing == "off");
     REQUIRE(Config.DrawColliders == "on");
 }
@@ -249,6 +255,40 @@ TEST_CASE("Run settings: a bad value in a config key is an error, also when a fl
               {.OcclusionCulling = "yes"},
               "[Engine] OcclusionCulling in EngineConf.ini must be on or off");
     }
+}
+
+TEST_CASE("Run settings: shadows come from --shadows, then [Graphics], then on", "[RunSettings]")
+{
+    RunSettings Settings;
+    String Error;
+    REQUIRE(Resolve({}, {.Shadows = "off"}, Settings, Error));
+    REQUIRE_FALSE(Settings.Shadows);
+    REQUIRE(Settings.ShadowsSource == SettingSource::Config);
+    REQUIRE(Resolve({"--shadows", "on"}, {.Shadows = "off"}, Settings, Error));
+    REQUIRE(Settings.Shadows);
+    REQUIRE(Settings.ShadowsSource == SettingSource::CommandLine);
+
+    REQUIRE_FALSE(Resolve({}, {.Shadows = "soft"}, Settings, Error));
+    REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("[Graphics] Shadows in EngineConf.ini must be on or off"));
+
+    REQUIRE(Resolve({"--null-render", "--shadows", "off"}, {}, Settings, Error));
+    REQUIRE(Settings.Ignored == std::vector<String>{"--shadows does nothing with --null-render: nothing is drawn"});
+}
+
+TEST_CASE("Run settings: light culling comes from --light-culling, then [Graphics], then on", "[RunSettings]")
+{
+    RunSettings Settings;
+    String Error;
+    REQUIRE(Resolve({}, {.LightCulling = "off"}, Settings, Error));
+    REQUIRE_FALSE(Settings.LightCulling);
+    REQUIRE(Settings.LightCullingSource == SettingSource::Config);
+    REQUIRE(Resolve({"--light-culling", "on"}, {.LightCulling = "off"}, Settings, Error));
+    REQUIRE(Settings.LightCulling);
+    REQUIRE(Settings.LightCullingSource == SettingSource::CommandLine);
+
+    REQUIRE_FALSE(Resolve({}, {.LightCulling = "tiled"}, Settings, Error));
+    REQUIRE_THAT(Error,
+                 Catch::Matchers::ContainsSubstring("[Graphics] LightCulling in EngineConf.ini must be on or off"));
 }
 
 TEST_CASE("Run settings: anti-aliasing comes from --anti-aliasing, then [Graphics], then fxaa", "[RunSettings]")

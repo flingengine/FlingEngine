@@ -46,6 +46,8 @@ namespace Fling
         constexpr StringView OcclusionCullingFlag = "occlusion-culling";
         constexpr StringView GpuBlendFlag = "gpu-blend";
         constexpr StringView AntiAliasingFlag = "anti-aliasing";
+        constexpr StringView ShadowsFlag = "shadows";
+        constexpr StringView LightCullingFlag = "light-culling";
         constexpr StringView DrawCollidersFlag = "draw-colliders";
         constexpr StringView ThreadJitterFlag = "thread-jitter";
         /**
@@ -517,6 +519,8 @@ namespace Fling
             !ReadOptionalOnOff(t_CmdLine, FrustumCullingFlag, t_Out.FrustumCulling, t_OutError) ||
             !ReadOptionalOnOff(t_CmdLine, OcclusionCullingFlag, t_Out.OcclusionCulling, t_OutError) ||
             !ReadOptionalOnOff(t_CmdLine, GpuBlendFlag, t_Out.GpuBlend, t_OutError) ||
+            !ReadOptionalOnOff(t_CmdLine, ShadowsFlag, t_Out.Shadows, t_OutError) ||
+            !ReadOptionalOnOff(t_CmdLine, LightCullingFlag, t_Out.LightCulling, t_OutError) ||
             !ReadOptionalOnOff(t_CmdLine, DrawCollidersFlag, t_Out.DrawColliders, t_OutError))
         {
             return false;

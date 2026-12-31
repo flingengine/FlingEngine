@@ -1,0 +1,50 @@
+#version 450
+
+// The table of the split sum: for an angle and a roughness, the scale and the offset of F0
+// (Karis, "Real Shading in Unreal Engine 4", 2013).
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D target;
+
+const float PI = 3.14159265359;
+const uint SAMPLES = 256u;
+
+float Smith(float NdotX, float roughness)
+{
+    const float k = roughness * roughness / 2.0;
+    return NdotX / (NdotX * (1.0 - k) + k);
+}
+
+void main()
+{
+    const ivec2 size = imageSize(target);
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (pixel.x >= size.x || pixel.y >= size.y)
+    {
+        return;
+    }
+    const float NdotV = (float(pixel.x) + 0.5) / float(size.x);
+    const float roughness = (float(pixel.y) + 0.5) / float(size.y);
+    const vec3 v = vec3(sqrt(1.0 - NdotV * NdotV), 0.0, NdotV);
+    const float a = roughness * roughness;
+
+    vec2 sum = vec2(0.0);
+    for (uint i = 0u; i < SAMPLES; ++i)
+    {
+        const vec2 xi = vec2(float(i) / float(SAMPLES), float(bitfieldReverse(i)) * 2.3283064365386963e-10);
+        const float phi = 2.0 * PI * xi.x;
+        const float cosTheta = sqrt((1.0 - xi.y) / (1.0 + (a * a - 1.0) * xi.y));
+        const float sinTheta = sqrt(1.0 - cosTheta * cosTheta);
+        const vec3 h = vec3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
+        const float VdotH = max(dot(v, h), 0.0);
+        const vec3 l = 2.0 * dot(v, h) * h - v;
+        if (l.z > 0.0)
+        {
+            const float visible = Smith(NdotV, roughness) * Smith(l.z, roughness) * VdotH / (cosTheta * NdotV);
+            const float fresnel = pow(1.0 - VdotH, 5.0);
+            sum += vec2((1.0 - fresnel) * visible, fresnel * visible);
+        }
+    }
+    imageStore(target, pixel, vec4(sum / float(SAMPLES), 0.0, 0.0));
+}

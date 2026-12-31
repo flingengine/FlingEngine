@@ -7,6 +7,7 @@
 #include "Lighting/DirectionalLight.hpp"
 #include "Lighting/PointLight.hpp"
 #include "MeshRenderer.h"
+#include "Particles/ParticleEmitter.h"
 #include "RenderSnapshot.h"
 
 namespace Fling
@@ -32,6 +33,7 @@ namespace Fling
                                                              Read<MeshRenderer>,
                                                              Read<PointLight>,
                                                              Read<DirectionalLight>,
+                                                             Read<ParticleEmitter>,
 #if WITH_DEBUG_DRAW
                                                              Write<DebugLines>,
 #endif

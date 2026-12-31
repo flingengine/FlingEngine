@@ -69,7 +69,8 @@ namespace Fling
         const String Path = m_Compiler.SurfacePath(t_Name);
         Out.Sources = {Path,
                        m_Compiler.GetShaderDir() + "/Surface/Surface.vert",
-                       m_Compiler.GetShaderDir() + "/Surface/Surface.frag"};
+                       m_Compiler.GetShaderDir() + "/Surface/Surface.frag",
+                       m_Compiler.GetShaderDir() + "/Surface/Forward.frag"};
         Out.HeaderDirs = {m_Compiler.GetShaderDir(), Path.substr(0, Path.rfind('/'))};
         Watch(std::move(Out));
     }

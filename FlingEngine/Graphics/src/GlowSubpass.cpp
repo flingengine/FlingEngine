@@ -1,7 +1,6 @@
 #include "CommandBuffer.h"
-#include "FirstPersonCamera.h"
+#include "ForwardPass.h"
 #include "FrameBuffer.h"
-#include "FrameSync.h"
 #include "GlowSubpass.h"
 #include "GraphicsHelpers.h"
 #include "Logger.h"
@@ -10,7 +9,6 @@
 #include "Profiler.h"
 #include "SwapChain.h"
 #include "VulkanApp.h"
-#include "VulkanAppState.h"
 
 #include <algorithm>
 
@@ -18,7 +16,6 @@ namespace Fling
 {
     namespace Down = Shaders::Glow::glow_down;
     namespace Up = Shaders::Glow::glow_up;
-    namespace Composite = Shaders::Glow::composite;
 
     namespace
     {
@@ -42,16 +39,12 @@ namespace Fling
 
     GlowSubpass::GlowSubpass(const LogicalDevice* t_Dev,
                              const Swapchain* t_Swap,
-                             const VkRenderPass t_GlobalRenderPass,
-                             const FirstPersonCamera* t_Cam,
-                             OffscreenSubpass* t_Offscreen,
+                             const OffscreenSubpass* t_Offscreen,
+                             const ForwardPass* t_Forward,
                              std::shared_ptr<ShaderProgram> t_Program)
-        : Subpass(t_Dev, t_Swap, std::move(t_Program)),
-          m_GlobalRenderPass(t_GlobalRenderPass),
-          m_Camera(t_Cam),
-          m_Offscreen(t_Offscreen)
+        : Subpass(t_Dev, t_Swap, std::move(t_Program)), m_Offscreen(t_Offscreen), m_Forward(t_Forward)
     {
-        assert(m_GlobalRenderPass != VK_NULL_HANDLE && m_Camera && m_Offscreen);
+        assert(m_Offscreen && m_Forward);
         MakeStep(m_Down, Down::Desc());
         MakeStep(m_Up, Up::Desc());
         m_Supported = m_Down.Pipeline != VK_NULL_HANDLE && m_Up.Pipeline != VK_NULL_HANDLE;
@@ -66,12 +59,6 @@ namespace Fling
         Info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
         Info.addressModeU = Info.addressModeV = Info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         VK_CHECK_RESULT(vkCreateSampler(m_Device->GetVkDevice(), &Info, nullptr, &m_Sampler));
-
-        GraphicsHelpers::CreateCommandPool(&m_CommandPool, VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT);
-        for (uint32 i = 0; i < FrameSync::FramesInFlight; ++i)
-        {
-            m_BlurCmdBufs.push_back(std::make_unique<CommandBuffer>(m_Device, m_CommandPool));
-        }
     }
 
     GlowSubpass::~GlowSubpass()
@@ -87,8 +74,6 @@ namespace Fling
             vkDestroyDescriptorPool(Dev, Each->Pool, nullptr);
         }
         vkDestroySampler(Dev, m_Sampler, nullptr);
-        m_BlurCmdBufs.clear();
-        vkDestroyCommandPool(Dev, m_CommandPool, nullptr);
     }
 
     void GlowSubpass::MakeStep(Step& t_Step, const ProgramDesc& t_Desc) const
@@ -136,6 +121,17 @@ namespace Fling
             Info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, i, 1, 0, 1};
             VK_CHECK_RESULT(vkCreateImageView(Dev, &Info, nullptr, &m_Levels.emplace_back()));
         }
+
+        // The tone map pass binds it also in a frame with no glow
+        VkCommandBuffer Cmd = GraphicsHelpers::BeginSingleTimeCommands();
+        GraphicsHelpers::SetImageLayout(Cmd,
+                                        m_Image,
+                                        VK_IMAGE_LAYOUT_UNDEFINED,
+                                        VK_IMAGE_LAYOUT_GENERAL,
+                                        {VK_IMAGE_ASPECT_COLOR_BIT, 0, static_cast<uint32>(m_Levels.size()), 0, 1},
+                                        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                                        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+        GraphicsHelpers::EndSingleTimeCommands(Cmd);
     }
 
     void GlowSubpass::DestroyImages()
@@ -163,13 +159,13 @@ namespace Fling
 
     void GlowSubpass::CreateDescriptorSets()
     {
+        // At the start, or after a resize with the device idle
+        DestroyImages();
+        CreateImages();
         if (!m_Supported)
         {
             return;
         }
-        // At the start, or after a resize with the device idle
-        DestroyImages();
-        CreateImages();
 
         auto Level = [this](const size_t t_Level)
         {
@@ -192,25 +188,14 @@ namespace Fling
             m_Up.Program->Write(m_Up.Sets[i],
                                 Up::Bindings{.source = Level(i + 1), .target = StorageImageRef(m_Levels[i])});
         }
-
-        if (m_Set == VK_NULL_HANDLE)
-        {
-            m_Set = AllocateSets(1)[0];
-        }
-        m_Program->Write(m_Set, Composite::Bindings{.glow = Level(0)});
     }
 
     void GlowSubpass::CreateGraphicsPipeline()
     {
-        SetPipeline(
-            {.Cull = VK_CULL_MODE_NONE, .DepthTest = false, .DepthWrite = false, .Blend = PipelineState::ScreenBlend()},
-            m_GlobalRenderPass);
     }
 
     void GlowSubpass::OnSwapchainResized()
     {
-        m_GlobalRenderPass = VulkanApp::Get().GetState().m_RenderPass;
-        CreateGraphicsPipeline();
         CreateDescriptorSets();
     }
 
@@ -226,7 +211,6 @@ namespace Fling
 
     void GlowSubpass::RecordBlur(CommandBuffer& t_CmdBuf) const
     {
-        t_CmdBuf.Begin();
         t_CmdBuf.BeginLabel("Glow.Blur");
         const VkCommandBuffer Cmd = t_CmdBuf.GetHandle();
 
@@ -262,11 +246,10 @@ namespace Fling
             Dispatch(Cmd, m_Up, i);
             WaitForWrites(Cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
         }
-        // The full screen triangle is in the next submission of the queue
+        // The tone map pass reads the result
         WaitForWrites(Cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
         t_CmdBuf.EndLabel();
-        t_CmdBuf.End();
     }
 
     void GlowSubpass::Draw(CommandBuffer& t_CmdBuf,
@@ -278,34 +261,19 @@ namespace Fling
                                    { vkDestroyPipeline(m_Device->GetVkDevice(), t_Pipeline, nullptr); });
 
         const float Strength = VulkanApp::Get().GetGlowStrength();
-        m_Recorded = m_Supported && Strength > 0.0f && m_Offscreen->HasEmissive();
-        if (!m_Recorded)
+        m_Scale = 0.0f;
+        const bool bParticles = m_Forward->HasGlow();
+        if (!m_Supported || Strength <= 0.0f || !(m_Offscreen->HasEmissive() || bParticles))
         {
             return;
         }
         FLING_PROFILE_SCOPE("Glow.Record");
-        RecordBlur(*m_BlurCmdBufs[FrameSync::Slot()]);
-
-        const VkCommandBuffer Cmd = t_CmdBuf.GetHandle();
-        m_Program->BindSet(Cmd, m_Set);
-        m_Program->Push(
-            Cmd,
-            Composite::Settings{.scale = Strength * m_Camera->GetExposure() / static_cast<float>(m_Levels.size()),
-                                .gamma = m_Camera->GetGamma()});
-        m_GraphicsPipeline->Bind(Cmd);
-        vkCmdDraw(Cmd, 3, 1, 0, 0);
-    }
-
-    void GlowSubpass::GatherPresentDependencies(std::vector<CommandBuffer*>& t_CmdBuffs,
-                                                std::vector<VkSemaphore>& t_Deps,
-                                                const uint32 t_ActiveFrameIndex,
-                                                const uint32 t_CurrentFrameInFlight)
-    {
-        // After the G-buffer: OffscreenSubpass is before this pass. The frame waits for its semaphore.
-        if (m_Recorded)
+        if (bParticles)
         {
-            t_CmdBuffs.push_back(m_BlurCmdBufs[FrameSync::Slot()].get());
+            m_Forward->RecordGlow(t_CmdBuf.GetHandle());
         }
+        RecordBlur(t_CmdBuf);
+        m_Scale = Strength / static_cast<float>(m_Levels.size());
     }
 
     void GlowSubpass::GatherPrograms(std::vector<const ProgramDesc*>& t_Out) const

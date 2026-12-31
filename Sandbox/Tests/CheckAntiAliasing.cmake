@@ -2,7 +2,9 @@
 #
 #   1. off, fxaa and fxaa-fast draw different pictures, and the default is fxaa;
 #   2. with each method, the same blend points give the same bytes in every exec mode and at several frame rates;
-#   3. off draws the bytes of Sandbox/Tests/Golden/*.png, which the renderer wrote before it had anti-aliasing.
+#   3. off draws the bytes of Sandbox/Tests/Golden/*.png, so a change of the picture is seen.
+#
+# Every run has shadows off: they are slow on a software driver, and CheckShadows.cmake is their test.
 #
 # A golden image holds for one driver only, so check 3 is skipped, with a message, on any other. To write the images
 # again after a change that is meant to change the picture, run this script with -DUPDATE_GOLDEN=ON.
@@ -26,7 +28,7 @@ file( MAKE_DIRECTORY "${OUT}" )
 # Runs the Sandbox. The output goes to _output in the caller
 function( run_sandbox )
 	execute_process(
-		COMMAND "${SANDBOX}" --offscreen --resolution 320x180 --unattended --seed 1 ${ARGN}
+		COMMAND "${SANDBOX}" --offscreen --resolution 320x180 --unattended --seed 1 --shadows off ${ARGN}
 		WORKING_DIRECTORY "${ROOT}"
 		RESULT_VARIABLE _code
 		OUTPUT_VARIABLE _out

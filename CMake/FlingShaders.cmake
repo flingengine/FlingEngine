@@ -215,7 +215,8 @@ function(fling_add_surfaces TARGET)
 	_fling_find_glslang()
 	_fling_find_shader_gen(_gen _gen_depends)
 	get_filename_component(_base_dir "${SURFACES_BASE_DIR}" ABSOLUTE)
-	set(_templates "${FLING_ENGINE_SHADER_DIR}/Surface/Surface.vert" "${FLING_ENGINE_SHADER_DIR}/Surface/Surface.frag")
+	set(_templates "${FLING_ENGINE_SHADER_DIR}/Surface/Surface.vert" "${FLING_ENGINE_SHADER_DIR}/Surface/Surface.frag"
+		"${FLING_ENGINE_SHADER_DIR}/Surface/Forward.frag")
 	set(_header_dir "${FLING_SHADER_HEADER_DIR}/${TARGET}")
 
 	set(_sources)

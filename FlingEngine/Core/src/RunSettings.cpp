@@ -87,14 +87,15 @@ namespace Fling
                        const StringView t_Key,
                        bool& t_Out,
                        SettingSource& t_OutSource,
-                       String& t_OutError)
+                       String& t_OutError,
+                       const StringView t_Section = "[Engine]")
         {
             if (!t_ConfigText.empty())
             {
                 if (!ParseOnOff(t_ConfigText, t_Out))
                 {
-                    t_OutError = "[Engine] " + String(t_Key) + " in EngineConf.ini must be on or off, not '" +
-                                 String(t_ConfigText) + "'";
+                    t_OutError = String(t_Section) + " " + String(t_Key) +
+                                 " in EngineConf.ini must be on or off, not '" + String(t_ConfigText) + "'";
                     return false;
                 }
                 t_OutSource = SettingSource::Config;
@@ -236,6 +237,20 @@ namespace Fling
                        t_Out.GpuBlend,
                        t_Out.GpuBlendSource,
                        t_OutError) ||
+            !PickOnOff(t_Options.Shadows,
+                       t_Config.Shadows,
+                       Keys::ShadowsKey,
+                       t_Out.Shadows,
+                       t_Out.ShadowsSource,
+                       t_OutError,
+                       "[Graphics]") ||
+            !PickOnOff(t_Options.LightCulling,
+                       t_Config.LightCulling,
+                       Keys::LightCullingKey,
+                       t_Out.LightCulling,
+                       t_Out.LightCullingSource,
+                       t_OutError,
+                       "[Graphics]") ||
             !PickAntiAliasing(t_Options.AntiAliasing,
                               t_Config.AntiAliasing,
                               t_Out.AntiAliasing,
@@ -273,6 +288,14 @@ namespace Fling
         if (t_Options.NullRender && t_Options.GpuBlend)
         {
             t_Out.Ignored.push_back("--gpu-blend does nothing with --null-render: nothing is drawn");
+        }
+        if (t_Options.NullRender && t_Options.Shadows)
+        {
+            t_Out.Ignored.push_back("--shadows does nothing with --null-render: nothing is drawn");
+        }
+        if (t_Options.NullRender && t_Options.LightCulling)
+        {
+            t_Out.Ignored.push_back("--light-culling does nothing with --null-render: nothing is drawn");
         }
         if (t_Options.NullRender && t_Options.AntiAliasing)
         {
@@ -333,10 +356,10 @@ namespace Fling
         String CapSource = SettingSourceName(MaxFpsSource);
         if (MaxFpsSource == SettingSource::Default)
         {
-            CapSource =
-                Headless ? String("default for ") + HeadlessFlag :
-                       VSync ? String("default: the monitor refresh rate is not known, so the display paces the frames") :
-                               String("default: the monitor refresh rate is not known");
+            CapSource = Headless ? String("default for ") + HeadlessFlag
+                        : VSync
+                            ? String("default: the monitor refresh rate is not known, so the display paces the frames")
+                            : String("default: the monitor refresh rate is not known");
         }
         else if (MaxFpsSource == SettingSource::Monitor)
         {
@@ -348,9 +371,11 @@ namespace Fling
                OnOffName(Interpolation) + " (" + SettingSourceName(InterpolationSource) + "), frustum culling " +
                OnOffName(FrustumCulling) + " (" + SettingSourceName(FrustumCullingSource) + "), occlusion culling " +
                OnOffName(OcclusionCulling) + " (" + SettingSourceName(OcclusionCullingSource) + "), gpu blend " +
-               OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + "), anti-aliasing " +
-               AntiAliasingMethodName(AntiAliasing) + " (" + SettingSourceName(AntiAliasingSource) + "), draw colliders " +
-               OnOffName(DrawColliders) + " (" + SettingSourceName(DrawCollidersSource) + ")";
+               OnOffName(GpuBlend) + " (" + SettingSourceName(GpuBlendSource) + "), shadows " + OnOffName(Shadows) +
+               " (" + SettingSourceName(ShadowsSource) + "), light culling " + OnOffName(LightCulling) + " (" +
+               SettingSourceName(LightCullingSource) + "), anti-aliasing " + AntiAliasingMethodName(AntiAliasing) +
+               " (" + SettingSourceName(AntiAliasingSource) + "), draw colliders " + OnOffName(DrawColliders) + " (" +
+               SettingSourceName(DrawCollidersSource) + ")";
     }
 
     uint32 LimiterFps(const uint32 t_MaxFps,

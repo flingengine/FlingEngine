@@ -45,8 +45,8 @@ A `.mat` file names the surface and gives the values. Many can share one surface
 ```
 
 - `SurfaceInput`: `UV`, `WorldPos`, `Normal` (length 1), `Color` (of the vertex), `Time` (seconds).
-- `SurfaceOutput`: `Albedo` (white), `Normal` (of the shape), `Metal` (0), `Roughness` (0.5), `Emissive` (black). Set
-  only what you need.
+- `SurfaceOutput`: `Albedo` (white), `Normal` (of the shape), `Metal` (0), `Roughness` (0.5), `Emissive` (black),
+  `Alpha` (1). Set only what you need.
 - `PerturbNormal(i, texel * 2.0 - 1.0)` turns a normal map into a world normal.
 - Your resources go in **set 1**: at most one uniform block, and `sampler2D` textures. Set 0, and names that start with
   `fling`, are the engine's.
@@ -60,9 +60,32 @@ A `.mat` file names the surface and gives the values. Many can share one surface
 - Colors are linear. A color texture is converted from sRGB when the surface reads it. A texture with `normal`,
   `metal`, `rough`, `height`, `mask`, `occlusion` in its name, or named `ao`, is data and is read as it is. The `.mat`
   file can say otherwise: `"colorSpace": { "flow": "linear" }`.
-- Limits: opaque only.
 
 Examples: `Rust.surface`, `Wave.surface` and `Lava.surface` in `Assets/Materials/`, shown in `Assets/Levels/SurfaceTest.json`.
+
+### Transparent and cutout
+
+`#pragma fling transparent` draws the surface after the opaque meshes, from far to near, blended by `o.Alpha` (glass,
+water). `#pragma fling alpha_cutoff 0.5` leaves out the pixels with `o.Alpha` below 0.5 (leaves, fences), and its shadow
+has the same holes. Examples: `Glass.surface` and `Lattice.surface`, shown in `Assets/Levels/TransparencyTest.json`.
+
+A transparent surface has limits: it casts no shadow, its `Emissive` does not glow, and each mesh is sorted as a whole,
+by the middle of its bounds. Its fragment shader also holds the engine's lighting code, so do not give your functions
+the names that `Assets/Shaders/Lighting/Scene.h` uses.
+
+### Particles
+
+A `ParticleEmitter` component makes smoke, fire and sparks at its entity (`ParticleEmitter.h` has each value). The
+particles are only a picture: each frame makes them again from the emitter and the time, so they are not in the state
+hash. They are sorted with the transparent meshes, fade where they meet geometry, and glow when they give light.
+`Assets/Levels/TransparencyTest.json` has a campfire. They are not lit by the lights of the level.
+
+### Light from all around
+
+Every surface also reflects the light of the skybox: a soft part by its normal, and a mirror part that blurs with
+`Roughness` (`SkyLight`, `Lighting/Scene.h`). In a level with no skybox that light has one color, `[Graphics]
+AmbientColor`. `[Graphics] AmbientStrength` scales it, and 0 turns it off. It is the same everywhere: a closed room is
+as bright inside as the open air.
 
 ### Light and glow
 
@@ -95,7 +118,7 @@ move with it, so do not place them in the level:
 - `range` (5) is from the surface of the mesh, and `offset` (0) moves the lights, both in world units. A flat mesh on a floor
   needs an offset, or the light comes from inside the floor.
 - They are point lights, so they have no shadows, and shiny materials show a highlight and not a mirror image.
-- A frame has at most 128 point lights. The ones that are placed in the level go first. Those of emissive meshes that reach
+- A frame has at most 1024 point lights, and 255 can reach one part of the view (`--light-culling`). The ones that are placed in the level go first. Those of emissive meshes that reach
   nothing in the view do not count.
 - They are a stand-in until there is global illumination ([`Plans/live-iteration.md`](../Plans/live-iteration.md), step 10).
 
@@ -125,22 +148,24 @@ void Vertex(in VertexInput i, inout VertexOutput o)
 
 The `DEFERRED` pipeline draws one frame in this order:
 
-1. The G-buffer (`OffscreenSubpass`), and the blur of the glow in compute (`GlowSubpass`).
-2. The skybox, the deferred lighting and the glow. The lighting and the glow do their own tone mapping and gamma, so
-   the picture is in display colors from here on. In a build with debug shapes (Docs/debug-draw.md), their lines are
-   drawn here too, so anti-aliasing smooths them.
-3. Anti-aliasing (`AntiAliasingSubpass`, `Assets/Shaders/PostProcess/fxaa.frag`): a post-process.
-4. The editor UI (ImGui), so its text stays sharp.
+1. The G-buffer (`OffscreenSubpass`) and the shadow maps.
+2. The skybox and the deferred lighting draw the lit picture into a float image (`SceneTargets`), in linear light.
+   Then compute blurs the glow (`GlowSubpass`).
+3. The tone map (`TonemapPass`, `Assets/Shaders/Post/tonemap.frag`) adds the glow, applies the exposure, tone maps and
+   encodes with the gamma. This is the one place where linear light becomes display color. In a build with debug
+   shapes (Docs/debug-draw.md), their lines are drawn after it, so anti-aliasing smooths them.
+4. Anti-aliasing (`AntiAliasingSubpass`, `Assets/Shaders/PostProcess/fxaa.frag`): a post-process.
+5. The editor UI (ImGui), so its text stays sharp.
 
-With anti-aliasing on, step 2 draws into an image that `AntiAliasingSubpass` owns, and step 3 draws that image into
-the swap chain image. With it off, steps 2 and 4 draw into the swap chain image in one render pass, and there is no
-step 3. A screenshot is taken after step 4, so it has what the window shows.
+With anti-aliasing on, step 3 draws into an image that `AntiAliasingSubpass` owns, and step 4 draws that image into
+the swap chain image. With it off, steps 3 and 5 draw into the swap chain image in one render pass, and there is no
+step 4. A screenshot is taken after step 5, so it has what the window shows.
 
 There are three methods (`AntiAliasingMethod`, in Core):
 
 | Method | What it does | Pass on llvmpipe at 1920x1080 |
 | --- | --- | --- |
-| `off` | No step 3 | none |
+| `off` | No step 4 | none |
 | `fxaa` (default) | Finds the ends of each edge, up to about 26 pixels away | 7.2 to 8.0 ms |
 | `fxaa-fast` | Blurs along the edge, from at most 4 pixels away. Textures and thin details get softer | 6.4 to 6.5 ms |
 

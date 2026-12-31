@@ -10,6 +10,7 @@ layout (binding = 1) uniform samplerCube samplerCubeMap;
 
 layout (location = 0) in vec2 inNDC;
 
+// Linear light: TonemapPass makes the display color
 layout (location = 0) out vec4 outFragColor;
 
 void main()

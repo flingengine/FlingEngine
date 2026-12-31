@@ -35,6 +35,9 @@ namespace Fling
         alignas(4) float Intensity = 10.0f;
         alignas(4) float Range = 5.0f;
 
+        /** Meshes block this light. At most 4 point lights have shadows in one frame (ShadowSetup) */
+        bool CastShadows = false;
+
         FORCEINLINE void SetPos(const glm::vec4& t_Pos) { Pos = t_Pos; }
     };
     // The std140 layout of the shaders' PointLight: the same bytes are copied into LightingUbo

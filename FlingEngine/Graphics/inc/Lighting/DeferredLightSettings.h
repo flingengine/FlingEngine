@@ -11,9 +11,9 @@ namespace Fling
     struct DeferredLightSettings
     {
         /** Dir Lights */
-        static const uint32 MaxDirectionalLights = 8;
+        static constexpr uint32 MaxDirectionalLights = 8;
 
         /** Point Lights */
-        static const uint32 MaxPointLights = 128;
+        static constexpr uint32 MaxPointLights = 1024;
     };
 } // namespace Fling

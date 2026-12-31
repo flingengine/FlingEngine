@@ -172,6 +172,22 @@ namespace Fling
         float GetGlowStrength() const { return m_GlowStrength; }
 
         /**
+         * How bright the light from all around is ([Graphics] AmbientStrength), from the next frame on. 0: what no
+         * light reaches is black
+         */
+        void SetAmbientStrength(const float t_Strength) { m_AmbientStrength = t_Strength; }
+        float GetAmbientStrength() const { return m_AmbientStrength; }
+
+        /**
+         * Shadows on or off (RunSettings::Shadows), from the next frame on. Engine::Present calls it before every
+         * frame. Main (render) thread only.
+         */
+        void SetShadows(bool t_On);
+
+        /** Light culling on or off (RunSettings::LightCulling), from the next frame on */
+        void SetLightCulling(bool t_On);
+
+        /**
          * How to soften the edges of the scene (RunSettings::AntiAliasing), from the next frame on. A post-process
          * does it before the editor UI is drawn. Engine::Present calls it before every frame. Main (render) thread
          * only.
@@ -291,6 +307,10 @@ namespace Fling
 
         /** @see SetGlowStrength */
         float m_GlowStrength = 0.3f;
+        /** @see SetAmbientStrength */
+        float m_AmbientStrength = 1.0f;
+        /** Null without the deferred pipeline */
+        class ClusterPass* m_ClusterPass = nullptr;
 
         /** @see SetAntiAliasing */
         AntiAliasingMethod m_AntiAliasing = AntiAliasingMethod::Fxaa;

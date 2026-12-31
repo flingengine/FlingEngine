@@ -14,6 +14,19 @@ namespace Fling
     class FrameBuffer;
     class Swapchain;
 
+    /** Where in the frame a pass records its commands */
+    enum class RenderStage : uint8
+    {
+        /** Outside a render pass, before the lit picture: the G-buffer, shadow maps and compute work */
+        Prepare,
+        /** In the render pass of the lit picture, in linear light (SceneTargets) */
+        Scene,
+        /** Outside a render pass, after the lit picture: what reads it, up to the display color */
+        Post,
+        /** In the render pass of the swap chain image */
+        Screen,
+    };
+
     /**
      * A subpass represents one part of a RenderPipeline. Each subpass should
      *			can add attachments to the frame buffer, build it's own command buffers,
@@ -41,6 +54,8 @@ namespace Fling
 
         /** Make the pipeline with SetPipeline, and any other object that lives as long as the pass */
         virtual void CreateGraphicsPipeline() = 0;
+
+        virtual RenderStage Stage() const { return RenderStage::Screen; }
 
         /** The name a graphics debugger shows for this pass's commands. */
         virtual const char* DebugName() const { return "Subpass"; }

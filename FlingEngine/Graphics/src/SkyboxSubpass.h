@@ -26,12 +26,14 @@ namespace Fling
     public:
         SkyboxSubpass(const LogicalDevice* t_Dev,
                       const Swapchain* t_Swap,
-                      VkRenderPass t_GlobalRenderPass,
+                      VkRenderPass t_ScenePass,
                       FirstPersonCamera* t_Cam,
                       std::shared_ptr<Cubemap> t_Cubemap,
                       std::shared_ptr<ShaderProgram> t_Program);
 
         virtual ~SkyboxSubpass();
+
+        RenderStage Stage() const override { return RenderStage::Scene; }
 
         void Draw(CommandBuffer& t_CmdBuf,
                   uint32 t_ActiveFrameInFlight,
@@ -47,7 +49,7 @@ namespace Fling
         void OnSwapchainResized() override;
 
     private:
-        VkRenderPass m_GlobalRenderPass = VK_NULL_HANDLE;
+        VkRenderPass m_ScenePass = VK_NULL_HANDLE;
 
         const FirstPersonCamera* m_Camera = nullptr;
 

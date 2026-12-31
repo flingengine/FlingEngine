@@ -34,6 +34,8 @@ namespace Fling
           m_FrustumCulling(t_Startup.FrustumCulling),
           m_OcclusionCulling(t_Startup.OcclusionCulling),
           m_GpuBlend(t_Startup.GpuBlend),
+          m_Shadows(t_Startup.Shadows),
+          m_LightCulling(t_Startup.LightCulling),
           m_AntiAliasing(t_Startup.AntiAliasing),
           m_MaxFps(t_Startup.MaxFps),
           m_MaxFpsFollowsMonitor(t_Startup.MaxFpsSource == SettingSource::Monitor),
@@ -74,6 +76,24 @@ namespace Fling
         {
             m_GpuBlend = t_On;
             F_LOG_TRACE("GPU blend {}", t_On ? "on" : "off");
+        }
+    }
+
+    void RunControls::SetShadows(const bool t_On)
+    {
+        if (t_On != m_Shadows)
+        {
+            m_Shadows = t_On;
+            F_LOG_TRACE("Shadows {}", t_On ? "on" : "off");
+        }
+    }
+
+    void RunControls::SetLightCulling(const bool t_On)
+    {
+        if (t_On != m_LightCulling)
+        {
+            m_LightCulling = t_On;
+            F_LOG_TRACE("Light culling {}", t_On ? "on" : "off");
         }
     }
 

@@ -1,0 +1,70 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Make the list of point lights of each cluster (Clusters.h). A light is in a list when its sphere touches the box of
+// the cluster, so the lists hold every light that can change a pixel of the cluster: the picture is the same as with
+// no clusters. The lights of a list are in the order of the buffer, so the sum of their light has the same bits too.
+
+#include "Deferred/LightingCalc.h"
+#include "Lighting/Clusters.h"
+
+layout(local_size_x = 64) in;
+
+// True on a CPU driver: see the loop counts in Lighting/Scene.h
+layout(constant_id = 0) const bool CPU_DRIVER = false;
+
+layout(set = 0, binding = 0) uniform ClusterView
+{
+    mat4 view;
+    // x: near, y: far of the slices, z: tan of half the vertical field of view, w: aspect ratio
+    vec4 clusterParams;
+    uint lightCount;
+} clusterView;
+
+layout(std430, set = 0, binding = 1) readonly buffer flingPointLights { PointLight pointLights[]; };
+layout(std430, set = 0, binding = 2) writeonly buffer flingClusters { uint clusterData[]; };
+
+void main()
+{
+    const uint cluster = gl_GlobalInvocationID.x;
+    if (cluster >= CLUSTER_X * CLUSTER_Y * CLUSTER_Z)
+    {
+        return;
+    }
+    const uvec3 at = uvec3(cluster % CLUSTER_X, (cluster / CLUSTER_X) % CLUSTER_Y, cluster / (CLUSTER_X * CLUSTER_Y));
+
+    // The first and the last slice also take what is nearer than near and farther than far
+    const float nearDepth = at.z == 0u ? 0.0 : ClusterSliceDepth(at.z, clusterView.clusterParams.x, clusterView.clusterParams.y);
+    const float farDepth = at.z == CLUSTER_Z - 1u
+                               ? 1.0e6
+                               : ClusterSliceDepth(at.z + 1u, clusterView.clusterParams.x, clusterView.clusterParams.y);
+
+    // The corners of the tile at depth 1. The screen's y points down, the view's y up
+    const vec2 tanHalf = vec2(clusterView.clusterParams.z * clusterView.clusterParams.w, clusterView.clusterParams.z);
+    const vec2 lowNdc = vec2(at.xy) / vec2(CLUSTER_X, CLUSTER_Y) * 2.0 - 1.0;
+    const vec2 highNdc = vec2(at.xy + 1u) / vec2(CLUSTER_X, CLUSTER_Y) * 2.0 - 1.0;
+    const vec2 a = vec2(lowNdc.x, -highNdc.y) * tanHalf;
+    const vec2 b = vec2(highNdc.x, -lowNdc.y) * tanHalf;
+    // A little larger than the tile, so that rounding cannot lose a light at an edge
+    const vec3 boxMin = vec3(min(a * nearDepth, a * farDepth), -farDepth) - vec3(0.01);
+    const vec3 boxMax = vec3(max(b * nearDepth, b * farDepth), -nearDepth) + vec3(0.01);
+
+    uint lightCount = clusterView.lightCount;
+    if (CPU_DRIVER)
+    {
+        lightCount = min(lightCount, gl_WorkGroupSize.x * gl_NumWorkGroups.x);
+    }
+    const uint first = cluster * CLUSTER_STRIDE;
+    uint found = 0u;
+    for (uint i = 0u; i < lightCount && found < CLUSTER_STRIDE - 1u; ++i)
+    {
+        const vec3 centre = (clusterView.view * vec4(pointLights[i].Pos.xyz, 1.0)).xyz;
+        const vec3 gap = max(max(boxMin - centre, centre - boxMax), vec3(0.0));
+        if (dot(gap, gap) <= pointLights[i].Range * pointLights[i].Range)
+        {
+            clusterData[first + 1u + found] = i;
+            ++found;
+        }
+    }
+    clusterData[first] = found;
+}

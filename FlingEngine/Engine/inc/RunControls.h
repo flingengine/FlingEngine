@@ -48,6 +48,8 @@ namespace Fling
      * - FrustumCulling: Engine::Present gives it to VulkanApp::SetFrustumCulling, on the next frame.
      * - OcclusionCulling: Engine::Present gives it to VulkanApp::SetOcclusionCulling, on the next frame.
      * - GpuBlend: Engine::Present gives it to VulkanApp::SetGpuBlend, on the next frame.
+     * - Shadows: Engine::Present gives it to VulkanApp::SetShadows, on the next frame.
+     * - LightCulling: Engine::Present gives it to VulkanApp::SetLightCulling, on the next frame.
      * - AntiAliasing: Engine::Present gives it to VulkanApp::SetAntiAliasing, on the next frame.
      * - DrawColliders: World::SetDebugDraw, which holds it, on the next frame.
      * - SimHz: World::RequestSimHz, a SetRate clock command applied between two ticks, at the
@@ -96,6 +98,14 @@ namespace Fling
         /** Blend the meshes that move between two ticks on the GPU (RunSettings::GpuBlend). */
         bool GpuBlend() const { return m_GpuBlend; }
         void SetGpuBlend(bool t_On);
+
+        /** Shadows of the sun and of point lights (RunSettings::Shadows). */
+        bool Shadows() const { return m_Shadows; }
+        void SetShadows(bool t_On);
+
+        /** Each pixel reads only the lights near it (RunSettings::LightCulling). */
+        bool LightCulling() const { return m_LightCulling; }
+        void SetLightCulling(bool t_On);
 
         /** How the renderer smooths edges (RunSettings::AntiAliasing). */
         AntiAliasingMethod AntiAliasing() const { return m_AntiAliasing; }
@@ -172,6 +182,8 @@ namespace Fling
         bool m_FrustumCulling = true;
         bool m_OcclusionCulling = true;
         bool m_GpuBlend = true;
+        bool m_Shadows = true;
+        bool m_LightCulling = true;
         bool m_GpuCullStats = false;
         AntiAliasingMethod m_AntiAliasing = AntiAliasingMethod::Fxaa;
         uint32 m_MaxFps = 0;

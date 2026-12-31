@@ -34,8 +34,8 @@ namespace Fling
     CORE_API const char* SettingSourceName(SettingSource t_Source);
 
     /**
-     * The text of the config keys that RunSettings reads: [Engine] keys, and [Graphics] AntiAliasing.
-     * Empty text (the key is not in the file, or has no value) means that the default applies.
+     * The text of the config keys that RunSettings reads: [Engine] keys, and [Graphics] Shadows, LightCulling and
+     * AntiAliasing. Empty text (the key is not in the file, or has no value) means that the default applies.
      */
     struct RunSettingsConfig
     {
@@ -48,6 +48,10 @@ namespace Fling
         static constexpr const char* FrustumCullingKey = "FrustumCulling";
         static constexpr const char* OcclusionCullingKey = "OcclusionCulling";
         static constexpr const char* GpuBlendKey = "GpuBlend";
+        /** In [Graphics], not [Engine], as is AntiAliasing. */
+        static constexpr const char* ShadowsKey = "Shadows";
+        /** In [Graphics], not [Engine]. */
+        static constexpr const char* LightCullingKey = "LightCulling";
         /** In [Graphics], not [Engine]. */
         static constexpr const char* AntiAliasingKey = "AntiAliasing";
         static constexpr const char* DrawCollidersKey = "DrawColliders";
@@ -60,6 +64,8 @@ namespace Fling
         String FrustumCulling;
         String OcclusionCulling;
         String GpuBlend;
+        String Shadows;
+        String LightCulling;
         String AntiAliasing;
         String DrawColliders;
 
@@ -78,6 +84,8 @@ namespace Fling
                                      .FrustumCulling = t_GetKey("Engine", FrustumCullingKey),
                                      .OcclusionCulling = t_GetKey("Engine", OcclusionCullingKey),
                                      .GpuBlend = t_GetKey("Engine", GpuBlendKey),
+                                     .Shadows = t_GetKey("Graphics", ShadowsKey),
+                                     .LightCulling = t_GetKey("Graphics", LightCullingKey),
                                      .AntiAliasing = t_GetKey("Graphics", AntiAliasingKey),
                                      .DrawColliders = t_GetKey("Engine", DrawCollidersKey)};
         }
@@ -86,8 +94,8 @@ namespace Fling
     /**
      * The settings that decide how a run ticks and shows its frames, resolved once at startup,
      * each with one precedence: the command line, then the config file ([Engine], or [Graphics]
-     * for AntiAliasing), then the default. Every key that is in the file is checked, also when a flag wins over it, so
-     * a typo in EngineConf.ini is an error in every run.
+     * for Shadows, LightCulling and AntiAliasing), then the default. Every key that is in the file is checked, also
+     * when a flag wins over it, so a typo in EngineConf.ini is an error in every run.
      *
      * | Setting | Key | Flag | Default |
      * | --- | --- | --- | --- |
@@ -99,13 +107,15 @@ namespace Fling
      * | FrustumCulling | [Engine] FrustumCulling | --frustum-culling | on |
      * | OcclusionCulling | [Engine] OcclusionCulling | --occlusion-culling | on |
      * | GpuBlend | [Engine] GpuBlend | --gpu-blend | on |
+     * | Shadows | [Graphics] Shadows | --shadows | on |
+     * | LightCulling | [Graphics] LightCulling | --light-culling | on |
      * | AntiAliasing | [Graphics] AntiAliasing | --anti-aliasing | fxaa; off, fxaa or fxaa-fast |
      * | DrawColliders | [Engine] DrawColliders | --draw-colliders | off |
      *
      * The values here do not change after startup. The GPU Options window changes VSync, the
-     * frame cap, the simulation rate, interpolation, frustum culling, occlusion culling and anti-aliasing while the
-     * game runs; RunControls holds those live values, starting from these. Edit mode in the editor always runs on one
-     * thread, whatever Exec says.
+     * frame cap, the simulation rate, interpolation, frustum culling, occlusion culling, shadows, light culling and
+     * anti-aliasing while the game runs; RunControls holds those live values, starting from these. Edit mode in the
+     * editor always runs on one thread, whatever Exec says.
      */
     struct RunSettings
     {
@@ -160,6 +170,14 @@ namespace Fling
          */
         bool GpuBlend = true;
         SettingSource GpuBlendSource = SettingSource::Default;
+
+        /** Meshes block the light of the sun and of point lights (ShadowPass). Presentation only. */
+        bool Shadows = true;
+        SettingSource ShadowsSource = SettingSource::Default;
+
+        /** Each pixel reads only the lights near it (ClusterPass). The picture is the same either way */
+        bool LightCulling = true;
+        SettingSource LightCullingSource = SettingSource::Default;
 
         /** How the renderer softens the edges of the scene (AntiAliasingMethod). Presentation only. */
         AntiAliasingMethod AntiAliasing = AntiAliasingMethod::Fxaa;

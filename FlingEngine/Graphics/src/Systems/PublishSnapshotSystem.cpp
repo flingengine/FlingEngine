@@ -93,6 +93,7 @@ namespace Fling
         size_t meshCount = 0;
         snapshot.PointLights.clear();
         snapshot.DirectionalLights.clear();
+        snapshot.Emitters.clear();
         ++snapshot.Frame;
         snapshot.BlendAlpha = alpha;
         // From the ticks, never from the clock: one blend point always gives one time
@@ -108,6 +109,7 @@ namespace Fling
             item.Key = entity.ToBits();
             item.Mesh = mesh.Mesh;
             item.Material = mesh.Material;
+            item.CastShadows = mesh.CastShadows;
             item.HasBlend = false;
             if (LatestIfFarOutside(ctx, view, entity, item.World, item.WorldVersion))
             {
@@ -141,12 +143,22 @@ namespace Fling
             gizmo.World = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(world[3])), glm::vec3(0.1f));
             gizmo.WorldVersion = version;
             gizmo.HasBlend = false;
+            // It is around the light: its shadow would cover everything
+            gizmo.CastShadows = false;
 #endif
         }
 
         for (auto [entity, light] : ctx.Query<const DirectionalLight>())
         {
             snapshot.DirectionalLights.push_back(light);
+        }
+
+        for (auto [entity, transform, emitter] : ctx.Query<const Transform, const ParticleEmitter>())
+        {
+            glm::mat4 world{1.0f};
+            uint32 version = 0;
+            Interpolate::DrawnWorld(ctx, entity, transform, alpha, world, version);
+            snapshot.Emitters.push_back({entity.ToBits(), glm::vec3(world[3]), emitter});
         }
         snapshot.Meshes.resize(meshCount);
 

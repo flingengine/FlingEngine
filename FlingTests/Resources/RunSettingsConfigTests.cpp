@@ -17,7 +17,8 @@ TEST_CASE("Run settings: the [Engine] and [Graphics] keys of an ini file reach t
     {
         std::ofstream File(Path, std::ios::trunc);
         File << "[Engine]\nExec=inline\nSimHz=60\nMaxFps=90\nVSync=off\nInterpolation=off\nFrustumCulling="
-                "off\nOcclusionCulling=off\n[Graphics]\nAntiAliasing=off\n";
+                "off\nOcclusionCulling=off\n[Graphics]\nShadows=off\nLightCulling=off\n"
+                "AntiAliasing=off\n";
     }
     REQUIRE(FlingConfig::Get().LoadConfigFile(Path.string()));
 
@@ -27,9 +28,10 @@ TEST_CASE("Run settings: the [Engine] and [Graphics] keys of an ini file reach t
     RunSettings Settings;
     String Error;
     REQUIRE(RunSettings::Resolve(LaunchOptions{}, Config, Settings, Error));
-    REQUIRE(Settings.Describe() == "tick rate 60 Hz (config), exec inline (config), frame cap 90 fps (config), vsync "
-                                   "off (config), interpolation off (config), frustum culling off (config), occlusion "
-                                   "culling off (config), gpu blend on (default), anti-aliasing off (config), draw colliders "
-                                   "off (default)");
+    REQUIRE(Settings.Describe() ==
+            "tick rate 60 Hz (config), exec inline (config), frame cap 90 fps (config), vsync "
+            "off (config), interpolation off (config), frustum culling off (config), occlusion "
+            "culling off (config), gpu blend on (default), shadows off (config), light culling off "
+            "(config), anti-aliasing off (config), draw colliders off (default)");
     std::filesystem::remove(Path);
 }

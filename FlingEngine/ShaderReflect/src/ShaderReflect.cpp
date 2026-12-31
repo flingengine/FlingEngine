@@ -611,12 +611,13 @@ namespace Fling::ShaderReflect
         for (const ShaderBinding& Each : t_Desc.Bindings)
         {
             const String What = t_Desc.Name + ": " + Each.Name;
-            if (Each.Set == 0)
+            // Set 2 has the lights of a transparent surface (Lighting/Scene.h)
+            if (Each.Set == 0 || Each.Set == 2)
             {
                 // A layout with no "set" is in set 0
                 if (!Each.Name.starts_with("fling"))
                 {
-                    t_OutError = What + " is in descriptor set 0, which is the engine's. Write layout(set = 1, ...)";
+                    t_OutError = What + " is in a descriptor set of the engine (0 or 2). Write layout(set = 1, ...)";
                     return false;
                 }
                 continue;
@@ -656,7 +657,8 @@ namespace Fling::ShaderReflect
                 }
             }
         }
-        if (t_Desc.Push.Size != 0)
+        // The one push constant block is the engine's: which view the vertex shader draws for
+        if (t_Desc.Push.Size != 0 && (t_Desc.Push.StructName != "FlingPass" || t_Desc.Push.Size != sizeof(uint32)))
         {
             t_OutError = t_Desc.Name + ": a surface cannot have push constants";
             return false;

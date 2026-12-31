@@ -1,0 +1,388 @@
+{
+    "version": 1,
+    "title": "Transparency Test",
+    "entities": [
+        {
+            "name": "Floor",
+            "Transform": {
+                "position": [
+                    0,
+                    -1.5,
+                    -8
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    20,
+                    0.1,
+                    20
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Cobblestone.mat"
+            },
+            "RigidBody": {
+                "mass": 0.0,
+                "friction": 0.8
+            },
+            "Collider": {
+                "shape": "box"
+            }
+        },
+        {
+            "name": "Sun",
+            "Transform": {
+                "position": [
+                    0,
+                    10,
+                    0
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "DirectionalLight": {
+                "color": [
+                    1,
+                    1,
+                    1,
+                    1
+                ],
+                "direction": [
+                    0.4,
+                    -1,
+                    -0.6,
+                    1
+                ],
+                "intensity": 1.2
+            }
+        },
+        {
+            "name": "Fill light",
+            "Transform": {
+                "position": [
+                    0,
+                    2,
+                    -4
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "PointLight": {
+                "color": [
+                    1,
+                    0.9,
+                    0.8,
+                    1
+                ],
+                "intensity": 2.0,
+                "range": 12.0
+            }
+        },
+        {
+            "name": "Metal sphere",
+            "Transform": {
+                "position": [
+                    -2.3,
+                    -0.5,
+                    -7.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/Bronze.mat"
+            }
+        },
+        {
+            "name": "Glass sphere",
+            "Transform": {
+                "position": [
+                    -1.5,
+                    -0.5,
+                    -5.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/sphere.obj",
+                "material": "Materials/Glass.mat"
+            }
+        },
+        {
+            "name": "Wood cube",
+            "Transform": {
+                "position": [
+                    0.0,
+                    -0.8,
+                    -7.5
+                ],
+                "rotation": [
+                    0,
+                    30,
+                    0
+                ],
+                "scale": [
+                    1.2,
+                    1.2,
+                    1.2
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Wood.mat"
+            }
+        },
+        {
+            "name": "Glass cube",
+            "Transform": {
+                "position": [
+                    0.4,
+                    3.0,
+                    -5.8
+                ],
+                "rotation": [
+                    0,
+                    20,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Glass.mat"
+            },
+            "RigidBody": {
+                "mass": 1.0,
+                "friction": 0.6
+            },
+            "Collider": {
+                "shape": "box"
+            }
+        },
+        {
+            "name": "Lattice cube",
+            "Transform": {
+                "position": [
+                    2.2,
+                    2.2,
+                    -6
+                ],
+                "rotation": [
+                    0,
+                    35,
+                    0
+                ],
+                "scale": [
+                    1.4,
+                    1.4,
+                    1.4
+                ]
+            },
+            "MeshRenderer": {
+                "mesh": "Models/cube.obj",
+                "material": "Materials/Lattice.mat"
+            },
+            "RigidBody": {
+                "mass": 1.0,
+                "friction": 0.6
+            },
+            "Collider": {
+                "shape": "box"
+            }
+        },
+        {
+            "name": "Flames",
+            "Transform": {
+                "position": [
+                    -0.9,
+                    -1.3,
+                    -4.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "ParticleEmitter": {
+                "rate": 70,
+                "lifetime": 0.8,
+                "speed": 1.1,
+                "spread": 0.18,
+                "radius": 0.22,
+                "gravity": 0.3,
+                "startSize": 0.36,
+                "endSize": 0.08,
+                "startColor": [
+                    1,
+                    0.4,
+                    0.05,
+                    0.0
+                ],
+                "endColor": [
+                    0.3,
+                    0.05,
+                    0.0,
+                    0.0
+                ],
+                "startEmissive": [
+                    0.8,
+                    0.3,
+                    0.04
+                ],
+                "endEmissive": [
+                    0.25,
+                    0.02,
+                    0.0
+                ],
+                "softness": 0.25,
+                "seed": 1
+            }
+        },
+        {
+            "name": "Smoke",
+            "Transform": {
+                "position": [
+                    -0.9,
+                    -0.6,
+                    -4.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "ParticleEmitter": {
+                "rate": 18,
+                "lifetime": 4.0,
+                "speed": 0.75,
+                "spread": 0.22,
+                "radius": 0.1,
+                "gravity": 0.02,
+                "startSize": 0.15,
+                "endSize": 0.75,
+                "startColor": [
+                    0.09,
+                    0.085,
+                    0.08,
+                    0.5
+                ],
+                "endColor": [
+                    0.2,
+                    0.2,
+                    0.2,
+                    0.0
+                ],
+                "softness": 0.5,
+                "seed": 2
+            }
+        },
+        {
+            "name": "Sparks",
+            "Transform": {
+                "position": [
+                    -0.9,
+                    -1.1,
+                    -4.5
+                ],
+                "rotation": [
+                    0,
+                    0,
+                    0
+                ],
+                "scale": [
+                    1,
+                    1,
+                    1
+                ]
+            },
+            "ParticleEmitter": {
+                "rate": 25,
+                "lifetime": 1.6,
+                "speed": 2.0,
+                "spread": 0.35,
+                "radius": 0.15,
+                "gravity": -0.6,
+                "startSize": 0.022,
+                "endSize": 0.012,
+                "startColor": [
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+                "endColor": [
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+                "startEmissive": [
+                    2.5,
+                    1.0,
+                    0.2
+                ],
+                "endEmissive": [
+                    0.6,
+                    0.1,
+                    0.0
+                ],
+                "softness": 0.05,
+                "seed": 3
+            }
+        }
+    ]
+}

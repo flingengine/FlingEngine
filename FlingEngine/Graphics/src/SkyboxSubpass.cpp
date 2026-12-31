@@ -14,16 +14,16 @@ namespace Fling
 
     SkyboxSubpass::SkyboxSubpass(const LogicalDevice* t_Dev,
                                  const Swapchain* t_Swap,
-                                 VkRenderPass t_GlobalRenderPass,
+                                 VkRenderPass t_ScenePass,
                                  FirstPersonCamera* t_Cam,
                                  std::shared_ptr<Cubemap> t_Cubemap,
                                  std::shared_ptr<ShaderProgram> t_Program)
         : Subpass(t_Dev, t_Swap, std::move(t_Program)),
-          m_GlobalRenderPass(t_GlobalRenderPass),
+          m_ScenePass(t_ScenePass),
           m_Camera(t_Cam),
           m_Cubemap(std::move(t_Cubemap))
     {
-        assert(m_GlobalRenderPass != VK_NULL_HANDLE && m_Camera && m_Cubemap && m_Cubemap->IsValid());
+        assert(m_ScenePass != VK_NULL_HANDLE && m_Camera && m_Cubemap && m_Cubemap->IsValid());
 
         // One per frame slot, not per swap chain image: a new swap chain can have more images
         m_UboBuffers.resize(FrameSync::FramesInFlight);
@@ -78,12 +78,11 @@ namespace Fling
     void SkyboxSubpass::CreateGraphicsPipeline()
     {
         // The full screen triangle covers every pixel, so cull nothing and ignore depth
-        SetPipeline({.Cull = VK_CULL_MODE_NONE, .DepthTest = false, .DepthWrite = false}, m_GlobalRenderPass);
+        SetPipeline({.Cull = VK_CULL_MODE_NONE, .DepthTest = false, .DepthWrite = false}, m_ScenePass);
     }
 
     void SkyboxSubpass::OnSwapchainResized()
     {
-        m_GlobalRenderPass = VulkanApp::Get().GetState().m_RenderPass;
         CreateGraphicsPipeline();
         CreateDescriptorSets();
     }

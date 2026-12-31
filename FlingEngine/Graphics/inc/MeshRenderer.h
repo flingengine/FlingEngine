@@ -32,5 +32,8 @@ namespace Fling
 
         /** The material, relative to the assets folder. Empty uses the default material. */
         String Material;
+
+        /** The mesh blocks light: it throws shadows */
+        bool CastShadows = true;
     };
 } // namespace Fling

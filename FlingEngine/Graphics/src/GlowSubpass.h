@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Shaders/Glow/composite.h"
+#include "ShaderBindings.h"
 #include "Shaders/Glow/glow_down.h"
 #include "Shaders/Glow/glow_up.h"
 #include "Subpass.h"
@@ -10,30 +10,40 @@
 
 namespace Fling
 {
-    class FirstPersonCamera;
+    class ForwardPass;
     class OffscreenSubpass;
 
     /**
-     * The glow (bloom) around emissive surfaces: the light that a surface gives as SurfaceOutput.Emissive spreads over
-     * the pixels around it. See Skills/shaders.md.
+     * The glow (bloom) around emissive surfaces and particles: the light that they give by themselves spreads over
+     * the pixels around them. See Skills/shaders.md.
      *
      * Two compute shaders blur the emissive image of the G-buffer: down to ever smaller images, then up again, adding
-     * them. That is recorded in a command buffer of its own, which runs after the G-buffer and before the frame. Then
-     * one full screen triangle puts the result over the lit picture.
+     * them. The tone map pass (TonemapPass) adds the result to the lit picture, in linear light.
      *
-     * A frame with no emissive surface, or with VulkanApp::SetGlowStrength(0), records nothing.
+     * A frame with nothing emissive, or with VulkanApp::SetGlowStrength(0), records nothing.
      */
     class GlowSubpass : public Subpass
     {
     public:
-        /** @param t_Offscreen  Has the emissive image. It must be before this pass in the pipeline. */
+        /**
+         * @param t_Offscreen  Has the emissive image. It must be before this pass in the pipeline.
+         * @param t_Forward    Adds the light of the particles to the emissive image. It must be before this pass too
+         * @param t_Program    The compute program that makes the smaller images
+         */
         GlowSubpass(const LogicalDevice* t_Dev,
                     const Swapchain* t_Swap,
-                    VkRenderPass t_GlobalRenderPass,
-                    const FirstPersonCamera* t_Cam,
-                    OffscreenSubpass* t_Offscreen,
+                    const OffscreenSubpass* t_Offscreen,
+                    const ForwardPass* t_Forward,
                     std::shared_ptr<ShaderProgram> t_Program);
         ~GlowSubpass() override;
+
+        /** The blurred light. In the layout GENERAL */
+        SampledRef GetResult() const { return SampledRef(m_Sampler, m_Levels[0], VK_IMAGE_LAYOUT_GENERAL); }
+
+        /** What the result is multiplied by in this frame: 0 when there is no glow */
+        float GetScale() const { return m_Scale; }
+
+        RenderStage Stage() const override { return RenderStage::Post; }
 
         void Draw(CommandBuffer& t_CmdBuf,
                   uint32 t_ActiveFrameInFlight,
@@ -45,11 +55,6 @@ namespace Fling
         void CreateGraphicsPipeline() override;
         void CreateDescriptorSets() override;
         void OnSwapchainResized() override;
-
-        void GatherPresentDependencies(std::vector<CommandBuffer*>& t_CmdBuffs,
-                                       std::vector<VkSemaphore>& t_Deps,
-                                       uint32 t_ActiveFrameIndex,
-                                       uint32 t_CurrentFrameInFlight) override;
 
         void GatherPrograms(std::vector<const ProgramDesc*>& t_Out) const override;
         bool OnProgramCompiled(const CompiledProgram& t_Program, String& t_OutError) override;
@@ -70,9 +75,8 @@ namespace Fling
         void RecordBlur(CommandBuffer& t_CmdBuf) const;
         void Dispatch(VkCommandBuffer t_Cmd, const Step& t_Step, size_t t_Level) const;
 
-        VkRenderPass m_GlobalRenderPass;
-        const FirstPersonCamera* m_Camera;
-        OffscreenSubpass* m_Offscreen;
+        const OffscreenSubpass* m_Offscreen;
+        const ForwardPass* m_Forward;
 
         Step m_Down;
         Step m_Up;
@@ -87,12 +91,7 @@ namespace Fling
         std::vector<VkExtent2D> m_Sizes;
         VkSampler m_Sampler = VK_NULL_HANDLE;
 
-        VkDescriptorSet m_Set = VK_NULL_HANDLE;
-
-        VkCommandPool m_CommandPool = VK_NULL_HANDLE;
-        /** One for each frame slot */
-        std::vector<std::unique_ptr<CommandBuffer>> m_BlurCmdBufs;
-        /** True when this frame recorded its blur */
-        bool m_Recorded = false;
+        /** @see GetScale */
+        float m_Scale = 0.0f;
     };
 } // namespace Fling
