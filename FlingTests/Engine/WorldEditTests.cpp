@@ -2,6 +2,7 @@
 #include "Components/EntityGuid.h"
 #include "Components/Name.hpp"
 #include "Components/Transform.h"
+#include "DevTools/DevTools.h"
 #include "Ecs/WorldEdit.h"
 #include "HierarchyUtil.h"
 #include "ThreadedWorldHarness.h"
@@ -260,12 +261,14 @@ TEST_CASE("World edits are recorded with their tick, and a replay makes them aga
         ThreadedWorldHarness Harness({.Mode = RecordMode, .RecordTo = Path});
         const auto Request = [&](const char* t_Text, const bool t_Valid = true)
         {
-            Harness.GetWorld().RequestEdit(Json::Parse(t_Text),
-                                           [&, t_Valid](const WorldEditResult& t_Result)
-                                           {
-                                               // The tick thread calls this while this thread waits in StepTicks
-                                               Ticks.push_back(t_Result.Ok == t_Valid ? t_Result.Tick : 0);
-                                           });
+            Harness.GetWorld().GetDevTools().RequestEdit(Json::Parse(t_Text),
+                                                         [&, t_Valid](const WorldEditResult& t_Result)
+                                                         {
+                                                             // The tick thread calls this while this thread waits in
+                                                             // StepTicks
+                                                             Ticks.push_back(t_Result.Ok == t_Valid ? t_Result.Tick
+                                                                                                    : 0);
+                                                         });
         };
         // One tick in each wake: a wake with too many ticks drops some
         const auto Step = [&](const int t_Ticks)
@@ -276,7 +279,7 @@ TEST_CASE("World edits are recorded with their tick, and a replay makes them aga
             }
         };
         // On a slow computer too, the edits that are made together are for the same tick
-        Harness.GetWorld().SetRequestTime(std::numeric_limits<int64>::max());
+        Harness.GetWorld().GetDevTools().SetRequestTime(std::numeric_limits<int64>::max());
         Harness.StartPlay();
         Request(R"({"op":"spawn","name":"Cone","components":{"Transform":{"position":[1,2,3]}}})");
         Step(20);
@@ -349,8 +352,9 @@ TEST_CASE("World edits and reads that no tick can serve are answered", "[worlded
     std::vector<String> Errors;
     const auto Request = [&]()
     {
-        Harness.GetWorld().RequestEdit(Json::Parse(R"({"op":"spawn"})"),
-                                       [&](const WorldEditResult& t_Result) { Errors.push_back(t_Result.Error); });
+        Harness.GetWorld().GetDevTools().RequestEdit(Json::Parse(R"({"op":"spawn"})"),
+                                                     [&](const WorldEditResult& t_Result)
+                                                     { Errors.push_back(t_Result.Error); });
     };
     Request();
     Harness.StepFrame();
@@ -368,7 +372,7 @@ TEST_CASE("World edits and reads that no tick can serve are answered", "[worlded
 
     Request();
     bool bRead = false;
-    Harness.GetWorld().RequestRead([&](const WorldView&) { bRead = true; });
+    Harness.GetWorld().GetDevTools().RequestRead([&](const WorldView&) { bRead = true; });
     Harness.GetWorld().Shutdown();
     REQUIRE(Errors.size() == 3);
     CHECK_THAT(Errors[2], ContainsSubstring("closing"));
@@ -384,11 +388,11 @@ TEST_CASE("A flood of reads and edits is spread over the ticks", "[worldedit][th
     Harness.StepTicks(1);
 
     // With no time each wake runs one read, and each tick makes one edit
-    Harness.GetWorld().SetRequestTime(0);
+    Harness.GetWorld().GetDevTools().SetRequestTime(0);
     int Reads = 0;
     for (int i = 0; i < 3; ++i)
     {
-        Harness.GetWorld().RequestRead([&](const WorldView&) { ++Reads; });
+        Harness.GetWorld().GetDevTools().RequestRead([&](const WorldView&) { ++Reads; });
     }
     for (int i = 1; i <= 3; ++i)
     {
@@ -401,8 +405,8 @@ TEST_CASE("A flood of reads and edits is spread over the ticks", "[worldedit][th
     {
         for (int i = 0; i < t_Count; ++i)
         {
-            Harness.GetWorld().RequestEdit(Json::Parse(R"({"op":"spawn"})"),
-                                           [&](const WorldEditResult& t_Result) { Edits.push_back(t_Result); });
+            Harness.GetWorld().GetDevTools().RequestEdit(
+                Json::Parse(R"({"op":"spawn"})"), [&](const WorldEditResult& t_Result) { Edits.push_back(t_Result); });
         }
     };
     Request(3);
@@ -414,7 +418,7 @@ TEST_CASE("A flood of reads and edits is spread over the ticks", "[worldedit][th
     }
 
     // With enough time one tick makes them all, in order
-    Harness.GetWorld().SetRequestTime(std::numeric_limits<int64>::max());
+    Harness.GetWorld().GetDevTools().SetRequestTime(std::numeric_limits<int64>::max());
     Request(150);
     Harness.StepTicks(1);
     REQUIRE(Edits.size() == 153);
@@ -424,7 +428,7 @@ TEST_CASE("A flood of reads and edits is spread over the ticks", "[worldedit][th
                            [](const WorldEditResult& a, const WorldEditResult& b) { return a.Target < b.Target; }));
 
     // Those that no tick took are answered when play stops
-    Harness.GetWorld().SetRequestTime(0);
+    Harness.GetWorld().GetDevTools().SetRequestTime(0);
     Request(5);
     Harness.StepTicks(1);
     Harness.StopPlay();

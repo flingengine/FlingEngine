@@ -7,6 +7,7 @@
 #include "Strings/String.h"
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -26,10 +27,15 @@ namespace Fling
 #if WITH_DEV_TOOLS
     /** @see ModuleRegistration::OnEdited */
     using ComponentEditedFn = std::function<void(EntityStorage&, Entity, const TypeDesc&)>;
+
+    class DevTool;
+
+    /** Makes one instance of a tool for a world. @see ModuleRegistration::DevTool */
+    using DevToolFactory = std::function<std::unique_ptr<DevTool>()>;
 #endif
 
     /**
-     * What each module adds to a world: its component types and its systems. Each
+     * What each module adds to a world: its component types, its systems and its dev tools. Each
      * module has one `void Register<Module>(ModuleRegistration&)` function, and that
      * function is the module's table of contents, with one line per feature.
      *
@@ -99,6 +105,22 @@ namespace Fling
         void OnEdited(ComponentEditedFn t_Fn) { m_OnEdited.push_back(std::move(t_Fn)); }
 
         const std::vector<ComponentEditedFn>& EditedFunctions() const { return m_OnEdited; }
+
+        /**
+         * Adds one instance of the tool T (DevTools/DevTool.h) to the world. The tools are made in this
+         * order, after all modules and the game have registered.
+         */
+        template <typename T>
+        void DevTool()
+        {
+            static_assert(std::is_base_of_v<::Fling::DevTool, T>, "A dev tool derives from Fling::DevTool.");
+            DevTool([]() { return std::make_unique<T>(); });
+        }
+
+        /** As above, for a tool whose constructor needs something from the game. */
+        void DevTool(DevToolFactory t_Factory) { m_DevTools.push_back(std::move(t_Factory)); }
+
+        const std::vector<DevToolFactory>& DevTools() const { return m_DevTools; }
 #endif
 
         const std::vector<TypeDesc>& Types() const { return m_Types; }
@@ -220,6 +242,7 @@ namespace Fling
         std::vector<String> m_Errors;
 #if WITH_DEV_TOOLS
         std::vector<ComponentEditedFn> m_OnEdited;
+        std::vector<DevToolFactory> m_DevTools;
 #endif
     };
 } // namespace Fling

@@ -25,7 +25,7 @@ namespace Fling::RemoteProtocol
     /** How deep the lists and objects of a request may nest. */
     inline constexpr uint32 MaxDepth = 64;
 
-    /** The error codes: the ones of JSON-RPC, then our own. */
+    /** The error codes: the ones of JSON-RPC, then our own. A command gives a DevError, which has the same numbers. */
     enum ErrorCode : int32
     {
         ParseError = -32700,

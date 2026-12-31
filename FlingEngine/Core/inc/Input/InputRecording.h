@@ -36,7 +36,7 @@ namespace Fling
         InputMessage Message;
     };
 
-    /** A change to the world from outside the simulation (World::RequestEdit), for one tick. */
+    /** A change to the world from outside the simulation (DevTools::RequestEdit), for one tick. */
     struct InputRecordedEdit
     {
         /** The tick it was made before, as an index into InputRecording::TickCuts: 0 is the first recorded tick. */

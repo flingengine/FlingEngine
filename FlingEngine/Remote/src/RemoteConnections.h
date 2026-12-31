@@ -1,8 +1,8 @@
 #pragma once
 
+#include "DevTools/DevCommands.h"
 #include "FlingTypes.h"
 #include "Json.h"
-#include "RemoteCommands.h"
 #include "RemoteProtocol.h"
 #include "Socket.h"
 #include "Strings/String.h"
@@ -22,9 +22,9 @@ namespace Fling
     /** A request that passed all the checks, for the main thread. */
     struct RemoteRequest
     {
-        const RemoteCommand* Command = nullptr;
+        const DevCommand* Command = nullptr;
         Json Params;
-        RemoteReply Reply;
+        DevReply Reply;
     };
 
     /**
@@ -35,7 +35,7 @@ namespace Fling
     {
     public:
         /** @param t_Commands  Must not change while this exists: the thread checks the requests against it. */
-        RemoteConnections(Socket t_Listener, String t_Token, const RemoteCommands& t_Commands);
+        RemoteConnections(Socket t_Listener, String t_Token, const DevCommands& t_Commands);
 
         RemoteConnections(const RemoteConnections&) = delete;
         RemoteConnections& operator=(const RemoteConnections&) = delete;
@@ -106,7 +106,7 @@ namespace Fling
 
         Socket m_Listener;
         const String m_Token;
-        const RemoteCommands& m_Commands;
+        const DevCommands& m_Commands;
         /** After a failed accept, such as no more file handles: do not try again before this. */
         Clock::time_point m_AcceptAfter{};
         std::vector<Client> m_Clients;

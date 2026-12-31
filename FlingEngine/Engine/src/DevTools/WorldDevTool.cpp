@@ -1,18 +1,19 @@
 #include "Components/Name.hpp"
 #include "Components/Transform.h"
+#include "DevTools/DevTools.h"
 #include "Ecs/EntitySearch.h"
+#include "Ecs/TypeRegistry.h"
 #include "Ecs/WorldEdit.h"
 #include "ExecMode.h"
 #include "MathUtils.h"
-#include "RemoteCommands.h"
-#include "World.h"
-#include "WorldCommands.h"
+#include "WorldDevTool.h"
 
 #include <algorithm>
 #include <limits>
 #include <utility>
 #include <vector>
 
+#if WITH_DEV_TOOLS
 namespace Fling
 {
     namespace
@@ -23,13 +24,13 @@ namespace Fling
         /** The most that one request can list. The ticks wait while a list is made, so a client asks for pages. */
         constexpr uint64 MaxLimit = 200;
 
-        const RemoteParam EntityParam{.Name = "entity",
-                                      .Kind = RemoteParamKind::Text,
-                                      .Required = true,
-                                      .Description = "a handle such as 12:0 (from \"entities\"), or a name"};
+        const DevParam EntityParam{.Name = "entity",
+                                   .Kind = DevParamKind::Text,
+                                   .Required = true,
+                                   .Description = "a handle such as 12:0 (from \"entities\"), or a name"};
 
-        const RemoteParam OnlyParam{.Name = "only",
-                                    .Description = "every field of these components, and no others: a comma list"};
+        const DevParam OnlyParam{.Name = "only",
+                                 .Description = "every field of these components, and no others: a comma list"};
 
         StringView FieldKindName(const FieldKind t_Kind)
         {
@@ -140,7 +141,7 @@ namespace Fling
             return Out;
         }
 
-        void AnswerWithTick(const WorldView& t_View, Json t_Result, const RemoteReply& t_Reply)
+        void AnswerWithTick(const WorldView& t_View, Json t_Result, const DevReply& t_Reply)
         {
             t_Result.SetUInt64("tick", t_View.Tick);
             t_Reply.Result(std::move(t_Result));
@@ -180,7 +181,7 @@ namespace Fling
             return Out;
         }
 
-        void ListEntities(const WorldView& t_View, const Json& t_Params, const RemoteReply& t_Reply)
+        void ListEntities(const WorldView& t_View, const Json& t_Params, const DevReply& t_Reply)
         {
             EntitySearch Search;
             Search.NamePart = t_Params.GetString("name");
@@ -199,7 +200,7 @@ namespace Fling
             }
             if (!Error.empty())
             {
-                t_Reply.Error(RemoteProtocol::InvalidParams, Error);
+                t_Reply.Error(DevError::InvalidParams, Error);
                 return;
             }
 
@@ -233,7 +234,7 @@ namespace Fling
             AnswerWithTick(t_View, std::move(Out), t_Reply);
         }
 
-        void GetEntity(const WorldView& t_View, const Json& t_Params, const RemoteReply& t_Reply)
+        void GetEntity(const WorldView& t_View, const Json& t_Params, const DevReply& t_Reply)
         {
             std::vector<const TypeDesc*> Types;
             String Error = ParseTypes(t_View, t_Params.GetString("only"), Types);
@@ -244,7 +245,7 @@ namespace Fling
             }
             if (!Error.empty())
             {
-                t_Reply.Error(RemoteProtocol::InvalidParams, Error);
+                t_Reply.Error(DevError::InvalidParams, Error);
                 return;
             }
             if (Types.empty())
@@ -257,16 +258,16 @@ namespace Fling
         }
 
         /** Send an edit to the world, and answer when a tick has made it. */
-        void Edit(World& t_World, const Json& t_Edit, const RemoteReply& t_Reply)
+        void Edit(DevTools& t_Tools, const Json& t_Edit, const DevReply& t_Reply)
         {
-            t_World.RequestEdit(t_Edit,
+            t_Tools.RequestEdit(t_Edit,
                                 [t_Reply](const WorldEditResult& t_Result)
                                 {
                                     if (!t_Result.Ok)
                                     {
                                         // Tick 0: no tick looked at it, because the game cannot take edits now
-                                        t_Reply.Error(t_Result.Tick == 0 ? RemoteProtocol::NotPossible
-                                                                         : RemoteProtocol::InvalidParams,
+                                        t_Reply.Error(t_Result.Tick == 0 ? DevError::NotPossible
+                                                                         : DevError::InvalidParams,
                                                       t_Result.Error);
                                         return;
                                     }
@@ -302,7 +303,7 @@ namespace Fling
             return Out;
         }
 
-        void Spawn(World& t_World, const Json& t_Params, const RemoteReply& t_Reply)
+        void Spawn(DevTools& t_Tools, const Json& t_Params, const DevReply& t_Reply)
         {
             Json Request = MakeEdit("spawn", t_Params);
             if (t_Params.Contains("name"))
@@ -317,16 +318,16 @@ namespace Fling
                 Components.Set("Transform", Place);
             }
             Request.Set("components", Components);
-            Edit(t_World, Request, t_Reply);
+            Edit(t_Tools, Request, t_Reply);
         }
 
-        void SetFields(World& t_World, const Json& t_Params, const RemoteReply& t_Reply)
+        void SetFields(DevTools& t_Tools, const Json& t_Params, const DevReply& t_Reply)
         {
             const bool bOneField = t_Params.Contains("field") && t_Params.Contains("value");
             if (bOneField == t_Params.Contains("components") ||
                 t_Params.Contains("field") != t_Params.Contains("value"))
             {
-                t_Reply.Error(RemoteProtocol::InvalidParams,
+                t_Reply.Error(DevError::InvalidParams,
                               "set needs \"field\" and \"value\", or \"components\" for more than one field");
                 return;
             }
@@ -337,7 +338,7 @@ namespace Fling
                 const size_t Dot = Path.find('.');
                 if (Dot == String::npos)
                 {
-                    t_Reply.Error(RemoteProtocol::InvalidParams,
+                    t_Reply.Error(DevError::InvalidParams,
                                   "\"field\" must be <component>.<field>, for example Transform.position, not '" +
                                       Path + "'");
                     return;
@@ -349,141 +350,141 @@ namespace Fling
             }
             Json Request = MakeEdit("set", t_Params);
             Request.Set("components", Components);
-            Edit(t_World, Request, t_Reply);
+            Edit(t_Tools, Request, t_Reply);
         }
     } // namespace
 
-    void RegisterWorldCommands(RemoteCommands& t_Commands, World& t_World)
+    void WorldDevTool::Register(DevTools& t_Tools)
     {
-        t_Commands.Add({.Name = "status",
-                        .Description = "Is the game playing or paused, its tick, its rate and how many entities it has",
-                        .Params = {},
-                        .Run = [&t_World](const Json&, const RemoteReply& t_Reply)
-                        {
-                            Json Out = Json::Object();
-                            Out.Set("exec", StringView(ExecModeName(t_World.GetExecMode())));
-                            Out.SetUInt64("simHz", t_World.GetSimHz());
-                            t_World.RequestRead(
-                                [Out, t_Reply](const WorldView& t_View)
-                                {
-                                    Json Result = Out;
-                                    Result.Set("playing", t_View.IsPlaying);
-                                    Result.Set("paused", t_View.IsPaused);
-                                    Result.SetUInt64("entityCount", t_View.Storage.EntityCount());
-                                    AnswerWithTick(t_View, Result, t_Reply);
-                                });
-                        }});
+        DevCommands& Commands = t_Tools.Commands();
+        Commands.Add({.Name = "status",
+                      .Description = "Is the game playing or paused, its tick, its rate and how many entities it has",
+                      .Params = {},
+                      .Run = [&t_Tools](const Json&, const DevReply& t_Reply)
+                      {
+                          t_Tools.RequestRead(
+                              [t_Reply](const WorldView& t_View)
+                              {
+                                  Json Result = Json::Object();
+                                  Result.Set("exec", StringView(ExecModeName(t_View.Exec)));
+                                  Result.SetUInt64("simHz", t_View.SimHz);
+                                  Result.Set("playing", t_View.IsPlaying);
+                                  Result.Set("paused", t_View.IsPaused);
+                                  Result.SetUInt64("entityCount", t_View.Storage.EntityCount());
+                                  AnswerWithTick(t_View, Result, t_Reply);
+                              });
+                      }});
 
-        t_Commands.Add({.Name = "types",
-                        .Description = "The component types: their fields, the kind and the valid range of each",
-                        .Params = {{.Name = "type", .Description = "only this component type"}},
-                        .Run = [&t_World](const Json& t_Params, const RemoteReply& t_Reply)
-                        {
-                            const String Only = t_Params.GetString("type");
-                            Json List = Json::Array();
-                            bool bFound = false;
-                            // World::Init makes the types, and nothing changes them after it
-                            for (const TypeDesc& Type : t_World.GetTypes().All())
-                            {
-                                const bool bCanEdit = !Type.IsSingleton() && !Type.Transient;
-                                if (Only.empty() ? bCanEdit : Type.Name == Only)
-                                {
-                                    List.PushBack(DescribeType(Type));
-                                    bFound = true;
-                                }
-                            }
-                            if (!bFound && !Only.empty())
-                            {
-                                t_Reply.Error(RemoteProtocol::InvalidParams,
-                                              "there is no component type '" + Only +
-                                                  "'. Call \"types\" with no parameter for the list");
-                                return;
-                            }
-                            Json Out = Json::Object();
-                            Out.Set("types", List);
-                            t_Reply.Result(std::move(Out));
-                        }});
+        Commands.Add({.Name = "types",
+                      .Description = "The component types: their fields, the kind and the valid range of each",
+                      .Params = {{.Name = "type", .Description = "only this component type"}},
+                      .Run = [&t_Tools](const Json& t_Params, const DevReply& t_Reply)
+                      {
+                          const String Only = t_Params.GetString("type");
+                          Json List = Json::Array();
+                          bool bFound = false;
+                          // Nothing changes the types after World::Init
+                          for (const TypeDesc& Type : t_Tools.GetTypes().All())
+                          {
+                              const bool bCanEdit = !Type.IsSingleton() && !Type.Transient;
+                              if (Only.empty() ? bCanEdit : Type.Name == Only)
+                              {
+                                  List.PushBack(DescribeType(Type));
+                                  bFound = true;
+                              }
+                          }
+                          if (!bFound && !Only.empty())
+                          {
+                              t_Reply.Error(DevError::InvalidParams,
+                                            "there is no component type '" + Only +
+                                                "'. Call \"types\" with no parameter for the list");
+                              return;
+                          }
+                          Json Out = Json::Object();
+                          Out.Set("types", List);
+                          t_Reply.Result(std::move(Out));
+                      }});
 
-        t_Commands.Add(
+        Commands.Add(
             {.Name = "entities",
              .Description = "List the entities: handle, name, components and Transform",
              .Params = {{.Name = "name", .Description = "only names that have this text in them"},
                         {.Name = "with", .Description = "only entities with these components, a comma list"},
                         {.Name = "limit",
-                         .Kind = RemoteParamKind::Count,
+                         .Kind = DevParamKind::Count,
                          .Description = "at most this many (100, up to 200)"},
-                        {.Name = "skip", .Kind = RemoteParamKind::Count, .Description = "leave out the first ones"},
+                        {.Name = "skip", .Kind = DevParamKind::Count, .Description = "leave out the first ones"},
                         OnlyParam},
-             .Run = [&t_World](const Json& t_Params, const RemoteReply& t_Reply)
+             .Run = [&t_Tools](const Json& t_Params, const DevReply& t_Reply)
              {
-                 t_World.RequestRead([t_Params, t_Reply](const WorldView& t_View)
+                 t_Tools.RequestRead([t_Params, t_Reply](const WorldView& t_View)
                                      { ListEntities(t_View, t_Params, t_Reply); });
              }});
 
-        t_Commands.Add({.Name = "get",
-                        .Description = "Every component of one entity, with every field",
-                        .Params = {EntityParam, OnlyParam},
-                        .Run = [&t_World](const Json& t_Params, const RemoteReply& t_Reply)
-                        {
-                            t_World.RequestRead([t_Params, t_Reply](const WorldView& t_View)
-                                                { GetEntity(t_View, t_Params, t_Reply); });
-                        }});
+        Commands.Add({.Name = "get",
+                      .Description = "Every component of one entity, with every field",
+                      .Params = {EntityParam, OnlyParam},
+                      .Run = [&t_Tools](const Json& t_Params, const DevReply& t_Reply)
+                      {
+                          t_Tools.RequestRead([t_Params, t_Reply](const WorldView& t_View)
+                                              { GetEntity(t_View, t_Params, t_Reply); });
+                      }});
 
-        t_Commands.Add({.Name = "spawn",
-                        .Description = "Make an entity. Components that the given ones need are added too",
-                        .Params = {{.Name = "name", .Description = "the name of the entity"},
-                                   {.Name = "position", .Kind = RemoteParamKind::Numbers, .Description = "x,y,z"},
-                                   {.Name = "components",
-                                    .Kind = RemoteParamKind::Object,
-                                    .Description = "for example {\"MeshRenderer\":{\"mesh\":\"Models/sphere.obj\"}}"}},
-                        .Run = [&t_World](const Json& t_Params, const RemoteReply& t_Reply)
-                        {
-                            Spawn(t_World, t_Params, t_Reply);
-                        }});
+        Commands.Add({.Name = "spawn",
+                      .Description = "Make an entity. Components that the given ones need are added too",
+                      .Params = {{.Name = "name", .Description = "the name of the entity"},
+                                 {.Name = "position", .Kind = DevParamKind::Numbers, .Description = "x,y,z"},
+                                 {.Name = "components",
+                                  .Kind = DevParamKind::Object,
+                                  .Description = "for example {\"MeshRenderer\":{\"mesh\":\"Models/sphere.obj\"}}"}},
+                      .Run = [&t_Tools](const Json& t_Params, const DevReply& t_Reply)
+                      {
+                          Spawn(t_Tools, t_Params, t_Reply);
+                      }});
 
-        t_Commands.Add({.Name = "move",
-                        .Description = "Change the Transform of an entity (relative to its parent, if it has one)",
-                        .Params = {EntityParam,
-                                   {.Name = "position", .Kind = RemoteParamKind::Numbers, .Description = "x,y,z"},
-                                   {.Name = "rotation",
-                                    .Kind = RemoteParamKind::Numbers,
-                                    .Description = "a quaternion x,y,z,w of length 1"},
-                                   {.Name = "scale", .Kind = RemoteParamKind::Numbers, .Description = "x,y,z"}},
-                        .Run = [&t_World](const Json& t_Params, const RemoteReply& t_Reply)
-                        {
-                            const Json Place = TransformFrom(t_Params);
-                            if (Place.Size() == 0)
-                            {
-                                t_Reply.Error(RemoteProtocol::InvalidParams,
-                                              "move needs a position, a rotation or a scale");
-                                return;
-                            }
-                            Json Components = Json::Object();
-                            Components.Set("Transform", Place);
-                            Json Request = MakeEdit("set", t_Params);
-                            Request.Set("components", Components);
-                            Edit(t_World, Request, t_Reply);
-                        }});
+        Commands.Add({.Name = "move",
+                      .Description = "Change the Transform of an entity (relative to its parent, if it has one)",
+                      .Params = {EntityParam,
+                                 {.Name = "position", .Kind = DevParamKind::Numbers, .Description = "x,y,z"},
+                                 {.Name = "rotation",
+                                  .Kind = DevParamKind::Numbers,
+                                  .Description = "a quaternion x,y,z,w of length 1"},
+                                 {.Name = "scale", .Kind = DevParamKind::Numbers, .Description = "x,y,z"}},
+                      .Run = [&t_Tools](const Json& t_Params, const DevReply& t_Reply)
+                      {
+                          const Json Place = TransformFrom(t_Params);
+                          if (Place.Size() == 0)
+                          {
+                              t_Reply.Error(DevError::InvalidParams, "move needs a position, a rotation or a scale");
+                              return;
+                          }
+                          Json Components = Json::Object();
+                          Components.Set("Transform", Place);
+                          Json Request = MakeEdit("set", t_Params);
+                          Request.Set("components", Components);
+                          Edit(t_Tools, Request, t_Reply);
+                      }});
 
-        t_Commands.Add({.Name = "set",
-                        .Description = "Set one field of a component, or several with --components",
-                        .Params = {EntityParam,
-                                   {.Name = "field", .Description = "<component>.<field>, for example RigidBody.mass"},
-                                   {.Name = "value", .Kind = RemoteParamKind::Any, .Description = "the new value"},
-                                   {.Name = "components",
-                                    .Kind = RemoteParamKind::Object,
-                                    .Description = "for example {\"RigidBody\":{\"mass\":2,\"friction\":1}}"}},
-                        .Run = [&t_World](const Json& t_Params, const RemoteReply& t_Reply)
-                        {
-                            SetFields(t_World, t_Params, t_Reply);
-                        }});
+        Commands.Add({.Name = "set",
+                      .Description = "Set one field of a component, or several with --components",
+                      .Params = {EntityParam,
+                                 {.Name = "field", .Description = "<component>.<field>, for example RigidBody.mass"},
+                                 {.Name = "value", .Kind = DevParamKind::Any, .Description = "the new value"},
+                                 {.Name = "components",
+                                  .Kind = DevParamKind::Object,
+                                  .Description = "for example {\"RigidBody\":{\"mass\":2,\"friction\":1}}"}},
+                      .Run = [&t_Tools](const Json& t_Params, const DevReply& t_Reply)
+                      {
+                          SetFields(t_Tools, t_Params, t_Reply);
+                      }});
 
-        t_Commands.Add({.Name = "destroy",
-                        .Description = "Destroy an entity and its children",
-                        .Params = {EntityParam},
-                        .Run = [&t_World](const Json& t_Params, const RemoteReply& t_Reply)
-                        {
-                            Edit(t_World, MakeEdit("destroy", t_Params), t_Reply);
-                        }});
+        Commands.Add({.Name = "destroy",
+                      .Description = "Destroy an entity and its children",
+                      .Params = {EntityParam},
+                      .Run = [&t_Tools](const Json& t_Params, const DevReply& t_Reply)
+                      {
+                          Edit(t_Tools, MakeEdit("destroy", t_Params), t_Reply);
+                      }});
     }
 } // namespace Fling
+#endif // WITH_DEV_TOOLS

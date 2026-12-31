@@ -9,7 +9,9 @@
 
 namespace Fling
 {
-    RemoteServer::RemoteServer() = default;
+    RemoteServer::RemoteServer(const DevCommands& t_Commands) : m_Commands(t_Commands)
+    {
+    }
 
     RemoteServer::~RemoteServer()
     {

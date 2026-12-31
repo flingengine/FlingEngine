@@ -9,7 +9,6 @@
 #include "Ecs/SystemRegistry.h"
 #include "Ecs/SystemRunner.h"
 #include "Ecs/TypeRegistry.h"
-#include "Ecs/WorldEdit.h"
 #include "ExecMode.h"
 #include "FlingTypes.h"
 #include "Game.h"
@@ -27,7 +26,6 @@
 #include <atomic>
 #include <cassert>
 #include <chrono>
-#include <deque>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -43,18 +41,8 @@ namespace Fling
     class PublishChannel;
 
 #if WITH_DEV_TOOLS
-    /** The simulation between two ticks, for World::RequestRead. */
-    struct WorldView
-    {
-        const EntityStorage& Storage;
-        const TypeRegistry& Types;
-
-        /** The last tick that ran. */
-        uint64 Tick = 0;
-
-        bool IsPlaying = false;
-        bool IsPaused = false;
-    };
+    class DevTools;
+    struct WorldView;
 #endif
 
     /**
@@ -281,41 +269,8 @@ namespace Fling
         uint32 GetSimHz() const { return m_SimHz.load(std::memory_order_acquire); }
 
 #if WITH_DEV_TOOLS
-        /**
-         * Read the simulation from outside it: t_Read runs once between two ticks, at the next
-         * wake, on the thread that runs the ticks (the game thread in Threaded play). It works
-         * in Edit, in play and while the ticks are paused. The ticks wait for it, so it must be
-         * short. When many reads wait, some of them run at a later wake (SetRequestTime). It must
-         * not change anything. If the world shuts down first, it is destroyed
-         * and never called.
-         */
-        void RequestRead(std::function<void(const WorldView&)> t_Read);
-
-        /**
-         * Change the simulation from outside it (Ecs/WorldEdit.h has the format of an edit). The
-         * edit is made right before the next tick runs, so the tick sees all of it, and an input
-         * recording keeps it with the tick. A replay makes it again before the same tick. When
-         * many edits wait, the next ticks make some of them (SetRequestTime), in order.
-         *
-         * It works only in play and while the ticks run: the ticks of Edit and of a pause would
-         * not show it, and a stop of play puts the entities back as they were.
-         *
-         * @param t_OnDone  Called once, on the thread that runs the ticks or on this one
-         */
-        void RequestEdit(Json t_Edit, std::function<void(const WorldEditResult&)> t_OnDone);
-
-        /** @see SetRequestTime */
-        static constexpr int64 DefaultRequestTimeNs = 1'000'000;
-
-        /**
-         * Any thread: a wake starts no new read (RequestRead) after this time, and a tick starts no
-         * new edit (RequestEdit), so that a client that asks for a lot does not make the ticks late. One of
-         * each always runs, so 0 is one at a time.
-         *
-         * The clock can decide this: a read is not part of the simulation, and a recording has
-         * the tick that each edit was made in, so a replay does not look at the clock.
-         */
-        void SetRequestTime(int64 t_Ns) { m_RequestTimeNs.store(t_Ns, std::memory_order_relaxed); }
+        /** The tools for the people who make the game, and their way to the simulation (DevTools/DevTools.h). */
+        DevTools& GetDevTools() { return *m_DevTools; }
 #endif
 
         /**
@@ -583,39 +538,11 @@ namespace Fling
         bool OnTickDone(uint64 t_Tick);
 
 #if WITH_DEV_TOOLS
-        /** @see SetRequestTime */
-        std::atomic<int64> m_RequestTimeNs{DefaultRequestTimeNs};
+        /** Tick thread: what the dev tools see. */
+        WorldView MakeView() const;
 
-        /** An edit that waits for the next tick. */
-        struct PendingEdit
-        {
-            Json Edit;
-            std::function<void(const WorldEditResult&)> OnDone;
-        };
-
-        /** Tick thread, at the start of a wake: run the waiting reads, and take the edits that came in. */
-        void ServeRequests();
-
-        /** Tick thread, right before a tick: make its edits, from the replay first and then from RequestEdit. */
-        void ApplyEdits(uint64 t_Tick);
-
-        /** Make one edit, and give it to the recording if it changed something. */
-        WorldEditResult ApplyEdit(const Json& t_Edit, uint64 t_Tick);
-
-        /** No tick will make the edits that wait: answer each with the reason. */
-        void RefuseEdits(StringView t_Reason);
-
-        /** Main thread to tick thread: @see RequestRead */
-        ThreadQueue<std::function<void(const WorldView&)>> m_NewReads;
-
-        /** Main thread to tick thread: @see RequestEdit */
-        ThreadQueue<PendingEdit> m_NewEdits;
-
-        /** The reads that had no time in the last wake. As m_WaitingEdits. */
-        std::deque<std::function<void(const WorldView&)>> m_WaitingReads;
-
-        /** The edits for the next ticks. Tick thread, or this thread while no tick thread runs. */
-        std::deque<PendingEdit> m_WaitingEdits;
+        /** @see GetDevTools. Never null. */
+        std::unique_ptr<DevTools> m_DevTools;
 #endif
 
 #if WITH_PROFILER

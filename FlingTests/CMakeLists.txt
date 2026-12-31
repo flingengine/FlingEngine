@@ -101,9 +101,6 @@ catch_discover_tests( SandboxExampleTests
 	WORKING_DIRECTORY "${FLING_ROOT_DIR}"
 )
 fling_add_module_tests( Graphics Fling::ShaderReflect Vulkan::Headers )
-if( TARGET Remote )
-	target_link_libraries( GraphicsTests PRIVATE Fling::Remote )
-endif()
 # These tests also reach private Graphics code that needs no device: the load check of shader programs, the
 # vertex inputs, and the generated headers
 target_include_directories( GraphicsTests PRIVATE $<TARGET_PROPERTY:Graphics,INCLUDE_DIRECTORIES> )

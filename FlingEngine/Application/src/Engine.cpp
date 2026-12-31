@@ -28,8 +28,8 @@
 #include "WithDebugDraw.h"
 
 #if WITH_DEV_TOOLS
+#include "DevTools/DevTools.h"
 #include "RemoteServer.h"
-#include "WorldCommands.h"
 #endif
 
 #include <algorithm>
@@ -816,9 +816,7 @@ namespace Fling
         {
             return ExitCode::Success;
         }
-        m_Remote = std::make_shared<RemoteServer>();
-        RegisterWorldCommands(m_Remote->Commands(), *m_World);
-        RegisterGraphicsCommands(m_Remote->Commands());
+        m_Remote = std::make_shared<RemoteServer>(m_World->GetDevTools().Commands());
         String Error;
         if (!m_Remote->Start(RemoteServerDesc{.Port = *m_Options.RemotePort, .SessionFolder = {}}, Error))
         {

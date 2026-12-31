@@ -14,7 +14,7 @@ endif()
 # Here and not on the command line: cmd.exe reads a | in an argument as a pipe
 set( _pattern_WITH_PROFILER "Fling::[A-Za-z:]*Profil" )
 set( _pattern_WITH_DEBUG_DRAW "Fling::[A-Za-z:]*(DebugDraw|DebugLine|DrawCollidersSystem)" )
-set( _pattern_WITH_DEV_TOOLS "Fling::[A-Za-z:]*(Remote|WorldEdit|FindEntities|RequestRead|RequestEdit)" )
+set( _pattern_WITH_DEV_TOOLS "Fling::[A-Za-z:]*(Remote|WorldEdit|FindEntities|DevTool|DevCommand|DevReply)" )
 if( NOT DEFINED _pattern_${DEFINE} )
 	message( FATAL_ERROR "CheckCompiledOut.cmake has no pattern for ${DEFINE}" )
 endif()

@@ -1,9 +1,10 @@
 #include "FlingTypes.h"
 
 #if WITH_DEV_TOOLS
+#include "DevTools/DevTools.h"
+#include "Ecs/TypeRegistry.h"
+#include "GraphicsDevTool.h"
 #include "Json.h"
-#include "RegisterGraphics.h"
-#include "RemoteCommands.h"
 #include "Screenshot.h"
 
 #include <catch2/catch_all.hpp>
@@ -22,17 +23,22 @@ namespace
         String Error;
     };
 
-    RemoteReply Into(Answer& t_Out)
+    DevReply Into(Answer& t_Out)
     {
-        return RemoteReply([&t_Out](const bool t_Ok, int32, const StringView t_Error, const Json&)
-                           { t_Out = Answer{true, t_Ok, String(t_Error)}; });
+        return DevReply([&t_Out](const bool t_Ok, DevError, const StringView t_Error, const Json&)
+                        { t_Out = Answer{true, t_Ok, String(t_Error)}; });
     }
 } // namespace
 
 TEST_CASE("The renderer's remote commands say when there is no renderer", "[remote]")
 {
-    RemoteCommands Commands;
-    RegisterGraphicsCommands(Commands);
+    const TypeRegistry Types;
+    DevTools Tools(Types, []() {});
+    Tools.CreateTools({[]()
+                       {
+                           return std::make_unique<GraphicsDevTool>();
+                       }});
+    const DevCommands& Commands = Tools.Commands();
 
     Answer Camera;
     Commands.Run("camera", Json(), Into(Camera));

@@ -10,8 +10,8 @@ editor capability or an engine API that a person or a tool can use at run time:
 
 - Put the logic in the module that owns it (Engine, Graphics, Physics), not in an
   editor panel. The panel calls it.
-- Register a remote command that calls the same function, in the same pull
-  request, with a test.
+- Register a command that calls the same function (in a [dev tool](#add-a-command-a-dev-tool)), in the
+  same pull request, with a test.
 - A new component needs no command of its own: the generic commands work on
   every reflected field. Register its fields, with `Range` where there is one.
 - If a command does not make sense (a purely visual panel layout, for example),
@@ -106,7 +106,7 @@ bound what a busy client costs. They do not make it free: each frame and each ti
 - A client that has 32 requests with no answer, or 1 MB of answers that it did not read, must wait:
   the server leaves its next requests in the socket. Nothing is lost.
 - Reads run between two ticks, because only then is the world whole. A wake starts no
-  new read after 1 ms (`World::SetRequestTime`), and the others wait for the next wake.
+  new read after 1 ms (`DevTools::SetRequestTime`), and the others wait for the next wake.
 - A tick starts no new edit after 1 ms, and the next ticks make the others, in order. The clock can
   decide this because a recording has the tick that each edit was made in.
 - `FindEntities` (`Ecs/EntitySearch.h`) reads the storage as an ECS query does: it skips the
@@ -123,8 +123,8 @@ Time on the tick thread for one request, in a Release build:
 | `entities --name <part> --limit 10` | 0.09 ms | 3.7 ms | 60 ms |
 
 A part of a name is the slow one, because it must look at the text of every name. In a big
-world use the exact name or the handle. In a profile capture the scopes are `World.Reads`,
-`World.Edits` and `Frame.Remote`.
+world use the exact name or the handle. In a profile capture the scopes are `DevTools.Reads`,
+`DevTools.Edits`, `DevTools.Tick`, `DevTools.Frame` and `Frame.Remote`.
 
 ### Why an edit is not a system
 
@@ -165,38 +165,63 @@ ports. On Linux only the user can read the session file. On Windows it has the
 rights of its folder. Shipping builds have none of this code
 ([`WITH_DEV_TOOLS`](building.md#define_shipping)): `--remote` exits with code `3`.
 
-## Add a command
+## Add a command: a dev tool
 
-The module that owns the function registers the command. `Remote` depends on Engine
-only, so it knows nothing about your module. See `GraphicsCommands.cpp`:
+A command belongs to a **dev tool**: a class that derives from `DevTool` (`DevTools/DevTool.h`). The engine's
+commands are made this way, and **a game adds its own in the same way**. It needs only the Engine
+module, so it knows nothing about sockets. `Sandbox/Gameplay/src/SandboxDevTool.cpp` is an example
+(`fling look 90,-10`):
 
 ```cpp
-void RegisterGraphicsCommands(RemoteCommands& t_Commands)
+class WaveDevTool final : public DevTool
 {
-    t_Commands.Add({.Name = "camera",
-                    .Description = "Where the camera is, where it looks, and its field of view",
-                    .Params = {},
-                    .Run = [](const Json&, const RemoteReply& t_Reply) { /* t_Reply.Result(...) */ }});
-}
+public:
+    void Register(DevTools& t_Tools) override
+    {
+        t_Tools.Commands().Add({.Name = "wave",
+                                .Description = "Start a wave of enemies",
+                                .Params = {{.Name = "number", .Kind = DevParamKind::Count, .Required = true}},
+                                .Run = [&t_Tools](const Json& t_Params, const DevReply& t_Reply) { /* ... */ }});
+    }
+};
 ```
 
-1. Write `Register<Module>Commands(RemoteCommands&)` in the module, in
-   `#if WITH_DEV_TOOLS`. Link `Fling::Remote` PRIVATE, if the target exists.
-2. Call it from `Engine::StartRemote`.
-3. Add a test that calls `RemoteCommands::Run` with no socket.
+1. Register it next to the components and systems, in the module's register function or in `Game::Register`:
+
+   ```cpp
+   #if WITH_DEV_TOOLS
+       t_Modules.DevTool<WaveDevTool>();
+   #endif
+   ```
+
+   The world makes the instance in `World::Init`. A tool whose constructor needs something gives a function
+   that makes it: `t_Modules.DevTool([this]() { return std::make_unique<WaveDevTool>(m_Waves); });`
+2. Put the files of the tool in `#if WITH_DEV_TOOLS`: shipping builds have no `DevTool`.
+3. Add a test that calls `DevCommands::Run` with no socket (`DevToolsTests.cpp`, `GraphicsDevToolTests.cpp`).
 
 The `fling` tool needs no change: it asks the game for its commands.
 
+A tool can override two more functions:
+
+| Function | When | Thread |
+| --- | --- | --- |
+| `OnFrame()` | Once per frame | Main |
+| `OnTick(const WorldView&)` | After each tick, to watch or to check the simulation. Read only | The one that runs the ticks |
+
+Rules:
+
 - `Run` is called on the main thread, in a frame, with params that are already
   checked against `Params`. Say in the error what is valid.
-- Do not touch the simulation from there. `World::RequestRead` runs a function that
-  reads the world (keep it short, and bound what it returns), and `World::RequestEdit` makes a change between two ticks. Both call
-  back on the thread that runs the ticks.
-- `RemoteReply` can answer later, from any thread. When every copy is gone with no
+- Do not touch the simulation from there. `DevTools::RequestRead` runs a function that
+  reads the world (keep it short, and bound what it returns), and `DevTools::RequestEdit` makes a change
+  between two ticks. Both call back on the thread that runs the ticks. A read can ask for an edit.
+- `DevReply` can answer later, from any thread. When every copy is gone with no
   answer, the client gets an error.
 - A module that keeps something made from a component (a physics body, for example)
   registers `ModuleRegistration::OnEdited`, to drop it when an edit changes the
   component.
+- `World` has one function for all of this, `GetDevTools()`, and shipping builds do not have it. Do not add
+  others: gameplay code uses `World`, and must not find a way around the systems there.
 
 ## Where the code is
 
@@ -204,11 +229,13 @@ The `fling` tool needs no change: it asks the game for its commands.
 | --- | --- |
 | Checks and makes an edit (`ApplyWorldEdit`), handles, component text | `Engine/inc/Ecs/WorldEdit.h` |
 | Finds entities by name and components (`FindEntities`) | `Engine/inc/Ecs/EntitySearch.h` |
-| The point between two ticks (`RequestRead`, `RequestEdit`) | `Engine/inc/World.h` |
-| Server, session, client, world commands | `FlingEngine/Remote/` |
-| `camera`, `screenshot` | `Graphics/src/GraphicsCommands.cpp` |
+| The base class of a tool, the reads and edits between two ticks, the command list | `Engine/inc/DevTools/` |
+| The commands for every world (`status`, `entities`, `set`, ...) | `Engine/src/DevTools/WorldDevTool.cpp` |
+| Server, session, client, protocol | `FlingEngine/Remote/` |
+| `camera`, `screenshot` | `Graphics/src/GraphicsDevTool.cpp` |
 | The tool | `FlingEngine/FlingCli/` |
-| Tests | `FlingTests/Remote/`, `WorldEditTests.cpp`, `PhysicsEditTests.cpp`, `GraphicsCommandsTests.cpp` |
+| A tool of a game (`look`) | `Sandbox/Gameplay/src/SandboxDevTool.cpp` |
+| Tests | `FlingTests/Remote/`, `DevToolsTests.cpp`, `WorldEditTests.cpp`, `PhysicsEditTests.cpp`, `GraphicsDevToolTests.cpp` |
 
 What comes later (edits while paused, edits that stay after Stop, undo, picking):
 [`Plans/live-iteration.md`](../Plans/live-iteration.md).

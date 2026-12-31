@@ -6,6 +6,7 @@
 #include "Components/PendingInput.h"
 #include "Components/Transform.h"
 #include "DebugDraw.h"
+#include "DevTools/WorldDevTool.h"
 #include "Ecs/ModuleRegistration.h"
 #include "Ecs/RegisterEngine.h"
 #include "Systems/TransformSystem.h"
@@ -60,5 +61,9 @@ namespace Fling
 #endif
 
         t_Modules.System<TransformSystem>();
+
+#if WITH_DEV_TOOLS
+        t_Modules.DevTool<WorldDevTool>();
+#endif
     }
 } // namespace Fling

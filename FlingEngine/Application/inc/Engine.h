@@ -135,7 +135,7 @@ namespace Fling
         ExitCode RunFrames();
 
 #if WITH_DEV_TOOLS
-        /** --remote: start the server, with the commands of each module. After World::Init. */
+        /** --remote: start the server, on the commands of the world's dev tools. After World::Init. */
         ExitCode StartRemote();
 
         /** The server of --remote, or null. */

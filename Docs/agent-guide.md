@@ -847,7 +847,8 @@ offscreen and look at a PNG (`--offscreen --screenshot`; a software Vulkan drive
 as llvmpipe is enough): `Skills/testing.md`, "Seeing the game without a window".
 
 To look at and change a game while it runs, start it with `--remote` and use the `fling` CLI:
-`Skills/remote-control.md`. Edits run between two ticks and are in the input recording.
+`Skills/remote-control.md`. Edits run between two ticks and are in the input recording. A
+game adds its own commands with a `DevTool` (`t_Modules.DevTool<MyTool>()` in `Game::Register`).
 
 Test layout (Catch2 3; each executable links only its module):
 

@@ -1,4 +1,5 @@
 #include "Ecs/ModuleRegistration.h"
+#include "GraphicsDevTool.h"
 #include "Lighting/DirectionalLight.hpp"
 #include "Lighting/PointLight.hpp"
 #include "MeshRenderer.h"
@@ -68,5 +69,9 @@ namespace Fling
         t_Modules.Component<RenderSnapshot>();
 
         t_Modules.System<PublishSnapshotSystem>();
+
+#if WITH_DEV_TOOLS
+        t_Modules.DevTool<GraphicsDevTool>();
+#endif
     }
 } // namespace Fling

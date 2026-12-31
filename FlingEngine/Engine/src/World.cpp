@@ -1,5 +1,6 @@
 #include "Components/EntityGuid.h"
 #include "Components/Name.hpp"
+#include "DevTools/DevTools.h"
 #include "Ecs/Schedule.h"
 #include "Ecs/SimTime.h"
 #include "Ecs/StateHash.h"
@@ -131,6 +132,18 @@ namespace Fling
 
     World::World(std::shared_ptr<Fling::Game> t_Game) : m_Game(std::move(t_Game))
     {
+#if WITH_DEV_TOOLS
+        m_DevTools = std::make_unique<DevTools>(m_Types,
+                                                [this]()
+                                                {
+                                                    // A game thread that sleeps in a pause wakes as for a clock
+                                                    // command. The other drivers never sleep
+                                                    if (GameLane* Lane = m_GameLane.load(std::memory_order_acquire))
+                                                    {
+                                                        Lane->OnClockCommand();
+                                                    }
+                                                });
+#endif
     }
 
     World::~World()
@@ -166,6 +179,9 @@ namespace Fling
         }
         m_Types = TypeRegistry::Build(m_Modules);
         m_TypesBuilt = true;
+#if WITH_DEV_TOOLS
+        m_DevTools->CreateTools(m_Modules.DevTools());
+#endif
 
         m_Game->Init(m_Storage);
 
@@ -257,7 +273,7 @@ namespace Fling
                 {
                     t_Out.Clear();
                 }
-                ApplyEdits(m_Runner->TickCount());
+                m_DevTools->BeforeTick(m_Storage, m_Runner->TickCount(), m_TickRole == WorldRole::Play);
             });
 #else
         m_Runner->SetTickInputSource(m_TickInputSource);
@@ -326,9 +342,7 @@ namespace Fling
 
         m_CurrentState = WorldState::ShuttingDown;
 #if WITH_DEV_TOOLS
-        RefuseEdits("the game is closing");
-        m_NewReads.Drain([](std::function<void(const WorldView&)>&) {});
-        m_WaitingReads.clear();
+        m_DevTools->Close();
 #endif
 
         // Systems remove their singletons in reverse schedule order (the frame storage still
@@ -483,7 +497,7 @@ namespace Fling
         F_LOG_TRACE("World: stop play");
         UseEditDriver();
 #if WITH_DEV_TOOLS
-        RefuseEdits("play stopped before the next tick");
+        m_DevTools->RefuseEdits("play stopped before the next tick");
 #endif
 
         // Systems and the game clean up their own state while the entities still exist
@@ -529,6 +543,9 @@ namespace Fling
         {
             return;
         }
+#if WITH_DEV_TOOLS
+        m_DevTools->OnFrame();
+#endif
         m_Driver->OnFrame();
         ApplyTickOutbox();
         RunFrame(RealDelta);
@@ -539,7 +556,7 @@ namespace Fling
         const int64 ClockNs = m_TickClock();
         ApplyClockCommands(WakeTimeFrom(ClockNs));
 #if WITH_DEV_TOOLS
-        ServeRequests();
+        m_DevTools->OnWake(MakeView());
 #endif
         // After the commands: a new rate changes the step and MaxTicksPerWake
         const uint32 Ticks = m_Runner->RunFixedAt(WakeTimeFrom(ClockNs), m_TickRole, TickLimit());
@@ -548,126 +565,22 @@ namespace Fling
         {
             m_RanLastTick.store(true, std::memory_order_release);
 #if WITH_DEV_TOOLS
-            RefuseEdits("the last tick of the run is done");
+            m_DevTools->RefuseEdits("the last tick of the run is done");
 #endif
         }
         return Ticks;
     }
 
 #if WITH_DEV_TOOLS
-    void World::RequestRead(std::function<void(const WorldView&)> t_Read)
+    WorldView World::MakeView() const
     {
-        m_NewReads.Push(std::move(t_Read));
-        if (m_Driver)
-        {
-            // A game thread that sleeps in a pause wakes for a clock command. It looks at the reads too
-            m_Driver->OnClockCommand();
-        }
-    }
-
-    void World::RequestEdit(Json t_Edit, std::function<void(const WorldEditResult&)> t_OnDone)
-    {
-        m_NewEdits.Push(PendingEdit{std::move(t_Edit), std::move(t_OnDone)});
-        if (m_Driver)
-        {
-            m_Driver->OnClockCommand();
-        }
-    }
-
-    void World::ServeRequests()
-    {
-        m_NewReads.Drain([this](std::function<void(const WorldView&)>& t_Read)
-                         { m_WaitingReads.push_back(std::move(t_Read)); });
-        if (!m_WaitingReads.empty())
-        {
-            FLING_PROFILE_SCOPE("World.Reads");
-            const WorldView View{.Storage = m_Storage,
-                                 .Types = m_Types,
-                                 .Tick = m_Runner->TickCount(),
-                                 .IsPlaying = m_TickRole == WorldRole::Play,
-                                 .IsPaused = m_Runner->IsPaused()};
-            const int64 MaxNs = m_RequestTimeNs.load(std::memory_order_relaxed);
-            const int64 StartNs = PlatformTime::SteadyNanoseconds();
-            do
-            {
-                m_WaitingReads.front()(View);
-                m_WaitingReads.pop_front();
-                // In a pause no tick is late, and no wake comes by itself for the others
-            } while (!m_WaitingReads.empty() && (View.IsPaused || PlatformTime::SteadyNanoseconds() - StartNs < MaxNs));
-        }
-        if (m_TickRole != WorldRole::Play)
-        {
-            RefuseEdits("the game is not playing. Edits work only while it plays: start play first");
-        }
-        else if (m_Runner->IsPaused())
-        {
-            RefuseEdits("the game is paused. Edits work only while the ticks run: resume it first");
-        }
-        else
-        {
-            m_NewEdits.Drain([this](PendingEdit& t_Edit) { m_WaitingEdits.push_back(std::move(t_Edit)); });
-        }
-    }
-
-    void World::ApplyEdits(const uint64 t_Tick)
-    {
-#if WITH_INPUT_RECORDING
-        if (m_TickRole == WorldRole::Play && Input::Get().IsInitialized())
-        {
-            for (const String& Text : Input::Get().GetPlayback().TakeTickEdits())
-            {
-                const WorldEditResult Result = ApplyEdit(Json::Parse(Text), t_Tick);
-                if (!Result.Ok)
-                {
-                    F_LOG_ERROR(
-                        "The replay made an edit before tick {} that failed: {} ({})", t_Tick, Result.Error, Text);
-                    Input::Get().GetPlayback().NoteEditFailed();
-                }
-            }
-        }
-#endif
-        if (m_WaitingEdits.empty())
-        {
-            return;
-        }
-        FLING_PROFILE_SCOPE("World.Edits");
-        const int64 MaxNs = m_RequestTimeNs.load(std::memory_order_relaxed);
-        const int64 StartNs = PlatformTime::SteadyNanoseconds();
-        do
-        {
-            const PendingEdit Next = std::move(m_WaitingEdits.front());
-            m_WaitingEdits.pop_front();
-            Next.OnDone(ApplyEdit(Next.Edit, t_Tick));
-        } while (!m_WaitingEdits.empty() && PlatformTime::SteadyNanoseconds() - StartNs < MaxNs);
-    }
-
-    WorldEditResult World::ApplyEdit(const Json& t_Edit, const uint64 t_Tick)
-    {
-        WorldEditResult Result = ApplyWorldEdit(m_Storage, m_Types, t_Edit);
-        Result.Tick = t_Tick;
-        if (Result.Ok)
-        {
-            const String Text = t_Edit.Dump(-1);
-            F_LOG_TRACE("World edit before tick {}: {} (entity {})", t_Tick, Text, EntityToText(Result.Target));
-#if WITH_INPUT_RECORDING
-            if (Input::Get().IsInitialized())
-            {
-                Input::Get().GetRecorder().NoteTickEdit(Text);
-            }
-#endif
-        }
-        return Result;
-    }
-
-    void World::RefuseEdits(const StringView t_Reason)
-    {
-        m_NewEdits.Drain([this](PendingEdit& t_Edit) { m_WaitingEdits.push_back(std::move(t_Edit)); });
-        for (const PendingEdit& Each : std::exchange(m_WaitingEdits, {}))
-        {
-            WorldEditResult Result;
-            Result.Error = t_Reason;
-            Each.OnDone(Result);
-        }
+        return WorldView{.Storage = m_Storage,
+                         .Types = m_Types,
+                         .Tick = m_Runner->TickCount(),
+                         .SimHz = GetSimHz(),
+                         .Exec = m_ExecMode,
+                         .IsPlaying = m_TickRole == WorldRole::Play,
+                         .IsPaused = m_Runner->IsPaused()};
     }
 #endif
 
@@ -822,6 +735,9 @@ namespace Fling
 #endif
         // Published before its outbox entry: the frame that applies the entry can show the tick
         m_Link->Publish(m_Storage, *m_Runner);
+#if WITH_DEV_TOOLS
+        m_DevTools->AfterTick(MakeView());
+#endif
 
         if (m_KeepTickRecords)
         {

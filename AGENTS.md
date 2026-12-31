@@ -78,7 +78,8 @@ platform setup (Vulkan SDK, GLFW, etc.).
   a Release build. Detail: [`Skills/profiling.md`](Skills/profiling.md).
 - Look at and change a game while it runs: start it with `--remote`, then call the
   `fling` CLI (`fling status`, `entities`, `get`, `spawn`, `move`, `set`, `destroy`, `camera`,
-  `screenshot`; `fling help` lists all). The game goes on in its window. Detail:
+  `screenshot`; `fling help` lists all). The game goes on in its window. A game
+  adds its own commands with a `DevTool`. Detail:
   [`Skills/remote-control.md`](Skills/remote-control.md).
 - Drive a headless run with `--replay-input <file>`. Agents can write their own
   `.input.jsonl` files. Format and flags: [`Skills/input-playback.md`](Skills/input-playback.md).
@@ -204,7 +205,7 @@ into `Skills/`.
 - Branching: feature branches off `main`, PR back into `main` when done and tested.
 - **New capabilities are reachable from the `fling` CLI.** When you add an editor
   capability or an engine API that a person or a tool can use at run time, also
-  register a remote command for it in the same pull request, so that agents and
+  register a command for it (in a `DevTool`) in the same pull request, so that agents and
   scripts can call it. If a command does not make sense, say why in the pull
   request. The rule and how to add a command:
   [`Skills/remote-control.md`](Skills/remote-control.md).

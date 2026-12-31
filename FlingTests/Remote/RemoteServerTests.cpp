@@ -1,7 +1,9 @@
+#include "DevTools/DevCommands.h"
 #include "Json.h"
 #include "Logger.h"
 #include "Platform.h"
 #include "RemoteClient.h"
+#include "RemoteProtocol.h"
 #include "RemoteServer.h"
 #include "RemoteSession.h"
 
@@ -31,38 +33,36 @@ namespace
             Logger::GetCurrentConsole()->set_level(spdlog::level::off);
             m_Folder = PathToUtf8(std::filesystem::temp_directory_path() / "fling_remote_tests" /
                                   PathFromUtf8(RemoteSession::MakeToken()));
-            Server.Commands().Add({.Name = "echo",
-                                   .Description = "Answer with the params",
-                                   .Params = {{.Name = "text", .Required = true, .Description = "any text"},
-                                              {.Name = "count", .Kind = RemoteParamKind::Count, .Description = "n"},
-                                              {.Name = "list", .Kind = RemoteParamKind::Numbers, .Description = "l"},
-                                              {.Name = "data", .Kind = RemoteParamKind::Object, .Description = "o"}},
-                                   .Run = [this](const Json& t_Params, const RemoteReply& t_Reply)
-                                   {
-                                       ++Calls;
-                                       t_Reply.Result(t_Params);
-                                       // The first answer counts
-                                       t_Reply.Error(RemoteProtocol::InternalError, "a second answer");
-                                   }});
-            Server.Commands().Add({.Name = "drop",
-                                   .Description = "Never answer",
-                                   .Params = {},
-                                   .Run = [](const Json&, const RemoteReply&) {
-                                   }});
-            Server.Commands().Add({.Name = "throw",
-                                   .Description = "Fail",
-                                   .Params = {},
-                                   .Run = [](const Json&, const RemoteReply&)
-                                   {
-                                       throw std::runtime_error("oops");
-                                   }});
-            Server.Commands().Add({.Name = "keep",
-                                   .Description = "Answer later",
-                                   .Params = {},
-                                   .Run = [this](const Json&, const RemoteReply& t_Reply)
-                                   {
-                                       Kept.push_back(t_Reply);
-                                   }});
+            Commands.Add({.Name = "echo",
+                          .Description = "Answer with the params",
+                          .Params = {{.Name = "text", .Required = true, .Description = "any text"},
+                                     {.Name = "count", .Kind = DevParamKind::Count, .Description = "n"},
+                                     {.Name = "list", .Kind = DevParamKind::Numbers, .Description = "l"},
+                                     {.Name = "data", .Kind = DevParamKind::Object, .Description = "o"}},
+                          .Run = [this](const Json& t_Params, const DevReply& t_Reply)
+                          {
+                              ++Calls;
+                              t_Reply.Result(t_Params);
+                              // The first answer counts
+                              t_Reply.Error(DevError::InternalError, "a second answer");
+                          }});
+            Commands.Add(
+                {.Name = "drop", .Description = "Never answer", .Params = {}, .Run = [](const Json&, const DevReply&) {
+                 }});
+            Commands.Add({.Name = "throw",
+                          .Description = "Fail",
+                          .Params = {},
+                          .Run = [](const Json&, const DevReply&)
+                          {
+                              throw std::runtime_error("oops");
+                          }});
+            Commands.Add({.Name = "keep",
+                          .Description = "Answer later",
+                          .Params = {},
+                          .Run = [this](const Json&, const DevReply& t_Reply)
+                          {
+                              Kept.push_back(t_Reply);
+                          }});
             String Error;
             const bool bStarted = Server.Start({.Port = 0, .SessionFolder = m_Folder}, Error);
             INFO(Error);
@@ -127,10 +127,11 @@ namespace
             return Answer;
         }
 
-        RemoteServer Server;
+        DevCommands Commands;
+        RemoteServer Server{Commands};
         RemoteSession Session;
         int Calls = 0;
-        std::vector<RemoteReply> Kept;
+        std::vector<DevReply> Kept;
 
     private:
         String m_Folder;
@@ -395,16 +396,17 @@ TEST_CASE("Remote server: connections with no hello do not keep a tool out", "[r
 TEST_CASE("Remote server: slow commands are spread over the frames", "[remote]")
 {
     ServerFixture Fixture;
-    RemoteServer Server;
+    DevCommands Commands;
+    RemoteServer Server(Commands);
     int Runs = 0;
-    Server.Commands().Add({.Name = "slow",
-                           .Description = "Take more than the time of a frame",
-                           .Params = {},
-                           .Run = [&](const Json&, const RemoteReply&)
-                           {
-                               ++Runs;
-                               std::this_thread::sleep_for(std::chrono::milliseconds(2));
-                           }});
+    Commands.Add({.Name = "slow",
+                  .Description = "Take more than the time of a frame",
+                  .Params = {},
+                  .Run = [&](const Json&, const DevReply&)
+                  {
+                      ++Runs;
+                      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                  }});
     String Error;
     REQUIRE(Server.Start(
         {.Port = 0, .SessionFolder = PathToUtf8(PathFromUtf8(Fixture.Server.GetSessionPath()).parent_path())}, Error));
@@ -521,7 +523,7 @@ TEST_CASE("Remote session: the file holds the secret, for this user, for this ru
 #endif
 
     // The port is taken, so a second server on it does not start
-    RemoteServer Second;
+    RemoteServer Second(Fixture.Commands);
     String Error;
     REQUIRE_FALSE(Second.Start({.Port = Fixture.Session.Port, .SessionFolder = {}}, Error));
     REQUIRE_THAT(Error, ContainsSubstring("cannot listen on 127.0.0.1"));

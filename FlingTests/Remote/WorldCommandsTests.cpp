@@ -1,5 +1,6 @@
 #include "Components/Name.hpp"
 #include "Components/Transform.h"
+#include "DevTools/DevTools.h"
 #include "Ecs/ModuleRegistration.h"
 #include "Ecs/RegisterEngine.h"
 #include "ExecMode.h"
@@ -10,11 +11,11 @@
 #include "Misc/Process.h"
 #include "PlatformTime.h"
 #include "RemoteClient.h"
+#include "RemoteProtocol.h"
 #include "RemoteServer.h"
 #include "RemoteSession.h"
 #include "Threading/Lane.h"
 #include "World.h"
-#include "WorldCommands.h"
 
 #include <atomic>
 #include <catch2/catch_all.hpp>
@@ -80,7 +81,6 @@ namespace
             TheWorld.SetSystemRunnerConfig(SystemRunnerConfig{.SimHz = 120});
             TheWorld.SetTickClock([]() { return PlatformTime::NowNanoseconds(); });
             REQUIRE(TheWorld.Init());
-            RegisterWorldCommands(Server.Commands(), TheWorld);
             String Error;
             REQUIRE(Server.Start({.Port = 0, .SessionFolder = m_Folder}, Error));
             REQUIRE(RemoteSession::Load(Server.GetSessionPath(), Session, Error));
@@ -167,7 +167,7 @@ namespace
 
         const LaneCheck::Scope MainLane{Lane::Frame};
         World TheWorld{std::make_shared<RemoteTestGame>()};
-        RemoteServer Server;
+        RemoteServer Server{TheWorld.GetDevTools().Commands()};
         RemoteSession Session;
 
     private:

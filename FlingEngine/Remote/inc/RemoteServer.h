@@ -1,13 +1,13 @@
 #pragma once
 
 #include "FlingTypes.h"
-#include "RemoteCommands.h"
 #include "Strings/String.h"
 
 #include <memory>
 
 namespace Fling
 {
+    class DevCommands;
     class RemoteConnections;
     class Thread;
 
@@ -32,7 +32,9 @@ namespace Fling
     class RemoteServer
     {
     public:
-        RemoteServer();
+        /** @param t_Commands  What a client can call (DevTools::Commands). It lives longer, and does not change after
+         * Start. */
+        explicit RemoteServer(const DevCommands& t_Commands);
 
         /** Stops first. */
         ~RemoteServer();
@@ -42,9 +44,6 @@ namespace Fling
 
         /** A frame starts no new command after this time. One always runs. */
         static constexpr int64 MaxPumpTimeNs = 1'000'000;
-
-        /** Add the commands before Start: the thread of the server reads the list. */
-        RemoteCommands& Commands() { return m_Commands; }
 
         /** Open the port, write the session file, and start the thread. False, with the reason, if one fails. */
         bool Start(const RemoteServerDesc& t_Desc, String& t_OutError);
@@ -63,7 +62,7 @@ namespace Fling
         const String& GetSessionPath() const { return m_SessionPath; }
 
     private:
-        RemoteCommands m_Commands;
+        const DevCommands& m_Commands;
         std::unique_ptr<RemoteConnections> m_Connections;
         std::shared_ptr<Thread> m_Thread;
         uint16 m_Port = 0;

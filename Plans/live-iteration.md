@@ -155,8 +155,8 @@ that last until Stop, the camera and screenshots, all during play. `pick`, `sele
 wait for the steps before them.
 
 - JSON-RPC on a localhost socket, off by default, compiled out of shipping builds.
-- `Remote` depends on Engine only. Graphics, Physics and Editor **register** their commands (`pick`, `screenshot`,
-  `selection`), so there is no dependency on them.
+- `Remote` depends on Engine only. Graphics, Physics, Editor and the game **register** a `DevTool` with their
+  commands (`pick`, `screenshot`, `selection`), so there is no dependency on them.
 - The `fling` CLI is the first client. A Claude Code hook calls `fling context` and adds the result to each chat message:
 
 ```json

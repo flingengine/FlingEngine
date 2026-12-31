@@ -108,7 +108,7 @@ namespace Fling
         }
     } // namespace
 
-    RemoteConnections::RemoteConnections(Socket t_Listener, String t_Token, const RemoteCommands& t_Commands)
+    RemoteConnections::RemoteConnections(Socket t_Listener, String t_Token, const DevCommands& t_Commands)
         : m_Listener(std::move(t_Listener)), m_Token(std::move(t_Token)), m_Commands(t_Commands)
     {
     }
@@ -121,7 +121,7 @@ namespace Fling
         {
             const RemoteRequest Next = std::move(m_WaitingRequests.front());
             m_WaitingRequests.pop_front();
-            RemoteCommands::Run(*Next.Command, Next.Params, Next.Reply);
+            DevCommands::Run(*Next.Command, Next.Params, Next.Reply);
             if (PlatformTime::SteadyNanoseconds() - StartNs >= t_MaxNs)
             {
                 return;
@@ -365,26 +365,31 @@ namespace Fling
         // A request with no id is a notification: it runs, and nobody gets an answer
         const bool bAnswers = Request.Contains("id");
         Json Params = Request.Get("params");
-        int32 Code = 0;
+        DevError Code{};
         String Error;
-        const RemoteCommand* Command = m_Commands.Check(Request.GetString("method"), Params, Code, Error);
+        const DevCommand* Command = m_Commands.Check(Request.GetString("method"), Params, Code, Error);
         if (Command == nullptr)
         {
             if (bAnswers)
             {
-                Refuse(t_Client, Id, Code, Error);
+                Refuse(t_Client, Id, static_cast<int32>(Code), Error);
             }
             return;
         }
         ++t_Client.InFlight;
-        RemoteReply OnReply(
+        DevReply OnReply(
             [Replies = std::weak_ptr<Outbox>(m_Replies), ClientId = t_Client.Id, Id, bAnswers](
-                const bool t_Ok, const int32 t_Code, String t_Message, Json t_Result)
+                const bool t_Ok, const DevError t_Code, String t_Message, Json t_Result)
             {
                 if (const std::shared_ptr<Outbox> Target = Replies.lock())
                 {
-                    Target->Push(
-                        Reply{ClientId, Id, bAnswers, t_Ok, t_Code, std::move(t_Message), std::move(t_Result)});
+                    Target->Push(Reply{ClientId,
+                                       Id,
+                                       bAnswers,
+                                       t_Ok,
+                                       static_cast<int32>(t_Code),
+                                       std::move(t_Message),
+                                       std::move(t_Result)});
                 }
             });
         m_Requests.Push(RemoteRequest{Command, std::move(Params), std::move(OnReply)});

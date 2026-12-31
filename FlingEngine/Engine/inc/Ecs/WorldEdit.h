@@ -13,7 +13,7 @@
 #if WITH_DEV_TOOLS
 namespace Fling
 {
-    /** How one edit went (ApplyWorldEdit, World::RequestEdit). */
+    /** How one edit went (ApplyWorldEdit, DevTools::RequestEdit). */
     struct WorldEditResult
     {
         bool Ok = false;
@@ -24,7 +24,7 @@ namespace Fling
         /** The entity that was made, changed or destroyed. */
         Entity Target = Entity::Null;
 
-        /** World::RequestEdit only: the edit was made right before this tick ran. */
+        /** DevTools::RequestEdit only: the edit was made right before this tick ran. */
         uint64 Tick = 0;
     };
 
@@ -45,7 +45,7 @@ namespace Fling
      * at all: the type of the value, FieldDesc::Min and Max, the names of an enum, and
      * fields that are read-only. The same edit on the same world always gives the same result.
      *
-     * Call it between two ticks, on the thread that owns the storage (World::RequestEdit does).
+     * Call it between two ticks, on the thread that owns the storage (DevTools::RequestEdit does).
      */
     WorldEditResult ApplyWorldEdit(EntityStorage& t_Storage, const TypeRegistry& t_Types, const Json& t_Edit);
 

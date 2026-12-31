@@ -2,17 +2,29 @@
 
 #include "FlingTypes.h"
 #include "Json.h"
-#include "RemoteProtocol.h"
 #include "Strings/String.h"
 
 #include <functional>
 #include <memory>
 #include <vector>
 
+// Not in shipping builds (see WITH_DEV_TOOLS in Core/CMakeLists.txt)
+#if WITH_DEV_TOOLS
 namespace Fling
 {
-    /** The value that a parameter of a command takes. The fling tool reads its arguments by it. */
-    enum class RemoteParamKind : uint8
+    /** Why a command did not work. The numbers are the ones of JSON-RPC, which remote control sends. */
+    enum class DevError : int32
+    {
+        UnknownCommand = -32601,
+        InvalidParams = -32602,
+        InternalError = -32603,
+
+        /** The command is valid, but the game cannot do it now (it is paused, there is no renderer). */
+        NotPossible = -32000,
+    };
+
+    /** The value that a parameter of a command takes. The fling tool (remote control) reads its arguments by it. */
+    enum class DevParamKind : uint8
     {
         /** Text. */
         Text,
@@ -29,12 +41,12 @@ namespace Fling
     };
 
     /** The name of a kind in the command list ("text", "path", "count", "numbers", "object", "any"). */
-    StringView RemoteParamKindName(RemoteParamKind t_Kind);
+    StringView DevParamKindName(DevParamKind t_Kind);
 
-    struct RemoteParam
+    struct DevParam
     {
         String Name;
-        RemoteParamKind Kind = RemoteParamKind::Text;
+        DevParamKind Kind = DevParamKind::Text;
         bool Required = false;
         String Description;
     };
@@ -44,17 +56,17 @@ namespace Fling
      * Error is sent, and the others do nothing. If every copy is destroyed with no answer, the
      * client gets an error, so it never waits for nothing.
      */
-    class RemoteReply
+    class DevReply
     {
     public:
         /** Sends the answer: the result, or an error with a code. Called once, on any thread. */
-        using SendFn = std::function<void(bool t_Ok, int32 t_Code, String t_Message, Json t_Result)>;
+        using SendFn = std::function<void(bool t_Ok, DevError t_Code, String t_Message, Json t_Result)>;
 
-        explicit RemoteReply(SendFn t_Send);
+        explicit DevReply(SendFn t_Send);
 
         void Result(Json t_Result) const;
 
-        void Error(int32 t_Code, StringView t_Message) const;
+        void Error(DevError t_Code, StringView t_Message) const;
 
     private:
         struct State;
@@ -62,7 +74,7 @@ namespace Fling
     };
 
     /** One command that a client can call. */
-    struct RemoteCommand
+    struct DevCommand
     {
         /** The JSON-RPC method, and the word after "fling" on the command line. */
         String Name;
@@ -71,50 +83,51 @@ namespace Fling
         String Description;
 
         /** In the order that the command line takes them without their names. */
-        std::vector<RemoteParam> Params;
+        std::vector<DevParam> Params;
 
         /**
-         * Runs on the main thread, in RemoteServer::Pump. The params are an object that has
+         * Runs on the main thread (RemoteServer::Pump for remote control). The params are an object that has
          * only names from Params, each with a value of its kind, and all the required ones.
          */
-        std::function<void(const Json& t_Params, const RemoteReply& t_Reply)> Run;
+        std::function<void(const Json& t_Params, const DevReply& t_Reply)> Run;
     };
 
     /**
-     * The commands of a server. Each module that has something to control has one function
-     * `void Register<Module>Commands(RemoteCommands&)`, and the application calls it. The
-     * fling tool asks the server for this list, so a new command needs no change there.
+     * The commands of a world's dev tools (DevTools::Commands). They do not know who calls them: remote
+     * control, a test, or a panel. The fling tool asks the game for this list, so a new command
+     * needs no change there.
      */
-    class RemoteCommands
+    class DevCommands
     {
     public:
         /** Adds "commands", which lists them all. */
-        RemoteCommands();
+        DevCommands();
 
-        RemoteCommands(const RemoteCommands&) = delete;
-        RemoteCommands& operator=(const RemoteCommands&) = delete;
+        DevCommands(const DevCommands&) = delete;
+        DevCommands& operator=(const DevCommands&) = delete;
 
         /** Add a command. A second one with the same name is a programming error: it is logged and ignored. */
-        void Add(RemoteCommand t_Command);
+        void Add(DevCommand t_Command);
 
-        const std::vector<RemoteCommand>& All() const { return m_Commands; }
+        const std::vector<DevCommand>& All() const { return m_Commands; }
 
         /**
          * The command for a request, if its params are what the command takes (no params count as none given).
          * Null if not, with the code and the text of the error. Any thread, after the last Add.
          */
-        const RemoteCommand*
-        Check(StringView t_Method, const Json& t_Params, int32& t_OutCode, String& t_OutError) const;
+        const DevCommand*
+        Check(StringView t_Method, const Json& t_Params, DevError& t_OutCode, String& t_OutError) const;
 
         /** Run a command with params that passed Check. An exception is an error for the client, not for the game. */
-        static void Run(const RemoteCommand& t_Command, const Json& t_Params, const RemoteReply& t_Reply);
+        static void Run(const DevCommand& t_Command, const Json& t_Params, const DevReply& t_Reply);
 
         /** Check, then run it or answer with the error. */
-        void Run(StringView t_Method, const Json& t_Params, const RemoteReply& t_Reply) const;
+        void Run(StringView t_Method, const Json& t_Params, const DevReply& t_Reply) const;
 
     private:
-        const RemoteCommand* Find(StringView t_Name) const;
+        const DevCommand* Find(StringView t_Name) const;
 
-        std::vector<RemoteCommand> m_Commands;
+        std::vector<DevCommand> m_Commands;
     };
 } // namespace Fling
+#endif // WITH_DEV_TOOLS
