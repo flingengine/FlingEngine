@@ -182,6 +182,10 @@ into `Skills/`.
   library, picked with `FLING_PHYSICS_PROVIDER`), components, the fixed step,
   determinism and rollback, the test level, and what is next:
   [`Plans/physics.md`](Plans/physics.md).
+- Networking (not started): the goals, the headless server, decisions and the order of work:
+  [`Plans/networking.md`](Plans/networking.md). Sockets, the packet protocol, streams and the serializer (`NetCore`):
+  [`Plans/net-core.md`](Plans/net-core.md). Commands, prediction, rollback, replication and cheating (`NetGame`):
+  [`Plans/net-game.md`](Plans/net-game.md).
 - Profiler: what is built is in [`Skills/profiling.md`](Skills/profiling.md). The GUI, which
   is next, and the reasons for the design: [`Plans/profiler.md`](Plans/profiler.md).
 - Live iteration (a designer and an agent in the running game): the missing features (picking,
