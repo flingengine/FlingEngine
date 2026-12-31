@@ -1,0 +1,4 @@
+{
+    "surface": "Materials/Plain.surface",
+    "params": { "color": [0.55, 0.04, 0.03], "metal": 0.0, "roughness": 0.5 }
+}

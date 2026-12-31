@@ -10,33 +10,31 @@ namespace Fling
 {
     class CommandBuffer;
     class LogicalDevice;
-    class FrameBuffer;
     class OffscreenSubpass;
+    class SceneLighting;
     class Swapchain;
-    class FirstPersonCamera;
 
     /**
-     * The geometry subpass is in charge of sending the geometry portion of
-     *			the Deferred pipeline to the GPU. This includes frame buffer attachments for
-     *			albedo, normals, and depth as well some actual mesh data via a Uniform buffer
-     *			Uses the Deferred shaders
+     * Lights the G-buffer: one full screen triangle in the render pass of the lit picture, over the sky. The result is
+     * linear light (SceneTargets).
      */
     class GeometrySubpass : public Subpass
     {
     public:
         GeometrySubpass(const LogicalDevice* t_Dev,
                         const Swapchain* t_Swap,
-                        VkRenderPass t_GlobalRenderPass,
-                        FirstPersonCamera* t_Cam,
                         const OffscreenSubpass* t_Offscreen,
+                        const SceneLighting* t_Lighting,
                         std::shared_ptr<ShaderProgram> t_Program);
 
-        virtual ~GeometrySubpass();
+        ~GeometrySubpass() override;
 
         void Draw(CommandBuffer& t_CmdBuf,
                   uint32 t_ActiveFrameInFlight,
                   const RenderSnapshot& t_Snapshot,
                   float DeltaTime) override;
+
+        RenderStage Stage() const override { return RenderStage::Scene; }
 
         void CreateDescriptorSets() override;
 
@@ -44,26 +42,15 @@ namespace Fling
 
         void CreateGraphicsPipeline() override;
 
-        virtual void OnSwapchainResized() override final;
+        void OnSwapchainResized() override;
 
     private:
-        void UpdateLightingUBO(const RenderSnapshot& t_Snapshot, uint32 t_ActiveFrame);
+        /** Has the G-buffer. It draws before this pass */
+        const OffscreenSubpass* m_Offscreen;
 
-        VkRenderPass m_GlobalRenderPass = VK_NULL_HANDLE;
+        const SceneLighting* m_Lighting;
 
-        const FirstPersonCamera* m_Camera;
-
-        /** Has the lights of the emissive meshes. It draws before this pass. */
-        const OffscreenSubpass* m_Offscreen = nullptr;
-
-        /** The offscreen frame buffer that has the G Buffer attachments */
-        FrameBuffer* m_OffscreenFrameBuf = nullptr;
-
-        // Descriptor sets and Uniform buffers -- one per swap image
+        /** One for each frame slot */
         std::vector<VkDescriptorSet> m_DescriptorSets;
-        std::vector<std::unique_ptr<TypedBuffer<Shaders::Deferred::deferred::LightingData>>> m_LightingUboBuffers;
-        std::vector<std::unique_ptr<TypedBuffer<Shaders::Deferred::deferred::UBO>>> m_CameraUboBuffers;
-
-        Shaders::Deferred::deferred::LightingData m_LightingUBO;
     };
 } // namespace Fling

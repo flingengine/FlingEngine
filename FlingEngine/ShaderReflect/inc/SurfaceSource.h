@@ -36,6 +36,12 @@ namespace Fling
          */
         bool HasEmissive = false;
 
+        /** #pragma fling transparent: FragmentText is from the forward template */
+        bool IsTransparent = false;
+
+        /** #pragma fling alpha_cutoff: pixels with a smaller Alpha are holes. Less than 0: there are none */
+        float AlphaCutoff = -1.0f;
+
         /**
          * A hash of both texts, which .program files keep (ProgramFile::SourceHash). It changes with the surface and
          * with the templates, but not with a file that they include.
@@ -54,7 +60,8 @@ namespace Fling
                              StringView t_VertexTemplate,
                              StringView t_FragmentTemplate,
                              SurfaceSource& t_Out,
-                             String& t_OutError);
+                             String& t_OutError,
+                             StringView t_ForwardTemplate = {});
 
         /**
          * Read a surface and the templates, and put them together.

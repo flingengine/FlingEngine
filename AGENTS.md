@@ -25,7 +25,9 @@ platform setup (Vulkan SDK, GLFW, etc.).
 - The build compiles shaders to `build/Shaders` (`fling_add_shaders`). Do not
   commit `.spv` files. It also generates the C++ side of each shader program.
   Shaders, `.surface` files (the look of a material) and live changes to both:
-  [`Skills/shaders.md`](Skills/shaders.md).
+  [`Skills/shaders.md`](Skills/shaders.md). The passes of a frame, lighting, shadows,
+  transparency, particles and the `[Graphics]` settings (`--graphics "Shadows=off"`):
+  [`Docs/rendering.md`](Docs/rendering.md).
 - Full detail: [`Skills/building.md`](Skills/building.md).
 
 ## Tests

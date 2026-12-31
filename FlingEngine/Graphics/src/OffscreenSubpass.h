@@ -8,7 +8,10 @@
 #include "MeshCuller.h"
 #include "MeshProxyTable.h"
 #include "OcclusionCuller.h"
+#include "SceneTargets.h"
 #include "Shaders/Materials/Default.h"
+#include "ShadowPass.h"
+#include "ShadowSetup.h"
 #include "Subpass.h"
 #include "SurfaceLibrary.h"
 
@@ -25,6 +28,18 @@ namespace Fling
     class FirstPersonCamera;
 
     class ShaderReloader;
+
+    /** One mesh with a transparent surface in this frame, which ForwardPass draws */
+    struct TransparentDraw
+    {
+        const Surface* Look = nullptr;
+        /** Set 0, and set 1 of the material (null when it has none) */
+        VkDescriptorSet MeshSet = VK_NULL_HANDLE;
+        VkDescriptorSet MaterialSet = VK_NULL_HANDLE;
+        Model* Mesh = nullptr;
+        glm::vec3 Center{0.0f};
+        uint64 Key = 0;
+    };
 
     /**
      * Draws the meshes into the G-buffer. Each mesh is drawn with the surface of its material (Skills/shaders.md).
@@ -47,6 +62,19 @@ namespace Fling
         virtual ~OffscreenSubpass();
 
         FrameBuffer* GetOffscreenFrameBuffer() const { return m_OffscreenFrameBuf; }
+
+        /** The images that the later passes draw into. They resize with the G-buffer */
+        const SceneTargets& GetTargets() const { return *m_Targets; }
+
+        const ShadowPass& GetShadowPass() const { return *m_ShadowPass; }
+
+        /** The shadows of this frame. Made in Draw */
+        const ShadowSetup& GetShadows() const { return m_Shadows; }
+
+        /** The meshes with a transparent surface that are in view. Made in Draw */
+        const std::vector<TransparentDraw>& GetTransparents() const { return m_Transparents; }
+
+        RenderStage Stage() const override { return RenderStage::Prepare; }
 
         /** The index of the image with SurfaceOutput.Emissive in the offscreen frame buffer */
         static constexpr uint32 EmissiveAttachment = 4;
@@ -170,6 +198,26 @@ namespace Fling
          */
         void CullMeshes(const RenderSnapshot& t_Snapshot);
 
+        /** Give the images of the later passes the size of the G-buffer */
+        void ResizeTargets();
+
+        /** Make m_Shadows: which lights cast, and their cameras */
+        void MakeShadows(const RenderSnapshot& t_Snapshot);
+
+        /** Draw the shadow maps into the frame's command buffer, after the meshes have their matrices */
+        void RecordShadows(CommandBuffer& t_CmdBuf, const RenderSnapshot& t_Snapshot);
+
+        /** Make m_Transparents */
+        void GatherTransparents(const RenderSnapshot& t_Snapshot);
+
+        /** True if the mesh has what a draw of it needs */
+        static bool HasResources(const GpuMesh& t_Mesh)
+        {
+            // A model that did not load, or that has no triangle, has no buffers
+            return t_Mesh.Drawn && t_Mesh.MeshModel != nullptr && t_Mesh.MeshModel->GetVertexBuffer() != nullptr &&
+                   t_Mesh.Shading != nullptr && t_Mesh.Set != VK_NULL_HANDLE;
+        }
+
         /** Make m_EmissiveLights and m_LightReach */
         void MakeEmissiveLights(const RenderSnapshot& t_Snapshot);
 
@@ -198,12 +246,10 @@ namespace Fling
         /** Write each slot's indirect draw for this frame: its index count, and 1 instance if visible, else 0 */
         void WriteDrawCommands();
 
-        /** True if the pass records a draw for the mesh: the pass draws it and it has its GPU resources */
+        /** True if the pass records a G-buffer draw for the mesh: it has its GPU resources and is opaque */
         static bool IsDrawable(const GpuMesh& t_Mesh)
         {
-            // A model that did not load, or that has no triangle, has no buffers
-            return t_Mesh.Drawn && t_Mesh.MeshModel != nullptr && t_Mesh.MeshModel->GetVertexBuffer() != nullptr &&
-                   t_Mesh.Shading != nullptr && t_Mesh.Set != VK_NULL_HANDLE;
+            return HasResources(t_Mesh) && !t_Mesh.Shading->GetSurface()->Transparent;
         }
 
         /**
@@ -214,6 +260,11 @@ namespace Fling
 
         /** Make each offscreen command buffer record again on its next use */
         inline void InvalidateCommandBuffers() { ++m_DrawListVersion; }
+
+        std::unique_ptr<SceneTargets> m_Targets;
+        std::unique_ptr<ShadowPass> m_ShadowPass;
+        ShadowSetup m_Shadows;
+        std::vector<TransparentDraw> m_Transparents;
 
         /** Sends the data that the CPU makes each frame to the GPU buffers of this pass and of the occlusion passes */
         std::unique_ptr<FrameUploader> m_Uploader;

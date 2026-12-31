@@ -69,6 +69,8 @@ namespace Fling
         t_Out.File.SourceHash = Source.Hash();
         t_Out.File.MaxOffset = Source.MaxOffset;
         t_Out.File.HasEmissive = Source.HasEmissive;
+        t_Out.File.IsTransparent = Source.IsTransparent;
+        t_Out.File.IsCutout = Source.AlphaCutoff >= 0.0f;
         return Reflect(t_Name, Stages, t_Out, t_OutError) &&
                ShaderReflect::CheckSurfaceSets(t_Out.File.Desc, t_OutError);
     }

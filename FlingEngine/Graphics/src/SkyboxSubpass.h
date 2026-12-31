@@ -16,7 +16,7 @@ namespace Fling
 
     /**
      * Draws a cube map behind the scene. It draws one full screen triangle with no depth test
-     * in the global render pass, before the deferred composite. The composite discards pixels
+     * in the render pass of the lit picture, before the deferred lighting. That discards the pixels
      * that have no geometry, so the sky shows through there.
      *
      * @see GeometrySubpass
@@ -26,7 +26,7 @@ namespace Fling
     public:
         SkyboxSubpass(const LogicalDevice* t_Dev,
                       const Swapchain* t_Swap,
-                      VkRenderPass t_GlobalRenderPass,
+                      VkRenderPass t_ScenePass,
                       FirstPersonCamera* t_Cam,
                       std::shared_ptr<Cubemap> t_Cubemap,
                       std::shared_ptr<ShaderProgram> t_Program);
@@ -44,10 +44,10 @@ namespace Fling
 
         void CreateGraphicsPipeline() override;
 
-        void OnSwapchainResized() override;
+        RenderStage Stage() const override { return RenderStage::Scene; }
 
     private:
-        VkRenderPass m_GlobalRenderPass = VK_NULL_HANDLE;
+        VkRenderPass m_ScenePass = VK_NULL_HANDLE;
 
         const FirstPersonCamera* m_Camera = nullptr;
 

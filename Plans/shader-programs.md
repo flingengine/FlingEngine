@@ -373,7 +373,8 @@ When phase 3 is done, move the rules to `Skills/` (how to add a shader and a pro
 
 Decided while this was built:
 
-1. `PBRDefault` and `CubeMapReflections` stay, with generated headers. No code loads them.
+1. `PBRDefault` and `CubeMapReflections` stay, with generated headers. No code loads them. (Deleted later, when the
+   forward pass came: [`Docs/rendering.md`](../Docs/rendering.md).)
 2. `DebugSubpass` is deleted. Nothing made one, and `feature/debug-draw` deletes it too.
 3. `ShaderProgram` stays private to Graphics. Surfaces are the way for a game to add shaders, so `Material.h` is now a
    public header. A public interface for passes waits for a game that needs one.

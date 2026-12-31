@@ -398,6 +398,7 @@ namespace Fling
                 Pipelines |= PipelineFlags::IMGUI;
             }
             VulkanApp::Get().SetVSync(m_Settings.VSync);
+            VulkanApp::Get().SetGraphicsOverrides(m_Options.Graphics);
             VulkanApp::Get().SetShaderReload(!m_Options.Unattended &&
                                              FlingConfig::GetBool("Graphics", "ShaderReload", true));
             VulkanApp::Get().Init(static_cast<PipelineFlags>(Pipelines), Storage, m_DebugUI);

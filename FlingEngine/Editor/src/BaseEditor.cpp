@@ -514,6 +514,11 @@ namespace Fling
         {
             VulkanApp::Get().SetGlowStrength(GlowStrength);
         }
+        RenderSettings& Lighting = VulkanApp::Get().GetRenderSettings();
+        ImGui::Checkbox("Shadows", &Lighting.Shadows);
+        ImGui::Checkbox("Light culling (same picture, faster with many lights)", &Lighting.LightCulling);
+        ImGui::SliderFloat(
+            "Ambient light", &Lighting.AmbientStrength, 0.0f, 4.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         const CullStats Culled = VulkanApp::Get().GetCullStats();
         if (bGpuCullStats)
         {

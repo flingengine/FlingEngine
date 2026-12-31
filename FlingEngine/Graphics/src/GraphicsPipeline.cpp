@@ -27,6 +27,13 @@ namespace Fling
         return Out;
     }
 
+    VkPipelineColorBlendAttachmentState PipelineState::PremultipliedBlend()
+    {
+        VkPipelineColorBlendAttachmentState Out = AlphaBlend();
+        Out.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        return Out;
+    }
+
     VkPipelineColorBlendAttachmentState PipelineState::ScreenBlend()
     {
         VkPipelineColorBlendAttachmentState Out = Opaque();
@@ -121,6 +128,9 @@ namespace Fling
         Raster.cullMode = m_State.Cull;
         Raster.frontFace = m_State.FrontFace;
         Raster.lineWidth = 1.0f;
+        Raster.depthBiasEnable = m_State.DepthBiasConstant != 0.0f || m_State.DepthBiasSlope != 0.0f;
+        Raster.depthBiasConstantFactor = m_State.DepthBiasConstant;
+        Raster.depthBiasSlopeFactor = m_State.DepthBiasSlope;
 
         VkPipelineMultisampleStateCreateInfo Samples = {};
         Samples.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
@@ -133,7 +143,8 @@ namespace Fling
         Depth.depthCompareOp = m_State.DepthCompare;
 
         // Every color output of the shader needs a blend state: without one nothing is written to it
-        const std::vector<VkPipelineColorBlendAttachmentState> Blends(Desc.Outputs.size(), m_State.Blend);
+        const std::vector<VkPipelineColorBlendAttachmentState> Blends(m_State.DepthOnly ? 0 : Desc.Outputs.size(),
+                                                                      m_State.Blend);
         VkPipelineColorBlendStateCreateInfo Blend = {};
         Blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
         Blend.attachmentCount = static_cast<uint32>(Blends.size());
@@ -148,8 +159,16 @@ namespace Fling
         const ShaderProgram::Stages Stages(*m_Program, m_Constants);
         VkGraphicsPipelineCreateInfo Info = {};
         Info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
-        Info.stageCount = static_cast<uint32>(Stages.Infos().size());
-        Info.pStages = Stages.Infos().data();
+        std::vector<VkPipelineShaderStageCreateInfo> Used;
+        for (const VkPipelineShaderStageCreateInfo& Each : Stages.Infos())
+        {
+            if (m_State.FragmentStage || Each.stage != VK_SHADER_STAGE_FRAGMENT_BIT)
+            {
+                Used.push_back(Each);
+            }
+        }
+        Info.stageCount = static_cast<uint32>(Used.size());
+        Info.pStages = Used.data();
         Info.pVertexInputState = &VertexInput;
         Info.pInputAssemblyState = &Assembly;
         Info.pViewportState = &Viewport;

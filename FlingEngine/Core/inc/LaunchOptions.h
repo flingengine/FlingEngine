@@ -99,6 +99,7 @@ namespace Fling
      *   --profile-capture F Record the run to the profile capture F (.flingprof), relative to the project.
      *                       Read it with FlingProf
      *   --profile-frames A:B  Record only frames A to B of --profile-capture (the first frame is 1)
+     *   --graphics K=V,...  Renderer settings for this run (Docs/rendering.md), over those of the config
      *   --thread-jitter S:U --exec threaded only: sleep a random 0..U microseconds (seed S) before each wake
      *                       and after each publish on the game thread, and before each frame
      */
@@ -112,6 +113,9 @@ namespace Fling
         /** --resolution: the frame or window size. 0 means use the config. */
         uint32 ResolutionWidth = 0;
         uint32 ResolutionHeight = 0;
+
+        /** --graphics: renderer settings for this run, such as "Shadows=off,LightCulling=off" (RenderSettings). */
+        String Graphics;
 
         /** The PNG file to save rendered frames to (--screenshot). Empty means none. */
         String Screenshot;

@@ -45,8 +45,8 @@ A `.mat` file names the surface and gives the values. Many can share one surface
 ```
 
 - `SurfaceInput`: `UV`, `WorldPos`, `Normal` (length 1), `Color` (of the vertex), `Time` (seconds).
-- `SurfaceOutput`: `Albedo` (white), `Normal` (of the shape), `Metal` (0), `Roughness` (0.5), `Emissive` (black). Set
-  only what you need.
+- `SurfaceOutput`: `Albedo` (white), `Normal` (of the shape), `Metal` (0), `Roughness` (0.5), `Emissive` (black),
+  `Alpha` (1). Set only what you need.
 - `PerturbNormal(i, texel * 2.0 - 1.0)` turns a normal map into a world normal.
 - Your resources go in **set 1**: at most one uniform block, and `sampler2D` textures. Set 0, and names that start with
   `fling`, are the engine's.
@@ -57,12 +57,19 @@ A `.mat` file names the surface and gives the values. Many can share one surface
   which can be keys of the file itself.
 - From C++: `Material::Create(AssetPath("Materials/Rust.mat"))->SetParam("amount", 0.7)` and `SetTexture` (`Material.h`).
   Main thread only. `SetParam` costs one small write. It changes every mesh with that material.
-- Colors are linear. A color texture is converted from sRGB when the surface reads it. A texture with `normal`,
-  `metal`, `rough`, `height`, `mask`, `occlusion` in its name, or named `ao`, is data and is read as it is. The `.mat`
-  file can say otherwise: `"colorSpace": { "flow": "linear" }`.
-- Limits: opaque only.
+- Colors are linear. A color texture is converted from sRGB when the surface reads it, and a normal, metal or roughness
+  map is not: the name of the texture says which, or `"colorSpace"` in the `.mat` file
+  ([`Docs/rendering.md`](../Docs/rendering.md#colors-and-textures)).
 
 Examples: `Rust.surface`, `Wave.surface` and `Lava.surface` in `Assets/Materials/`, shown in `Assets/Levels/SurfaceTest.json`.
+
+### Transparent and cutout
+
+`#pragma fling transparent` draws the surface after the opaque meshes, blended by `o.Alpha` (glass, water).
+`#pragma fling alpha_cutoff 0.5` leaves out the pixels with `o.Alpha` below 0.5 (leaves, fences). Examples:
+`Glass.surface` and `Lattice.surface`. A transparent surface does not glow and casts no shadow. Its fragment shader
+also holds the engine's lighting code, so do not give your functions names that `Assets/Shaders/Lighting/` uses.
+Details: [`Docs/rendering.md`](../Docs/rendering.md#transparent-and-cutout-surfaces).
 
 ### Light and glow
 
@@ -94,8 +101,8 @@ move with it, so do not place them in the level:
 - `intensity` (1) is for the whole mesh. A long mesh shares it between up to 4 lights in a row.
 - `range` (5) is from the surface of the mesh, and `offset` (0) moves the lights, both in world units. A flat mesh on a floor
   needs an offset, or the light comes from inside the floor.
-- They are point lights, so they have no shadows, and shiny materials show a highlight and not a mirror image.
-- A frame has at most 128 point lights. The ones that are placed in the level go first. Those of emissive meshes that reach
+- They are point lights with no shadows, and shiny materials show a highlight and not a mirror image.
+- A frame has at most 1024 point lights. The ones that are placed in the level go first. Those of emissive meshes that reach
   nothing in the view do not count.
 - They are a stand-in until there is global illumination ([`Plans/live-iteration.md`](../Plans/live-iteration.md), step 10).
 

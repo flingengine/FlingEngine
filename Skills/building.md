@@ -159,7 +159,7 @@ fling_add_shaders(Sandbox
 - How to write and use shaders and surfaces: [`shaders.md`](shaders.md).
 - A shader recompiles when its source, or a file it includes, changes.
 - `Assets/Shaders` is always on the include path, so any shader can
-  `#include "utils/Lights.h"`.
+  `#include "Lighting/Brdf.h"`.
 - Two targets that write the same `.spv` path are a configure error.
 - `FlingShaderGen` runs on the build machine. A cross build runs it with
   `CMAKE_CROSSCOMPILING_EMULATOR`, or give a tool for the build machine with

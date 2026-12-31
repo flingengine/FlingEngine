@@ -13,6 +13,7 @@ namespace Fling
         constexpr StringView NullRenderFlag = "null-render";
         constexpr StringView OffscreenFlag = "offscreen";
         constexpr StringView ResolutionFlag = "resolution";
+        constexpr StringView GraphicsFlag = "graphics";
         constexpr StringView ScreenshotFlag = "screenshot";
         constexpr StringView ScreenshotTicksFlag = "screenshot-ticks";
         constexpr StringView ScreenshotBlendFlag = "screenshot-blend";
@@ -348,6 +349,11 @@ namespace Fling
             }
             t_Out.ResolutionWidth = Width;
             t_Out.ResolutionHeight = Height;
+        }
+
+        if (const std::optional<StringView> Graphics = t_CmdLine.GetValueAsString(GraphicsFlag))
+        {
+            t_Out.Graphics = *Graphics;
         }
 
         if (!ReadPath(t_CmdLine, ScreenshotFlag, t_Out.Screenshot, t_OutError) ||
