@@ -77,6 +77,7 @@ namespace Fling
 
         /** With an error, this is 0 and the next two are empty. */
         int32 Status = 0;
+        /** Bytes that are not printable ASCII are replaced by a "?". */
         std::vector<HttpHeader> Headers;
 
         /** As the server sent it: a Content-Encoding is not undone. */
@@ -94,7 +95,8 @@ namespace Fling
      * on one worker thread, which starts with the first request, and Poll gives the answers.
      *
      * It uses a library of the OS, which checks the certificate of the server. Nothing can turn that off. It does not
-     * follow a redirect: the caller gets the 3xx answer. It keeps no cookies.
+     * follow a redirect: the caller gets the 3xx answer. It keeps no cookies. It never sends a request twice, so each
+     * one has a connection of its own.
      *
      * One thread uses an HttpClient. Simulation code must not use it.
      */

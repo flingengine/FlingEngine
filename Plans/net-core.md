@@ -587,12 +587,12 @@ public:
   tests runs against each library. So they all behave the same.
 - Now: WinHTTP on Windows. On Linux, libcurl loaded at run time with `DynamicLibrary`; with no libcurl, or one older than 7.66, a request
   fails with `HttpError::NotAvailable`. The build needs no header of libcurl: `HttpCurl.cpp` declares the few functions that it uses.
-- Certificates are always checked, and TLS is 1.2 or newer. There is no option to turn it off.
+- Certificates are always checked, and TLS is 1.2 or newer. There is no option to turn it off. CTest checks that an unknown signer is refused. That a good certificate is accepted, and that one for another host is refused, needs a signer that the system trusts, so those two are checked by hand: after a change of the library or its options, run the hidden test `[.HttpCertificate]` with `FLING_TEST_HTTPS_URL` set to such a server.
 - `http` is only for `localhost` and loopback addresses, and those never go through a proxy. For other hosts the proxy settings of the system are used.
 - A redirect is not followed: the caller gets the 3xx answer. A redirect could send a token to another host. There are no cookies and no automatic log in.
 - The URL is checked by our own strict parser, and the library gets a URL made from the parts. So no library can read it in another way than we did.
 - A body is given as the server sent it. Compression is not asked for and not undone.
-- A request can have been done by the server also when the answer is an error, or after `Cancel`. The client never sends one again by itself.
+- A request can have been done by the server also when the answer is an error, or after `Cancel`. The client never sends one again by itself. Libraries do that when a connection that was used before turns out to be closed, so each request has a connection of its own. That costs a TLS handshake for each, which is fine for the few requests of a game.
 - The timeout is for the whole request, by `PlatformTime`, and it also runs while the request waits for its turn.
 - A fixed system must not call it. `FLING_SIMULATION_FORBID` guards `Send` and `Poll`, as for `Timing`.
 - No HTTP server, no WebSocket.

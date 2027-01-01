@@ -253,6 +253,11 @@ TEST_CASE("HTTP: answers of each kind", "[NetCore][Http]")
              200,
              "abc"},
         Case{"head", "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n", HttpError::None, 200, "", HttpMethod::Head},
+        Case{"a status line after the body is not the status",
+             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nHTTP/1.1 404 x: y\r\n\r\n",
+             HttpError::None,
+             200,
+             ""},
         Case{"too short", "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc", HttpError::Failed, 0, ""},
         Case{"nothing", "", HttpError::Failed, 0, ""});
     INFO(Item.Name);
@@ -273,6 +278,19 @@ TEST_CASE("HTTP: answers of each kind", "[NetCore][Http]")
     }
 }
 
+// WinHTTP of Wine gives error 12152: it reads the first answer while it still sends
+TEST_CASE("HTTP: an answer that comes before the real one", "[NetCore][Http]")
+{
+    FixedServer Test("HTTP/1.1 100 Continue\r\nX-Early: 1\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+    HttpClient Client;
+    HttpRequest Request;
+    Request.Url = Test.Server.Url("/");
+    const HttpResponse Response = Ask(Client, Request);
+    CHECK(Response.Status == 200);
+    CHECK(Response.Body == BytesOf("ok"));
+    CHECK(Response.FindHeader("X-Early") == nullptr);
+}
+
 // WinHTTP of Wine takes this for a complete answer
 TEST_CASE("HTTP: an answer that ends before its last chunk", "[NetCore][Http]")
 {
@@ -281,6 +299,84 @@ TEST_CASE("HTTP: an answer that ends before its last chunk", "[NetCore][Http]")
     HttpRequest Request;
     Request.Url = Test.Server.Url("/");
     CHECK(Ask(Client, Request).Error == HttpError::Failed);
+}
+
+TEST_CASE("HTTP: text in a header that is not ASCII", "[NetCore][Http]")
+{
+    FixedServer Test("HTTP/1.1 200 OK\r\nX-Name: J\xC3\xB6rg \xC3\xB6\xC3\xB6\r\nX-Status: HTTP/1.1 404 x\r\n"
+                     "X-Empty:\r\nContent-Length: 0\r\n\r\n");
+    HttpClient Client;
+    HttpRequest Request;
+    Request.Url = Test.Server.Url("/");
+    Request.Headers = {{"X-Empty", ""}, {"X-Blank", " "}};
+    const HttpResponse Response = Ask(Client, Request);
+    CHECK(Response.Status == 200);
+    REQUIRE(Response.FindHeader("X-Name") != nullptr);
+    CHECK(*Response.FindHeader("X-Name") == "J?rg ?");
+    REQUIRE(Response.FindHeader("X-Status") != nullptr);
+    CHECK(*Response.FindHeader("X-Status") == "HTTP/1.1 404 x");
+    REQUIRE(Response.FindHeader("X-Empty") != nullptr);
+    CHECK(Response.FindHeader("X-Empty")->empty());
+    // Sent, with no value
+    CHECK(Test.Request.find("\r\nX-Empty:") != String::npos);
+    CHECK(Test.Request.find("\r\nX-Blank:") != String::npos);
+}
+
+TEST_CASE("HTTP: a request is never sent twice", "[NetCore][Http]")
+{
+    // The server would keep the connection of the first answer open. Then it does the second request, and the
+    // connection breaks before the answer
+    std::atomic<uint32> Gets{0};
+    std::atomic<uint32> Others{0};
+    HttpTestServer Server(
+        [&](HttpTestPeer& t_Peer)
+        {
+            while (true)
+            {
+                const String Text = t_Peer.ReadRequest();
+                if (!Text.starts_with("GET /first"))
+                {
+                    Others += Text.empty() ? 0 : 1;
+                    t_Peer.Close();
+                    return;
+                }
+                ++Gets;
+                t_Peer.Send("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+            }
+        });
+    REQUIRE(Server.IsOpen());
+    HttpClient Client;
+    HttpRequest Request;
+    Request.Url = Server.Url("/first");
+    CHECK(Ask(Client, Request).Status == 200);
+
+    Request.Method = GENERATE(HttpMethod::Get, HttpMethod::Post, HttpMethod::Delete);
+    Request.Url = Server.Url("/buy");
+    CHECK(Ask(Client, Request).Error == HttpError::Failed);
+    CHECK(Gets == 1);
+    CHECK(Others == 1);
+}
+
+TEST_CASE("HTTP: an IPv6 address", "[NetCore][Http]")
+{
+    HttpTestServer Server(
+        [](HttpTestPeer& t_Peer)
+        {
+            const String Text = t_Peer.ReadRequest();
+            const bool IsRight = Text.find("\r\nHost: [::1]:") != String::npos;
+            t_Peer.Send(IsRight ? "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+                                : "HTTP/1.1 400 Bad\r\nContent-Length: 0\r\n\r\n");
+            t_Peer.Finish();
+        },
+        *IpAddress::Parse("::1"));
+    if (!Server.IsOpen())
+    {
+        SKIP("This machine has no IPv6");
+    }
+    HttpClient Client;
+    HttpRequest Request;
+    Request.Url = "http://[::1]:" + std::to_string(Server.Port()) + "/";
+    CHECK(Ask(Client, Request).Status == 200);
 }
 
 TEST_CASE("HTTP: the limits of an answer", "[NetCore][Http]")

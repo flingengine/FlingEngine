@@ -1,5 +1,6 @@
 #pragma once
 
+#include "IpAddress.h"
 #include "NetEndpoint.h"
 #include "TcpListener.h"
 #include "TcpSocket.h"
@@ -41,10 +42,10 @@ namespace Fling::Tests
             SocketResult Result = SocketResult::Ok;
             while (!Left.empty() && !m_IsStopping && (Result == SocketResult::Ok || Result == SocketResult::WouldBlock))
             {
-                Left = Left.subspan(m_Socket.Send(Left, Result));
+                Left = Left.subspan(m_Socket->Send(Left, Result));
                 if (Result == SocketResult::WouldBlock)
                 {
-                    m_Socket.Wait(std::chrono::milliseconds(10), TcpWait::Send);
+                    m_Socket->Wait(std::chrono::milliseconds(10), TcpWait::Send);
                 }
             }
         }
@@ -52,9 +53,12 @@ namespace Fling::Tests
         /** Ends this side, and waits until the client has all of it. */
         void Finish()
         {
-            m_Socket.FinishSending();
+            m_Socket->FinishSending();
             WaitForClose();
         }
+
+        /** Breaks the connection. Nothing else may be called after this. */
+        void Close() { m_Socket.reset(); }
 
         /** True when the client closed the connection, false when the server stopped first. */
         bool WaitForClose()
@@ -86,7 +90,7 @@ namespace Fling::Tests
             while (!m_IsStopping)
             {
                 SocketResult Result = SocketResult::Ok;
-                const std::size_t Size = m_Socket.Receive(Buffer, Result);
+                const std::size_t Size = m_Socket->Receive(Buffer, Result);
                 if (Size > 0)
                 {
                     t_InOutText.append(reinterpret_cast<const char*>(Buffer), Size);
@@ -96,12 +100,12 @@ namespace Fling::Tests
                 {
                     return false;
                 }
-                m_Socket.Wait(std::chrono::milliseconds(10));
+                m_Socket->Wait(std::chrono::milliseconds(10));
             }
             return false;
         }
 
-        TcpSocket m_Socket;
+        std::optional<TcpSocket> m_Socket;
         const std::atomic<bool>& m_IsStopping;
     };
 
@@ -111,10 +115,11 @@ namespace Fling::Tests
     public:
         using HandlerFn = std::function<void(HttpTestPeer&)>;
 
-        explicit HttpTestServer(HandlerFn t_Handler) : m_Handler(std::move(t_Handler))
+        explicit HttpTestServer(HandlerFn t_Handler, const IpAddress& t_Address = IpAddress::Loopback())
+            : m_Handler(std::move(t_Handler))
         {
             String Error;
-            m_Listener = TcpListener::Open({}, Error);
+            m_Listener = TcpListener::Open({.Local = {t_Address, 0}}, Error);
             if (m_Listener)
             {
                 m_Port = m_Listener->LocalEndpoint().Port;

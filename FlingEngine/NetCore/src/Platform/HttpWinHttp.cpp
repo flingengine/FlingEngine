@@ -3,6 +3,7 @@
 #if FLING_WINDOWS
 
 #include "HttpBackend.h"
+#include "MathUtils.h"
 #include "Threading/ThreadQueue.h"
 
 // Not alphabetical: windows.h must come before winhttp.h
@@ -20,6 +21,9 @@
 // Older SDKs do not have these
 #ifndef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
 #define WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3 0x00002000
+#endif
+#ifndef WINHTTP_OPTION_FAILED_CONNECTION_RETRIES
+#define WINHTTP_OPTION_FAILED_CONNECTION_RETRIES 162
 #endif
 #ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
 #define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
@@ -123,6 +127,10 @@ namespace Fling
             case ERROR_WINHTTP_CANNOT_CONNECT:
                 Error = HttpError::CannotConnect;
                 break;
+            case ERROR_WINHTTP_HEADER_SIZE_OVERFLOW:
+            case ERROR_WINHTTP_CHUNKED_ENCODING_HEADER_SIZE_OVERFLOW:
+                Error = HttpError::TooLarge;
+                break;
             case ERROR_WINHTTP_TIMEOUT:
                 Error = HttpError::Timeout;
                 break;
@@ -176,6 +184,9 @@ namespace Fling
             Shared* Data = nullptr;
         };
 
+        /** As long as the longest HttpRequest::Timeout. The default is 90 s. */
+        constexpr DWORD MaxResponseWaitMs = 60 * 60 * 1000;
+
         bool SetOption(HINTERNET t_Handle, const DWORD t_Option, DWORD t_Value)
         {
             return WinHttpSetOption(t_Handle, t_Option, &t_Value, sizeof(t_Value)) != FALSE;
@@ -207,7 +218,8 @@ namespace Fling
             Text.reserve(Wide.size());
             for (const wchar_t Char : Wide)
             {
-                Text += Char < 0x80 ? static_cast<char>(Char) : '?';
+                // The builder replaces all that is not ASCII
+                Text += Char < 0x80 ? static_cast<char>(Char) : '\x7F';
             }
             return t_Transfer.Builder.AddHeaderLines(Text);
         }
@@ -260,6 +272,7 @@ namespace Fling
                             SetOption(Session, WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2);
         // 0: no limit. HttpClient has one for the whole request
         if (!HasTls || !WinHttpSetTimeouts(Session, 0, 0, 0, 0) ||
+            !SetOption(Session, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, MaxResponseWaitMs) ||
             WinHttpSetStatusCallback(Session,
                                      &OnStatus,
                                      WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES |
@@ -310,14 +323,19 @@ namespace Fling
         t_Transfer.Data = Data.release();
         Target->OpenCount.fetch_add(1, std::memory_order_acq_rel);
 
-        // No redirects, no cookies, and no log in with the account of the user
+        // No redirects, no cookies, and no log in with the account of the user. Each request has a connection of its
+        // own: on one that was used before, a request can be sent again when that connection turns out to be closed
         if (!SetOption(t_Transfer.Request, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER) ||
             !SetOption(t_Transfer.Request,
                        WINHTTP_OPTION_DISABLE_FEATURE,
-                       WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION))
+                       WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION |
+                           WINHTTP_DISABLE_KEEP_ALIVE))
         {
             return false;
         }
+        // Only Windows 10 and later know these two, and the defaults are close to what we want
+        SetOption(t_Transfer.Request, WINHTTP_OPTION_FAILED_CONNECTION_RETRIES, 0);
+        SetOption(t_Transfer.Request, WINHTTP_OPTION_MAX_RESPONSE_HEADER_SIZE, 2 * HttpResponseBuilder::MaxHeaderBytes);
         if (t_Job.Url.IsSecure &&
             !WinHttpSetOption(
                 t_Transfer.Request, WINHTTP_OPTION_CLIENT_CERT_CONTEXT, WINHTTP_NO_CLIENT_CERT_CONTEXT, 0))
@@ -375,7 +393,7 @@ namespace Fling
                 return true;
             }
             std::array<uint8, 16 * 1024>& Buffer = t_Transfer.Data->Buffer;
-            const DWORD Size = std::min(t_Event.Value, static_cast<DWORD>(Buffer.size()));
+            const DWORD Size = Math::Min(t_Event.Value, static_cast<DWORD>(Buffer.size()));
             return WinHttpReadData(t_Transfer.Request, Buffer.data(), Size, nullptr) != FALSE;
         }
         case Step::HasBody:

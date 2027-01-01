@@ -49,8 +49,8 @@ namespace Fling
         HttpResponseBuilder(HttpMethod t_Method, uint32 t_MaxBodyBytes);
 
         /**
-         * One line of the headers, with or without its line end. A status line starts a new answer, because a proxy or
-         * a "100 Continue" can come before the real one.
+         * One line of the headers, with or without its line end. After a "100 Continue" the real answer follows, with a
+         * status line of its own.
          */
         bool AddHeaderLine(StringView t_Line);
 
@@ -72,8 +72,15 @@ namespace Fling
         HttpMethod m_Method;
         uint32 m_MaxBodyBytes;
         uint32 m_HeaderBytes = 0;
-        bool m_HasBody = false;
-        bool m_IsHeaderDone = false;
+        /** What the next line can be. */
+        enum class Part : uint8
+        {
+            Status,
+            Header,
+            /** The headers after the body. Not every library gives them, so they are ignored. */
+            Trailer,
+        };
+        Part m_Next = Part::Status;
     };
 
     HttpResponse MakeHttpError(HttpError t_Error, StringView t_Text);

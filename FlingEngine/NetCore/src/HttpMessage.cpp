@@ -1,5 +1,6 @@
 #include "HttpMessage.h"
 #include "IpAddress.h"
+#include "MathUtils.h"
 
 #include <algorithm>
 #include <charconv>
@@ -48,6 +49,26 @@ namespace Fling
                 t_Text.remove_suffix(1);
             }
             return t_Text;
+        }
+
+        /**
+         * A "?" for each run of bytes that are not printable ASCII. HTTP does not say what such bytes mean, and WinHTTP
+         * does not give them as they were.
+         */
+        String Printable(const StringView t_Text)
+        {
+            String Result;
+            bool WasBad = false;
+            for (const char Char : t_Text)
+            {
+                const bool IsBad = Char != '\t' && (Char < ' ' || Char > '~');
+                if (!IsBad || !WasBad)
+                {
+                    Result += IsBad ? '?' : Char;
+                }
+                WasBad = IsBad;
+            }
+            return Result;
         }
 
         /** All of t_Text must be digits. */
@@ -121,7 +142,7 @@ namespace Fling
         }
 
         const StringView Rest = t_Url.substr(SchemeEnd + 3);
-        const std::size_t TargetStart = std::min(Rest.find_first_of("/?"), Rest.size());
+        const std::size_t TargetStart = Math::Min(Rest.find_first_of("/?"), Rest.size());
         const StringView Authority = Rest.substr(0, TargetStart);
         const StringView Target = Rest.substr(TargetStart);
         if (Target.empty() || Target.front() != '/')
@@ -151,7 +172,7 @@ namespace Fling
         }
         else
         {
-            const std::size_t Colon = std::min(Authority.find(':'), Authority.size());
+            const std::size_t Colon = Math::Min(Authority.find(':'), Authority.size());
             Host = Authority.substr(0, Colon);
             AfterHost = Authority.substr(Colon);
             const auto IsHostChar = [](const char t_Char)
@@ -282,42 +303,47 @@ namespace Fling
         {
             return false;
         }
-        m_HeaderBytes += static_cast<uint32>(std::min<std::size_t>(t_Line.size(), MaxHeaderBytes + 1));
+        m_HeaderBytes += static_cast<uint32>(Math::Min<std::size_t>(t_Line.size(), MaxHeaderBytes + 1));
         if (m_HeaderBytes > MaxHeaderBytes)
         {
             return Fail(HttpError::TooLarge, "the headers of the answer are too large");
         }
-        if (m_HasBody)
-        {
-            // Headers after the body. Not every library gives them, so no caller may need them
-            return true;
-        }
-
         const StringView Line = Trim(t_Line);
-        if (Line.starts_with("HTTP/"))
+        switch (m_Next)
         {
-            const std::size_t Space = std::min(Line.find(' '), Line.size());
+        case Part::Status:
+        {
+            const std::size_t Space = Math::Min(Line.find(' '), Line.size());
             const std::optional<int32> Status = ParseNumber<int32>(Trim(Line.substr(Space)).substr(0, 3));
-            if (!Status || *Status < 100 || *Status > 599)
+            if (!Line.starts_with("HTTP/") || !Status || *Status < 100 || *Status > 599)
             {
                 return Fail(HttpError::Failed, "the status line of the answer is not valid");
             }
             m_Response.Status = *Status;
             m_Response.Headers.clear();
-            m_IsHeaderDone = false;
+            m_Next = Part::Header;
             return true;
         }
-        if (Line.empty())
+        case Part::Header:
         {
-            m_IsHeaderDone = true;
+            if (Line.empty())
+            {
+                m_Next = m_Response.Status < 200 ? Part::Status : Part::Trailer;
+                return true;
+            }
+            const std::size_t Colon = Line.find(':');
+            if (t_Line.front() == ' ' || t_Line.front() == '\t' || Colon == StringView::npos || Colon == 0)
+            {
+                // Also a value that goes on in the next line. HTTP does not allow that any more
+                return Fail(HttpError::Failed, "a header of the answer is not valid");
+            }
+            m_Response.Headers.push_back(
+                {Printable(Trim(Line.substr(0, Colon))), Printable(Trim(Line.substr(Colon + 1)))});
             return true;
         }
-        const std::size_t Colon = Line.find(':');
-        if (m_IsHeaderDone || Colon == StringView::npos || Colon == 0)
-        {
+        case Part::Trailer:
             return true;
         }
-        m_Response.Headers.push_back({String(Trim(Line.substr(0, Colon))), String(Trim(Line.substr(Colon + 1)))});
         return true;
     }
 
@@ -342,7 +368,6 @@ namespace Fling
         {
             return false;
         }
-        m_HasBody = m_HasBody || !t_Bytes.empty();
         if (t_Bytes.size() > m_MaxBodyBytes - m_Response.Body.size())
         {
             return Fail(HttpError::TooLarge, "the body of the answer is too large");

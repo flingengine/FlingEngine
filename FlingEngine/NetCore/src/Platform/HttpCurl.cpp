@@ -9,6 +9,7 @@
 #include <array>
 #include <deque>
 #include <signal.h>
+#include <sys/socket.h>
 #include <vector>
 
 namespace Fling
@@ -36,10 +37,14 @@ namespace Fling
         constexpr int CURLOPT_FOLLOWLOCATION = 52;
         constexpr int CURLOPT_SSL_VERIFYPEER = 64;
         constexpr int CURLOPT_SSL_VERIFYHOST = 81;
+        constexpr int CURLOPT_FRESH_CONNECT = 74;
+        constexpr int CURLOPT_FORBID_REUSE = 75;
         constexpr int CURLOPT_HTTP_VERSION = 84;
         constexpr int CURLOPT_NOSIGNAL = 99;
+        constexpr int CURLOPT_CONNECTTIMEOUT_MS = 156;
         constexpr int CURLOPT_PROTOCOLS = 181;
         constexpr int CURLOPT_PATH_AS_IS = 234;
+        constexpr int CURLOPT_SUPPRESS_CONNECT_HEADERS = 265;
         constexpr int CURLOPT_SSLVERSION = 32;
         constexpr int CURLOPT_WRITEDATA = 10001;
         constexpr int CURLOPT_URL = 10002;
@@ -50,8 +55,10 @@ namespace Fling
         constexpr int CURLOPT_HEADERDATA = 10029;
         constexpr int CURLOPT_CUSTOMREQUEST = 10036;
         constexpr int CURLOPT_PRIVATE = 10103;
+        constexpr int CURLOPT_OPENSOCKETDATA = 10164;
         constexpr int CURLOPT_WRITEFUNCTION = 20011;
         constexpr int CURLOPT_HEADERFUNCTION = 20079;
+        constexpr int CURLOPT_OPENSOCKETFUNCTION = 20163;
         constexpr int CURLOPT_POSTFIELDSIZE_LARGE = 30120;
 
         constexpr long CURLPROTO_HTTP = 1;
@@ -70,7 +77,18 @@ namespace Fling
             } Data;
         };
 
+        constexpr int CURL_SOCKET_BAD = -1;
+
+        /** The start of curl_sockaddr. An address of any size follows. */
+        struct CurlSockaddr
+        {
+            int Family;
+            int Type;
+            int Protocol;
+        };
+
         using CurlDataFn = std::size_t (*)(char*, std::size_t, std::size_t, void*);
+        using CurlOpenSocketFn = int (*)(void*, int, CurlSockaddr*);
 
         struct CurlApi
         {
@@ -191,6 +209,12 @@ namespace Fling
             void* Easy = nullptr;
             void* Headers = nullptr;
             std::array<char, CURL_ERROR_SIZE> ErrorText{};
+
+            /** The name lookup is over. */
+            bool HasSocket = false;
+
+            /** Cancelled during the name lookup. It ends by itself when that is over, and nothing is sent. */
+            bool IsAbandoned = false;
         };
 
         /** A result that is not the size of the data ends the transfer. */
@@ -205,6 +229,18 @@ namespace Fling
             const std::size_t Size = t_Size * t_Count;
             const std::span Bytes(reinterpret_cast<const uint8*>(t_Data), Size);
             return static_cast<Transfer*>(t_Transfer)->Builder.AddBody(Bytes) ? Size : Size + 1;
+        }
+
+        /** libcurl calls this for each address that it tries. */
+        int OnOpenSocket(void* t_Transfer, int, CurlSockaddr* t_Address)
+        {
+            auto* const Item = static_cast<Transfer*>(t_Transfer);
+            Item->HasSocket = true;
+            if (Item->IsAbandoned)
+            {
+                return CURL_SOCKET_BAD;
+            }
+            return socket(t_Address->Family, t_Address->Type | SOCK_CLOEXEC, t_Address->Protocol);
         }
 
         /** False when libcurl refuses an option. Then nothing may be sent: it could be the check of the certificate. */
@@ -248,6 +284,14 @@ namespace Fling
             SetLong(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
             SetLong(CURLOPT_FOLLOWLOCATION, 0);
             SetLong(CURLOPT_PATH_AS_IS, 1);
+            SetLong(CURLOPT_SUPPRESS_CONNECT_HEADERS, 1);
+            // libcurl sends a request again when a connection that it used before turns out to be closed. The server
+            // can have done the request, so each one gets a connection of its own
+            SetLong(CURLOPT_FRESH_CONNECT, 1);
+            SetLong(CURLOPT_FORBID_REUSE, 1);
+            // HttpClient ends a request that is too late. libcurl must not do it: it would wait for the name lookup
+            // then, and all other requests with it. So this is longer than the longest HttpRequest::Timeout
+            SetLong(CURLOPT_CONNECTTIMEOUT_MS, 2 * 60 * 60 * 1000);
             SetLong(CURLOPT_NOSIGNAL, 1);
             if (t_Transfer.Job.Url.IsLocal)
             {
@@ -260,6 +304,9 @@ namespace Fling
             SetPointer(CURLOPT_WRITEDATA, &t_Transfer);
             SetFunction(CURLOPT_HEADERFUNCTION, &OnHeader);
             SetFunction(CURLOPT_WRITEFUNCTION, &OnBody);
+            SetPointer(CURLOPT_OPENSOCKETDATA, &t_Transfer);
+            const CurlOpenSocketFn OpenSocket = &OnOpenSocket;
+            IsOk = Api.EasySetopt(t_Transfer.Easy, CURLOPT_OPENSOCKETFUNCTION, OpenSocket) == CURLE_OK && IsOk;
 
             const String Method(HttpMethodName(Request.Method));
             if (Request.Method == HttpMethod::Head)
@@ -369,10 +416,18 @@ namespace Fling
         std::erase_if(m_State->Done, [t_Handle](const State::Result& t_Item) { return t_Item.Handle == t_Handle; });
         const auto Found = std::ranges::find_if(
             m_State->Transfers, [t_Handle](const auto& t_Item) { return t_Item->Job.Handle == t_Handle; });
-        if (Found != m_State->Transfers.end())
+        if (Found == m_State->Transfers.end())
         {
-            m_State->Remove(Found->get());
+            return;
         }
+        // libcurl waits for the lookup when its transfer is removed, and all other requests would wait too
+        if (!(*Found)->HasSocket)
+        {
+            (*Found)->IsAbandoned = true;
+            (*Found)->Job.Handle = 0;
+            return;
+        }
+        m_State->Remove(Found->get());
     }
 
     void HttpBackend::Run(const std::chrono::milliseconds t_Timeout)
@@ -407,7 +462,10 @@ namespace Fling
                 const bool HasText = Item->ErrorText[0] != '\0';
                 Response = MakeHttpError(ErrorOf(Code), HasText ? Item->ErrorText.data() : Api.EasyStrerror(Code));
             }
-            m_State->Done.push_back({Item->Job.Handle, std::move(Response)});
+            if (!Item->IsAbandoned)
+            {
+                m_State->Done.push_back({Item->Job.Handle, std::move(Response)});
+            }
             m_State->Remove(Item);
         }
     }
