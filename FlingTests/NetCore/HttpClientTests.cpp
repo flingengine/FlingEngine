@@ -1,5 +1,6 @@
 #include "HttpClient.h"
 #include "HttpTestServer.h"
+#include "Platform.h"
 #include "PlatformTime.h"
 
 #include <algorithm>
@@ -287,15 +288,19 @@ TEST_CASE("HTTP: a status line after the body is not the status", "[NetCore][Htt
     Request.Url = Test.Server.Url("/");
     const HttpResponse Response = Ask(Client, Request);
     INFO(Response.ErrorText);
-    if (Response.Error == HttpError::None)
-    {
-        CHECK(Response.Status == 200);
-        CHECK(Response.Body.empty());
-    }
-    else
+#if FLING_WINDOWS
+    const bool MayRefuse = true;
+#else
+    const bool MayRefuse = false;
+#endif
+    if (MayRefuse && Response.Error != HttpError::None)
     {
         CHECK(Response.Error == HttpError::Failed);
+        return;
     }
+    CHECK(Response.Error == HttpError::None);
+    CHECK(Response.Status == 200);
+    CHECK(Response.Body.empty());
 }
 
 TEST_CASE("HTTP: the server gets the path as it was given", "[NetCore][Http]")
