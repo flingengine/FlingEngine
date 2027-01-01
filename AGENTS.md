@@ -4,6 +4,14 @@ Guidance for AI coding assistants working in this repository.
 This file is the entry point: read it first. Topic-specific
 detail lives under [`Skills/`](Skills/) and is linked from the relevant section below.
 
+## Read before you write code
+
+Before you write or change gameplay or engine C++, read
+[`Docs/agent-guide.md`](Docs/agent-guide.md). It has the ECS rules, the recipes
+(add a component or a system, order two writers) and the traps, so you do not
+have to work them out from the source. If the code and the guide differ, the
+code is correct.
+
 ## What this project is
 
 Fling Engine is a cross-platform Vulkan game engine in C++, currently built as one
