@@ -20,7 +20,8 @@ namespace Fling
         TooBig,
         /** There is no way to this address from this socket. */
         Unreachable,
-        /** The socket is not open (it was moved from). */
+        /** The socket is not open (it was moved from). TCP receive: the other side has finished, and all was received.
+         */
         Closed,
         Failed,
     };

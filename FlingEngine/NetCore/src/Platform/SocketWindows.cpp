@@ -4,6 +4,8 @@
 
 #include "HostLookup.h"
 #include "MathUtils.h"
+#include "TcpListener.h"
+#include "TcpSocket.h"
 #include "UdpSocket.h"
 
 // Not alphabetical: winsock2.h must come before ws2tcpip.h
@@ -130,10 +132,10 @@ namespace Fling
         }
 
         /** Opens and binds a socket of one family. INVALID_SOCKET, and the error in t_OutError, when that fails. */
-        SOCKET OpenFamily(const int t_Family, const NetEndpoint& t_Local, int& t_OutError)
+        SOCKET OpenFamily(const int t_Family, const int t_Type, const NetEndpoint& t_Local, int& t_OutError)
         {
-            const SOCKET Handle = WSASocketW(
-                t_Family, SOCK_DGRAM, IPPROTO_UDP, nullptr, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
+            const SOCKET Handle =
+                WSASocketW(t_Family, t_Type, 0, nullptr, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
             if (Handle == INVALID_SOCKET)
             {
                 t_OutError = WSAGetLastError();
@@ -153,45 +155,210 @@ namespace Fling
             }
             return Handle;
         }
+
+        /** What select says about a socket now. */
+        struct Readiness
+        {
+            bool Read = false;
+            bool Write = false;
+            /** Connecting failed. */
+            bool Error = false;
+        };
+
+        Readiness Look(const SOCKET t_Socket)
+        {
+            fd_set Read;
+            fd_set Write;
+            fd_set Error;
+            FD_ZERO(&Read);
+            FD_ZERO(&Write);
+            FD_ZERO(&Error);
+            FD_SET(t_Socket, &Read);
+            FD_SET(t_Socket, &Write);
+            FD_SET(t_Socket, &Error);
+            const timeval NoWait{};
+            if (select(0, &Read, &Write, &Error, &NoWait) <= 0)
+            {
+                return {};
+            }
+            return {FD_ISSET(t_Socket, &Read) != 0, FD_ISSET(t_Socket, &Write) != 0, FD_ISSET(t_Socket, &Error) != 0};
+        }
+
+        /** True when a TCP connection that is ready to read has an error, not bytes or a clean end. */
+        bool IsBroken(const SOCKET t_Socket)
+        {
+            char Byte = 0;
+            return recv(t_Socket, &Byte, 1, MSG_PEEK) == SOCKET_ERROR && WSAGetLastError() != WSAEWOULDBLOCK;
+        }
+
+        enum class WaitFor : uint8
+        {
+            Read,
+            Write,
+            ReadOrWrite,
+            Connect,
+        };
+
+        bool IsReady(const SOCKET t_Socket, const WaitFor t_For)
+        {
+            const Readiness Now = Look(t_Socket);
+            switch (t_For)
+            {
+            case WaitFor::Read:
+                return Now.Read;
+            case WaitFor::Write:
+                return Now.Write || (Now.Read && IsBroken(t_Socket));
+            case WaitFor::ReadOrWrite:
+                return Now.Read || Now.Write;
+            case WaitFor::Connect:
+                return Now.Write || Now.Error;
+            }
+            return true;
+        }
+
+        /** A socket and the events for its Wait. Closes them. */
+        struct OsSocket
+        {
+            WinsockScope Winsock;
+            SOCKET Handle = INVALID_SOCKET;
+            WSAEVENT SocketEvent = WSA_INVALID_EVENT;
+            WSAEVENT WakeEvent = WSA_INVALID_EVENT;
+            int Family = AF_UNSPEC;
+
+            OsSocket() = default;
+            OsSocket(const OsSocket&) = delete;
+            OsSocket& operator=(const OsSocket&) = delete;
+
+            ~OsSocket()
+            {
+                if (Handle != INVALID_SOCKET)
+                {
+                    closesocket(Handle);
+                }
+                if (SocketEvent != WSA_INVALID_EVENT)
+                {
+                    WSACloseEvent(SocketEvent);
+                }
+                if (WakeEvent != WSA_INVALID_EVENT)
+                {
+                    WSACloseEvent(WakeEvent);
+                }
+            }
+
+            /** Makes the events. */
+            bool MakeEvents(String& t_OutError)
+            {
+                if (Winsock.Error() != 0)
+                {
+                    t_OutError = ErrorText("WSAStartup", Winsock.Error());
+                    return false;
+                }
+                SocketEvent = WSACreateEvent();
+                WakeEvent = WSACreateEvent();
+                if (SocketEvent == WSA_INVALID_EVENT || WakeEvent == WSA_INVALID_EVENT)
+                {
+                    t_OutError = ErrorText("could not make the events of a socket", WSAGetLastError());
+                    return false;
+                }
+                return true;
+            }
+
+            /** Sets SocketEvent for these network events. It also makes the socket non-blocking. */
+            bool Select(const long t_NetworkEvents, String& t_OutError)
+            {
+                if (WSAEventSelect(Handle, SocketEvent, t_NetworkEvents) != 0)
+                {
+                    t_OutError = ErrorText("WSAEventSelect", WSAGetLastError());
+                    return false;
+                }
+                return true;
+            }
+
+            /** Opens and binds it. IpAddress::Any serves both families, or IPv4 on a machine with no IPv6. */
+            bool OpenBound(const int t_Type, const NetEndpoint& t_Local, const StringView t_What, String& t_OutError)
+            {
+                if (!MakeEvents(t_OutError))
+                {
+                    return false;
+                }
+                int Error = 0;
+                Family = t_Local.Address.IsV4() ? AF_INET : AF_INET6;
+                Handle = OpenFamily(Family, t_Type, t_Local, Error);
+
+                // No IPv6 on this machine. Another error, such as a port in use, is one that the caller must see
+                const bool NoV6 = Error == WSAEAFNOSUPPORT || Error == WSAEADDRNOTAVAIL || Error == WSAEPROTONOSUPPORT;
+                if (Handle == INVALID_SOCKET && NoV6 && t_Local.Address == IpAddress::Any())
+                {
+                    Family = AF_INET;
+                    Handle = OpenFamily(AF_INET, t_Type, t_Local, Error);
+                }
+                if (Handle == INVALID_SOCKET)
+                {
+                    t_OutError = ErrorText(String(t_What) + " on " + t_Local.ToString(), Error);
+                    return false;
+                }
+                return true;
+            }
+
+            /** Sleeps until it is ready, a wake, or the end of the time. */
+            bool Wait(const std::chrono::nanoseconds t_Timeout, const WaitFor t_For) const
+            {
+                // The event is set once for each change, not for as long as there is data. So clear it, then look: what
+                // comes after the look sets it again, or was there for the look to see.
+                WSAResetEvent(SocketEvent);
+                const bool Ready = IsReady(Handle, t_For);
+
+                // Rounded up to milliseconds, so a short wait does not become a spin
+                constexpr int64 MsNs = 1'000'000;
+                const int64 Nanoseconds = Math::Clamp<int64>(t_Timeout.count(), 0, 3'600'000 * MsNs);
+                const DWORD Milliseconds = Ready ? 0 : static_cast<DWORD>((Nanoseconds + MsNs - 1) / MsNs);
+                const std::array<WSAEVENT, 2> Events = {WakeEvent, SocketEvent};
+                const DWORD Result = WSAWaitForMultipleEvents(2, Events.data(), FALSE, Milliseconds, FALSE);
+                if (Result == WSA_WAIT_EVENT_0)
+                {
+                    WSAResetEvent(WakeEvent);
+                }
+                return Ready || IsReady(Handle, t_For);
+            }
+
+            NetEndpoint LocalEndpoint() const
+            {
+                sockaddr_storage Address{};
+                int Length = sizeof(Address);
+                if (getsockname(Handle, reinterpret_cast<sockaddr*>(&Address), &Length) != 0)
+                {
+                    return {};
+                }
+                return FromSockaddr(Address);
+            }
+        };
+
+        /** The events of a TCP connection. */
+        constexpr long TcpEvents = FD_CONNECT | FD_READ | FD_WRITE | FD_CLOSE;
+
+        SocketResult ConnectError(const int t_Error)
+        {
+            if (t_Error == WSAETIMEDOUT)
+            {
+                return SocketResult::Unreachable;
+            }
+            // WouldBlock would mean that it still connects
+            const SocketResult Result = SendError(t_Error);
+            return Result == SocketResult::Unreachable ? Result : SocketResult::Failed;
+        }
+
+        void SetTcpOptions(const SOCKET t_Handle)
+        {
+            // Urgent bytes are normal bytes of the stream. Else select reports them as an error
+            SetOption(t_Handle, SOL_SOCKET, SO_OOBINLINE, 1);
+            // Send gives small messages to the network at once. The OS would hold them to fill a segment
+            SetOption(t_Handle, IPPROTO_TCP, TCP_NODELAY, 1);
+        }
     } // namespace
 
     struct UdpSocket::State
     {
-        WinsockScope Winsock;
-        SOCKET Handle = INVALID_SOCKET;
-        WSAEVENT ReadEvent = WSA_INVALID_EVENT;
-        WSAEVENT WakeEvent = WSA_INVALID_EVENT;
-        int Family = AF_UNSPEC;
-
-        State() = default;
-        State(const State&) = delete;
-        State& operator=(const State&) = delete;
-
-        ~State()
-        {
-            if (Handle != INVALID_SOCKET)
-            {
-                closesocket(Handle);
-            }
-            if (ReadEvent != WSA_INVALID_EVENT)
-            {
-                WSACloseEvent(ReadEvent);
-            }
-            if (WakeEvent != WSA_INVALID_EVENT)
-            {
-                WSACloseEvent(WakeEvent);
-            }
-        }
-
-        /** True when a receive would give something now. */
-        bool IsReadable() const
-        {
-            fd_set Read;
-            FD_ZERO(&Read);
-            FD_SET(Handle, &Read);
-            const timeval NoWait{};
-            return select(0, &Read, nullptr, nullptr, &NoWait) > 0;
-        }
+        OsSocket Os;
     };
 
     UdpSocket::UdpSocket(std::unique_ptr<State> t_State) : m_State(std::move(t_State))
@@ -204,36 +371,9 @@ namespace Fling
     std::optional<UdpSocket> UdpSocket::Open(const UdpSocketDesc& t_Desc, String& t_OutError)
     {
         auto Made = std::make_unique<State>();
-        if (Made->Winsock.Error() != 0)
+        if (!Made->Os.OpenBound(SOCK_DGRAM, t_Desc.Local, "could not open a UDP socket", t_OutError) ||
+            !Made->Os.Select(FD_READ, t_OutError))
         {
-            t_OutError = ErrorText("WSAStartup", Made->Winsock.Error());
-            return std::nullopt;
-        }
-
-        int Error = 0;
-        Made->Family = t_Desc.Local.Address.IsV4() ? AF_INET : AF_INET6;
-        Made->Handle = OpenFamily(Made->Family, t_Desc.Local, Error);
-
-        // No IPv6 on this machine. Another error, such as a port in use, is one that the caller must see
-        const bool NoV6 = Error == WSAEAFNOSUPPORT || Error == WSAEADDRNOTAVAIL || Error == WSAEPROTONOSUPPORT;
-        if (Made->Handle == INVALID_SOCKET && NoV6 && t_Desc.Local.Address == IpAddress::Any())
-        {
-            Made->Family = AF_INET;
-            Made->Handle = OpenFamily(AF_INET, t_Desc.Local, Error);
-        }
-        if (Made->Handle == INVALID_SOCKET)
-        {
-            t_OutError = ErrorText("could not open a UDP socket on " + t_Desc.Local.ToString(), Error);
-            return std::nullopt;
-        }
-
-        // WSAEventSelect also makes the socket non-blocking
-        Made->ReadEvent = WSACreateEvent();
-        Made->WakeEvent = WSACreateEvent();
-        if (Made->ReadEvent == WSA_INVALID_EVENT || Made->WakeEvent == WSA_INVALID_EVENT ||
-            WSAEventSelect(Made->Handle, Made->ReadEvent, FD_READ) != 0)
-        {
-            t_OutError = ErrorText("could not make the events of a UDP socket", WSAGetLastError());
             return std::nullopt;
         }
 
@@ -241,13 +381,14 @@ namespace Fling
         // skips these errors, so an OS that does not know the option is not a problem.
         BOOL Report = FALSE;
         DWORD Written = 0;
-        WSAIoctl(Made->Handle, UdpConnReset, &Report, sizeof(Report), nullptr, 0, &Written, nullptr, nullptr);
-        WSAIoctl(Made->Handle, UdpNetReset, &Report, sizeof(Report), nullptr, 0, &Written, nullptr, nullptr);
+        WSAIoctl(Made->Os.Handle, UdpConnReset, &Report, sizeof(Report), nullptr, 0, &Written, nullptr, nullptr);
+        WSAIoctl(Made->Os.Handle, UdpNetReset, &Report, sizeof(Report), nullptr, 0, &Written, nullptr, nullptr);
 
         // Do not split a datagram on the way: one that is too big fails with TooBig. The IPv4 option also holds for the
         // IPv4 traffic of an IPv6 socket, and Windows can refuse it there when the machine has no IPv4.
-        const bool V4Set = SetOption(Made->Handle, IPPROTO_IP, IP_DONTFRAGMENT, 1) == 0;
-        const bool V6Set = Made->Family == AF_INET6 && SetOption(Made->Handle, IPPROTO_IPV6, IPV6_DONTFRAG, 1) == 0;
+        const bool V4Set = SetOption(Made->Os.Handle, IPPROTO_IP, IP_DONTFRAGMENT, 1) == 0;
+        const bool V6Set =
+            Made->Os.Family == AF_INET6 && SetOption(Made->Os.Handle, IPPROTO_IPV6, IPV6_DONTFRAG, 1) == 0;
         if (!V4Set && !V6Set)
         {
             t_OutError = ErrorText("could not set \"don't fragment\"", WSAGetLastError());
@@ -256,8 +397,8 @@ namespace Fling
 
         // The OS gives what it allows. A smaller buffer is not an error
         constexpr uint32 MaxBuffer = 1u << 30;
-        SetOption(Made->Handle, SOL_SOCKET, SO_SNDBUF, Math::Min(t_Desc.SendBufferBytes, MaxBuffer));
-        SetOption(Made->Handle, SOL_SOCKET, SO_RCVBUF, Math::Min(t_Desc.ReceiveBufferBytes, MaxBuffer));
+        SetOption(Made->Os.Handle, SOL_SOCKET, SO_SNDBUF, Math::Min(t_Desc.SendBufferBytes, MaxBuffer));
+        SetOption(Made->Os.Handle, SOL_SOCKET, SO_RCVBUF, Math::Min(t_Desc.ReceiveBufferBytes, MaxBuffer));
         return UdpSocket(std::move(Made));
     }
 
@@ -273,7 +414,7 @@ namespace Fling
         for (const Datagram& Item : t_Datagrams)
         {
             sockaddr_storage Address;
-            const int Length = ToSockaddr(Item.Remote, m_State->Family, Address);
+            const int Length = ToSockaddr(Item.Remote, m_State->Os.Family, Address);
             if (Length == 0 || Item.Remote.Port == 0)
             {
                 t_OutResult = SocketResult::Unreachable;
@@ -286,7 +427,7 @@ namespace Fling
             }
             // As in Receive, no null buffer
             const char Nothing = 0;
-            if (sendto(m_State->Handle,
+            if (sendto(m_State->Os.Handle,
                        Item.Bytes.empty() ? &Nothing : reinterpret_cast<const char*>(Item.Bytes.data()),
                        static_cast<int>(Item.Bytes.size()),
                        0,
@@ -321,7 +462,7 @@ namespace Fling
             // A null buffer is an error even for a length of 0
             char Nothing = 0;
             const int Size = static_cast<int>(Math::Min<std::size_t>(Item.Bytes.size(), MaxDatagramBytes));
-            const int Bytes = recvfrom(m_State->Handle,
+            const int Bytes = recvfrom(m_State->Os.Handle,
                                        Size > 0 ? reinterpret_cast<char*>(Item.Bytes.data()) : &Nothing,
                                        Size,
                                        0,
@@ -359,46 +500,366 @@ namespace Fling
 
     bool UdpSocket::Wait(const std::chrono::nanoseconds t_Timeout)
     {
-        if (m_State == nullptr)
-        {
-            return false;
-        }
-
-        // The event is set once for each receive, not for as long as there is data. So clear it, then look: what
-        // arrives after the look sets it again, or was there for the look to see.
-        WSAResetEvent(m_State->ReadEvent);
-        const bool Readable = m_State->IsReadable();
-
-        // Rounded up to milliseconds, so a short wait does not become a spin
-        constexpr int64 MsNs = 1'000'000;
-        const int64 Nanoseconds = Math::Clamp<int64>(t_Timeout.count(), 0, 3'600'000 * MsNs);
-        const DWORD Milliseconds = Readable ? 0 : static_cast<DWORD>((Nanoseconds + MsNs - 1) / MsNs);
-        const std::array<WSAEVENT, 2> Events = {m_State->WakeEvent, m_State->ReadEvent};
-        const DWORD Result = WSAWaitForMultipleEvents(2, Events.data(), FALSE, Milliseconds, FALSE);
-        if (Result == WSA_WAIT_EVENT_0)
-        {
-            WSAResetEvent(m_State->WakeEvent);
-        }
-        return Readable || m_State->IsReadable();
+        return m_State != nullptr && m_State->Os.Wait(t_Timeout, WaitFor::Read);
     }
 
     void UdpSocket::Wake()
     {
         if (m_State != nullptr)
         {
-            WSASetEvent(m_State->WakeEvent);
+            WSASetEvent(m_State->Os.WakeEvent);
         }
     }
 
     NetEndpoint UdpSocket::LocalEndpoint() const
     {
-        sockaddr_storage Address{};
-        int Length = sizeof(Address);
-        if (m_State == nullptr || getsockname(m_State->Handle, reinterpret_cast<sockaddr*>(&Address), &Length) != 0)
+        return m_State != nullptr ? m_State->Os.LocalEndpoint() : NetEndpoint{};
+    }
+
+    struct TcpSocket::State
+    {
+        OsSocket Os;
+        NetEndpoint Remote;
+        /** WouldBlock while it connects, Ok when it is connected, else why it could not. */
+        SocketResult Connection = SocketResult::WouldBlock;
+        String Error;
+        /** The connection broke. The OS can report that only once, and then act as if it ended well. */
+        bool Broken = false;
+        /** Connecting ended, and neither FinishConnect nor Wait has told the caller. */
+        bool ConnectNews = false;
+        /** What sets the event of the socket now. */
+        long Events = TcpEvents;
+        /** FinishSending was called while it connected. */
+        bool FinishWhenConnected = false;
+
+        void UpdateConnect()
         {
-            return {};
+            if (Connection != SocketResult::WouldBlock)
+            {
+                return;
+            }
+            const Readiness Now = Look(Os.Handle);
+            if (!Now.Error && !Now.Write)
+            {
+                return;
+            }
+            ConnectNews = true;
+            if (Now.Error)
+            {
+                int Code = 0;
+                int Length = sizeof(Code);
+                getsockopt(Os.Handle, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&Code), &Length);
+                Connection = Code != 0 ? ConnectError(Code) : SocketResult::Failed;
+                Error = ErrorText("could not connect to " + Remote.ToString(), Code);
+            }
+            else if (Os.LocalEndpoint() == Remote)
+            {
+                // On one machine, a socket can get the port that it connects to, and then it talks to itself
+                Connection = SocketResult::Unreachable;
+                Error = "nothing listens on " + Remote.ToString();
+            }
+            else
+            {
+                Connection = SocketResult::Ok;
+                if (FinishWhenConnected)
+                {
+                    shutdown(Os.Handle, SD_SEND);
+                }
+            }
         }
-        return FromSockaddr(Address);
+    };
+
+    TcpSocket::TcpSocket(std::unique_ptr<State> t_State) : m_State(std::move(t_State))
+    {
+    }
+    TcpSocket::~TcpSocket() = default;
+    TcpSocket::TcpSocket(TcpSocket&& t_Other) noexcept = default;
+    TcpSocket& TcpSocket::operator=(TcpSocket&& t_Other) noexcept = default;
+
+    std::optional<TcpSocket> TcpSocket::Connect(const NetEndpoint& t_Remote, String& t_OutError)
+    {
+        if (t_Remote.Port == 0 || t_Remote.Address == IpAddress::Any() ||
+            t_Remote.Address == IpAddress::FromV4(0, 0, 0, 0))
+        {
+            t_OutError = "cannot connect to " + t_Remote.ToString() + ": it needs an address and a port";
+            return std::nullopt;
+        }
+
+        auto Made = std::make_unique<State>();
+        if (!Made->Os.MakeEvents(t_OutError))
+        {
+            return std::nullopt;
+        }
+        Made->Remote = t_Remote;
+        Made->Os.Family = t_Remote.Address.IsV4() ? AF_INET : AF_INET6;
+        Made->Os.Handle =
+            WSASocketW(Made->Os.Family, SOCK_STREAM, 0, nullptr, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
+        if (Made->Os.Handle == INVALID_SOCKET)
+        {
+            t_OutError = ErrorText("could not open a TCP socket", WSAGetLastError());
+            return std::nullopt;
+        }
+        if (!Made->Os.Select(TcpEvents, t_OutError))
+        {
+            return std::nullopt;
+        }
+        SetTcpOptions(Made->Os.Handle);
+
+        sockaddr_storage Address;
+        const int Length = ToSockaddr(t_Remote, Made->Os.Family, Address);
+        if (connect(Made->Os.Handle, reinterpret_cast<const sockaddr*>(&Address), Length) != 0)
+        {
+            const int Error = WSAGetLastError();
+            if (Error != WSAEWOULDBLOCK)
+            {
+                t_OutError = ErrorText("could not connect to " + t_Remote.ToString(), Error);
+                return std::nullopt;
+            }
+        }
+        return TcpSocket(std::move(Made));
+    }
+
+    SocketResult TcpSocket::FinishConnect(String& t_OutError)
+    {
+        if (m_State == nullptr)
+        {
+            t_OutError = "the socket is not open";
+            return SocketResult::Closed;
+        }
+        m_State->UpdateConnect();
+        m_State->ConnectNews = false;
+        t_OutError = m_State->Error;
+        return m_State->Connection;
+    }
+
+    std::size_t TcpSocket::Send(const std::span<const uint8> t_Bytes, SocketResult& t_OutResult)
+    {
+        t_OutResult = SocketResult::Closed;
+        if (m_State == nullptr)
+        {
+            return 0;
+        }
+        m_State->UpdateConnect();
+        t_OutResult = m_State->Connection;
+        if (t_OutResult != SocketResult::Ok)
+        {
+            return 0;
+        }
+
+        // The length of one call is an int
+        constexpr std::size_t MaxPiece = 1u << 30;
+        std::size_t Sent = 0;
+        while (Sent < t_Bytes.size())
+        {
+            const std::span<const uint8> Rest = t_Bytes.subspan(Sent);
+            const int Taken = send(m_State->Os.Handle,
+                                   reinterpret_cast<const char*>(Rest.data()),
+                                   static_cast<int>(Math::Min(Rest.size(), MaxPiece)),
+                                   0);
+            if (Taken <= 0)
+            {
+                const int Error = Taken == 0 ? WSAEWOULDBLOCK : WSAGetLastError();
+                const bool Full = Error == WSAEWOULDBLOCK || Error == WSAENOBUFS;
+                t_OutResult = Full ? SocketResult::WouldBlock : SocketResult::Failed;
+                // WSAESHUTDOWN is about sending only: after FinishSending
+                m_State->Broken = m_State->Broken || (!Full && Error != WSAESHUTDOWN);
+                break;
+            }
+            Sent += static_cast<std::size_t>(Taken);
+        }
+        return Sent;
+    }
+
+    std::size_t TcpSocket::Receive(const std::span<uint8> t_Buffer, SocketResult& t_OutResult)
+    {
+        t_OutResult = SocketResult::Closed;
+        if (m_State == nullptr)
+        {
+            return 0;
+        }
+        m_State->UpdateConnect();
+        t_OutResult = m_State->Connection;
+        if (t_OutResult != SocketResult::Ok || t_Buffer.empty())
+        {
+            return 0;
+        }
+
+        constexpr std::size_t MaxPiece = 1u << 30;
+        const int Got = recv(m_State->Os.Handle,
+                             reinterpret_cast<char*>(t_Buffer.data()),
+                             static_cast<int>(Math::Min(t_Buffer.size(), MaxPiece)),
+                             0);
+        if (Got > 0)
+        {
+            return static_cast<std::size_t>(Got);
+        }
+        const bool Nothing = Got < 0 && WSAGetLastError() == WSAEWOULDBLOCK;
+        m_State->Broken = m_State->Broken || (Got < 0 && !Nothing);
+        t_OutResult = m_State->Broken ? SocketResult::Failed
+                      : Nothing       ? SocketResult::WouldBlock
+                                      : SocketResult::Closed;
+        return 0;
+    }
+
+    void TcpSocket::FinishSending()
+    {
+        if (m_State == nullptr)
+        {
+            return;
+        }
+        // Now, it would stop the connection from being made (Linux), or do nothing (Windows)
+        m_State->UpdateConnect();
+        m_State->FinishWhenConnected = m_State->Connection == SocketResult::WouldBlock;
+        if (m_State->Connection == SocketResult::Ok)
+        {
+            shutdown(m_State->Os.Handle, SD_SEND);
+        }
+    }
+
+    bool TcpSocket::Wait(const std::chrono::nanoseconds t_Timeout, const TcpWait t_For)
+    {
+        if (m_State == nullptr)
+        {
+            return false;
+        }
+        m_State->UpdateConnect();
+        if (m_State->ConnectNews)
+        {
+            m_State->ConnectNews = false;
+            return true;
+        }
+        switch (m_State->Connection)
+        {
+        case SocketResult::WouldBlock:
+            return m_State->Os.Wait(t_Timeout, WaitFor::Connect);
+        case SocketResult::Ok:
+        {
+            // To wait for room only, leave FD_READ out. With unread bytes, each look of IsBroken would set it again,
+            // and the wait would never sleep
+            const long Events = t_For == TcpWait::Send ? TcpEvents & ~FD_READ : TcpEvents;
+            String Ignored;
+            if (Events != m_State->Events && m_State->Os.Select(Events, Ignored))
+            {
+                m_State->Events = Events;
+            }
+            return m_State->Os.Wait(t_Timeout,
+                                    t_For == TcpWait::Receive ? WaitFor::Read
+                                    : t_For == TcpWait::Send  ? WaitFor::Write
+                                                              : WaitFor::ReadOrWrite);
+        }
+        default:
+            return true;
+        }
+    }
+
+    void TcpSocket::Wake()
+    {
+        if (m_State != nullptr)
+        {
+            WSASetEvent(m_State->Os.WakeEvent);
+        }
+    }
+
+    NetEndpoint TcpSocket::LocalEndpoint() const
+    {
+        return m_State != nullptr ? m_State->Os.LocalEndpoint() : NetEndpoint{};
+    }
+
+    NetEndpoint TcpSocket::RemoteEndpoint() const
+    {
+        return m_State != nullptr ? m_State->Remote : NetEndpoint{};
+    }
+
+    struct TcpListener::State
+    {
+        OsSocket Os;
+    };
+
+    TcpListener::TcpListener(std::unique_ptr<State> t_State) : m_State(std::move(t_State))
+    {
+    }
+    TcpListener::~TcpListener() = default;
+    TcpListener::TcpListener(TcpListener&& t_Other) noexcept = default;
+    TcpListener& TcpListener::operator=(TcpListener&& t_Other) noexcept = default;
+
+    std::optional<TcpListener> TcpListener::Open(const TcpListenerDesc& t_Desc, String& t_OutError)
+    {
+        auto Made = std::make_unique<State>();
+        if (!Made->Os.OpenBound(SOCK_STREAM, t_Desc.Local, "could not open a TCP listener", t_OutError) ||
+            !Made->Os.Select(FD_ACCEPT, t_OutError))
+        {
+            return std::nullopt;
+        }
+        if (listen(Made->Os.Handle, static_cast<int>(Math::Clamp<uint32>(t_Desc.Backlog, 1, 65535))) != 0)
+        {
+            t_OutError = ErrorText("could not listen on " + t_Desc.Local.ToString(), WSAGetLastError());
+            return std::nullopt;
+        }
+        return TcpListener(std::move(Made));
+    }
+
+    std::optional<TcpSocket> TcpListener::Accept(SocketResult& t_OutResult)
+    {
+        if (m_State == nullptr)
+        {
+            t_OutResult = SocketResult::Closed;
+            return std::nullopt;
+        }
+
+        // A limit, so that a flood of broken connections cannot keep the caller here
+        for (int32 Try = 0; Try < 64; ++Try)
+        {
+            sockaddr_storage Address{};
+            int Length = sizeof(Address);
+            const SOCKET Handle = accept(m_State->Os.Handle, reinterpret_cast<sockaddr*>(&Address), &Length);
+            if (Handle != INVALID_SOCKET)
+            {
+                auto Made = std::make_unique<TcpSocket::State>();
+                Made->Os.Handle = Handle;
+                // Else a child process would get it
+                SetHandleInformation(reinterpret_cast<HANDLE>(Handle), HANDLE_FLAG_INHERIT, 0);
+                // It starts with the event of the listener. Select gives it its own
+                String Text;
+                if (!Made->Os.MakeEvents(Text) || !Made->Os.Select(TcpEvents, Text))
+                {
+                    t_OutResult = SocketResult::Failed;
+                    return std::nullopt;
+                }
+                SetTcpOptions(Made->Os.Handle);
+                Made->Os.Family = m_State->Os.Family;
+                Made->Remote = FromSockaddr(Address);
+                Made->Connection = SocketResult::Ok;
+                t_OutResult = SocketResult::Ok;
+                return TcpSocket(std::move(Made));
+            }
+            const int Error = WSAGetLastError();
+            // WSAECONNRESET: the other side left while the connection waited here
+            if (Error != WSAECONNRESET)
+            {
+                t_OutResult = Error == WSAEWOULDBLOCK ? SocketResult::WouldBlock : SocketResult::Failed;
+                return std::nullopt;
+            }
+        }
+        t_OutResult = SocketResult::WouldBlock;
+        return std::nullopt;
+    }
+
+    bool TcpListener::Wait(const std::chrono::nanoseconds t_Timeout)
+    {
+        return m_State != nullptr && m_State->Os.Wait(t_Timeout, WaitFor::Read);
+    }
+
+    void TcpListener::Wake()
+    {
+        if (m_State != nullptr)
+        {
+            WSASetEvent(m_State->Os.WakeEvent);
+        }
+    }
+
+    NetEndpoint TcpListener::LocalEndpoint() const
+    {
+        return m_State != nullptr ? m_State->Os.LocalEndpoint() : NetEndpoint{};
     }
 
     std::vector<IpAddress> LookupHost(const StringView t_Host, String& t_OutError)

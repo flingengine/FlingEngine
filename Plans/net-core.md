@@ -23,7 +23,8 @@ Files, as in the other modules:
 ```
 FlingEngine/NetCore/
   CMakeLists.txt        fling_add_module(NetCore PUBLIC_DEPS Core)
-  inc/                  IpAddress.h, NetEndpoint.h, UdpSocket.h, NetTransport.h, NetDriver.h, NetConnection.h,
+  inc/                  IpAddress.h, NetEndpoint.h, UdpSocket.h, TcpSocket.h, TcpListener.h,
+                        NetTransport.h, NetDriver.h, NetConnection.h,
                         NetStream.h, BitWriter.h, BitReader.h, NetSerializer.h, HttpClient.h, ...
   src/Platform/         SocketWindows.cpp, SocketPosix.cpp, HttpWinHttp.cpp, HttpCurl.cpp
 ```
@@ -94,7 +95,20 @@ public:
   that still run: up to some seconds when the name server does not answer.
 - An `IpAddress` has no zone, so a link-local IPv6 address (`fe80::1%eth0`) cannot be used.
 - `ws2_32` is linked PRIVATE.
-- `TcpSocket` is not in v1. HTTP uses the OS client, and games use UDP.
+- `HttpClient` uses the OS client, not our TCP socket.
+
+### TCP
+
+`TcpSocket` and `TcpListener` are for tools, databases and other systems that are not the simulation. **Game traffic never uses
+them**: one lost TCP segment holds back everything after it.
+
+- It is a plain stream of bytes, with no Fling header and no message boundaries, so it can talk to programs that are not ours. The
+  system that uses it does its own framing, and checks every length that it reads.
+- It is not a `NetTransport`, which moves separate datagrams.
+- Nothing blocks except `Wait`. `Connect` only starts, and `FinishConnect` tells how it went. The caller has its own time limit.
+- `Receive` tells a clean end (`Closed`) from a broken connection (`Failed`), after which bytes can be missing.
+- `TcpListener` accepts connections from this machine only, unless it gets another address.
+- There is no encryption. A connection over the internet needs TLS, which is a decision of its own.
 
 ### Transports
 

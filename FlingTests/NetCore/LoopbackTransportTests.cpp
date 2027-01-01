@@ -59,6 +59,7 @@ TEST_CASE("Loopback transports send to each other through memory", "[NetCore][Lo
     {
         CHECK(LoopbackTransport::Open(Network, ServerEndpoint) == nullptr);
         const auto V4Any = LoopbackTransport::Open(Network, {IpAddress::FromV4(0, 0, 0, 0), 9999});
+        REQUIRE(V4Any != nullptr);
         CHECK(V4Any->LocalEndpoint().Address == IpAddress::Loopback());
         auto Other = LoopbackTransport::Open(Network, {IpAddress::Loopback(), 8888});
         REQUIRE(Other != nullptr);
