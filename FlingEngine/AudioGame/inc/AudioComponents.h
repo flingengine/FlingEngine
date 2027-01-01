@@ -7,6 +7,7 @@
 #include "FlingTypes.h"
 #include "Strings/String.h"
 
+#include <optional>
 #include <vector>
 
 // The sound that gameplay asks for. Skills/audio.md shows how to use each type. Nothing here says what is heard now:
@@ -14,6 +15,18 @@
 
 namespace Fling
 {
+    /** What gameplay wants a sound to do. It is not what is heard: a sound that is at its end is still Playing. */
+    enum class AudioState : uint8
+    {
+        Playing,
+
+        /** The sound holds its place. Playing lets it go on from there. */
+        Paused,
+
+        /** Playing starts the sound from the beginning. */
+        Stopped,
+    };
+
     /** A sound at an entity. Saved in level files. */
     struct AudioEmitter
     {
@@ -24,6 +37,8 @@ namespace Fling
 
         /** Relative to the assets folder. */
         String Clip;
+
+        /** Not Master: that one has no pause of its own. */
         AudioBus Bus = AudioBus::Effects;
         float Volume = 1.0f;
 
@@ -40,17 +55,13 @@ namespace Fling
         float MaxDistance = 50.0f;
         bool Loop = false;
 
-        /** False stops the sound. True again plays it from the start. */
-        bool Playing = true;
-
-        /** True holds the sound. False again lets it go on from the same place. */
-        bool Paused = false;
+        AudioState State = AudioState::Playing;
 
         /**
-         * Add 1 to play the sound again from the start. Any other number than before does it. A counter, so a tick that
-         * no frame shows does not lose it.
+         * Add 1 to play the sound again from the start. Use this and not Stopped and then Playing: a frame does not
+         * show each tick, so it can miss a State that is there for a short time. It does nothing while Stopped.
          */
-        uint32 PlayCount = 0;
+        uint32 RestartCount = 0;
     };
 
     /** Tag: the ears are at this entity. With none, they are at the camera. With more, the first one counts. */
@@ -60,10 +71,10 @@ namespace Fling
         using Requires = TypeList<Transform>;
     };
 
-    /** Singleton: the music that plays now, in a loop. Another Clip crossfades to it, and an empty one fades out. */
-    struct MusicState
+    /** Singleton: the music of the game, in a loop. Another Clip crossfades to it, and an empty one fades out. */
+    struct BackgroundMusic
     {
-        static constexpr ComponentInfo Component{.Name = "MusicState", .Kind = ComponentKind::Singleton};
+        static constexpr ComponentInfo Component{.Name = "BackgroundMusic", .Kind = ComponentKind::Singleton};
 
         /** Relative to the assets folder. */
         String Clip;
@@ -74,8 +85,8 @@ namespace Fling
     };
 
     /**
-     * Singleton: music on top of MusicState, for example for a pause menu. While Clip is set, the music of MusicState
-     * holds its place. With an empty Clip it goes on from there. Empty again when play stops.
+     * Singleton: music on top of BackgroundMusic, for example for a pause menu. While Clip is set, the music of
+     * BackgroundMusic holds its place. With an empty Clip it goes on from there. Empty again when play stops.
      */
     struct MusicOverlay
     {
@@ -110,9 +121,12 @@ namespace Fling
     };
 
     /**
-     * Singleton: how loud gameplay wants each bus, for example from the game's settings menu, or lower music during
-     * speech. It multiplies the volumes of the user (RunControls::MasterVolume, and [Audio] in EngineConf.ini). All 1
-     * again when play stops. It is not game state: a rollback leaves it alone.
+     * Singleton: how loud gameplay wants each bus. It multiplies the volumes of the user (RunControls::MasterVolume,
+     * and [Audio] in EngineConf.ini). All 1 again when play stops.
+     *
+     * One system of the game owns it, and sets the whole value in each tick from the game's own state. For example: the
+     * volume of the settings menu times the level of the music during speech. Do not add to it or read it: it is not
+     * game state, so a rollback leaves it alone.
      */
     struct AudioVolume
     {
@@ -129,19 +143,22 @@ namespace Fling
     };
 
     /** A sound that plays one time. It has no entity, so it stays where it started. */
-    struct SoundCue
+    struct AudioCue
     {
         /** Relative to the assets folder. */
         String Clip;
+
+        /** Where the sound is, in world space. Empty: a plain 2D sound, such as a menu click. */
+        std::optional<glm::vec3> Position = std::nullopt;
+
+        /** Not Master: that one has no pause of its own. */
         AudioBus Bus = AudioBus::Effects;
         float Volume = 1.0f;
         float Pitch = 1.0f;
 
-        /** 0: a plain 2D sound, such as a menu click. 1: a sound at Position. */
-        float SpatialBlend = 1.0f;
+        /** With a Position: as in AudioEmitter. */
         float MinDistance = 1.0f;
         float MaxDistance = 50.0f;
-        glm::vec3 Position{0.0f};
     };
 
     /** Queue: the one-shot sounds of this tick. */
@@ -149,6 +166,6 @@ namespace Fling
     {
         static constexpr ComponentInfo Component{.Name = "AudioCues", .Kind = ComponentKind::Queue, .Transient = true};
 
-        std::vector<SoundCue> Requests;
+        std::vector<AudioCue> Requests;
     };
 } // namespace Fling

@@ -82,7 +82,7 @@ namespace Fling
         return Frames > 1.0f ? 1.0f / Frames : 1.0f;
     }
 
-    void AudioMixer::Do(PlayVoice& t_Request)
+    void AudioMixer::Do(PlayVoiceRequest& t_Request)
     {
         const bool bStreams = t_Request.Clip && t_Request.Clip->GetMode() == AudioLoadMode::Stream;
         if (t_Request.Voice.Index >= AudioVoiceCount || m_Voices[t_Request.Voice.Index].InUse || !t_Request.Clip ||
@@ -111,7 +111,7 @@ namespace Fling
         New.Started = false;
     }
 
-    void AudioMixer::Do(const StopVoice& t_Request)
+    void AudioMixer::Do(const StopVoiceRequest& t_Request)
     {
         if (Voice* const Found = Find(t_Request.Voice))
         {
@@ -120,7 +120,7 @@ namespace Fling
         }
     }
 
-    void AudioMixer::Do(const SetVoicePaused& t_Request)
+    void AudioMixer::Do(const SetVoicePausedRequest& t_Request)
     {
         Voice* const Found = Find(t_Request.Voice);
         if (Found == nullptr || Found->Paused == t_Request.Paused)
@@ -134,16 +134,23 @@ namespace Fling
         }
     }
 
-    void AudioMixer::Do(const SetVoiceGains& t_Request)
+    void AudioMixer::Do(const SetVoiceGainsRequest& t_Request)
     {
         if (Voice* const Found = Find(t_Request.Voice))
         {
             Found->Gains = SafeGains(t_Request.Gains);
+        }
+    }
+
+    void AudioMixer::Do(const SetVoicePitchRequest& t_Request)
+    {
+        if (Voice* const Found = Find(t_Request.Voice))
+        {
             Found->Pitch = Safe(t_Request.Pitch, MinPitch, MaxPitch, 1.0f);
         }
     }
 
-    void AudioMixer::Do(const SetBusVolume& t_Request)
+    void AudioMixer::Do(const SetBusVolumeRequest& t_Request)
     {
         const size_t Bus = static_cast<size_t>(t_Request.Bus);
         if (Bus < m_BusVolumes.size())

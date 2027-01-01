@@ -50,10 +50,12 @@ namespace Fling
          * The manager has one resource for each path, so a path has one mode: the first one that was asked for. Another
          * mode is an error in the log (one time), and gives the clip as it is.
          *
+         * @param t_Mode    Decode for the sound of a cue or an emitter, and Stream for music
+         *
          * @return Null when the path already names a resource that is not a sound. A file that cannot be read gives a
          *         clip that is not loaded, so the error is logged only one time
          */
-        static std::shared_ptr<AudioClip> Load(const AssetPath& t_Path, AudioLoadMode t_Mode);
+        static std::shared_ptr<AudioClip> Load(const AssetPath& t_Path, AudioLoadMode t_Mode = AudioLoadMode::Decode);
 
         /** Load a file from the assets folder. Load calls this through the resource manager. */
         AudioClip(const AssetPath& t_Path, AudioLoadMode t_Mode);

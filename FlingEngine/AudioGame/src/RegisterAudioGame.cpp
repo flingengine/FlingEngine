@@ -19,10 +19,7 @@ namespace Fling
                 t_Type.Category("Audio");
                 t_Type.Field("clip", &AudioEmitter::Clip).Tooltip("A WAV, MP3 or Ogg file in the assets folder");
                 t_Type.Field("bus", &AudioEmitter::Bus)
-                    .Enum<AudioBus>({{"master", AudioBus::Master},
-                                     {"music", AudioBus::Music},
-                                     {"effects", AudioBus::Effects},
-                                     {"ui", AudioBus::Ui}});
+                    .Enum<AudioBus>({{"music", AudioBus::Music}, {"effects", AudioBus::Effects}, {"ui", AudioBus::Ui}});
                 t_Type.Field("volume", &AudioEmitter::Volume).Range(0.0f, 1.0f);
                 t_Type.Field("pitch", &AudioEmitter::Pitch).Range(0.01f, 8.0f);
                 t_Type.Field("spatialBlend", &AudioEmitter::SpatialBlend)
@@ -35,18 +32,20 @@ namespace Fling
                     .Range(0.0f, 10000.0f)
                     .Tooltip("Silent past this distance");
                 t_Type.Field("loop", &AudioEmitter::Loop);
-                t_Type.Field("playing", &AudioEmitter::Playing);
-                t_Type.Field("paused", &AudioEmitter::Paused);
-                t_Type.Field("playCount", &AudioEmitter::PlayCount).Tooltip("Add 1 to play again from the start");
+                t_Type.Field("state", &AudioEmitter::State)
+                    .Enum<AudioState>({{"playing", AudioState::Playing},
+                                       {"paused", AudioState::Paused},
+                                       {"stopped", AudioState::Stopped}});
+                t_Type.Field("restartCount", &AudioEmitter::RestartCount).Tooltip("Add 1 to play again from the start");
             });
         t_Modules.Component<AudioListener>();
-        t_Modules.Component<MusicState>(
-            [](TypeBuilder<MusicState>& t_Type)
+        t_Modules.Component<BackgroundMusic>(
+            [](TypeBuilder<BackgroundMusic>& t_Type)
             {
                 t_Type.Category("Audio");
-                t_Type.Field("clip", &MusicState::Clip);
-                t_Type.Field("volume", &MusicState::Volume).Range(0.0f, 1.0f);
-                t_Type.Field("fadeSeconds", &MusicState::FadeSeconds).Range(0.0f, 60.0f);
+                t_Type.Field("clip", &BackgroundMusic::Clip);
+                t_Type.Field("volume", &BackgroundMusic::Volume).Range(0.0f, 1.0f);
+                t_Type.Field("fadeSeconds", &BackgroundMusic::FadeSeconds).Range(0.0f, 60.0f);
             });
         t_Modules.Component<MusicOverlay>(
             [](TypeBuilder<MusicOverlay>& t_Type)

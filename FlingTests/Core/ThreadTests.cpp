@@ -238,9 +238,16 @@ TEST_CASE("ThreadQueue keeps its capacity, so steady pushes and drains do not al
         Drained += Queue.Drain([](PlaySoundRequest&) {});
     };
 
-    // Warm up: both vectors grow to the batch size
-    PushAndDrain();
-    PushAndDrain();
+    SECTION("After both vectors grew to the batch size")
+    {
+        PushAndDrain();
+        PushAndDrain();
+    }
+    SECTION("From the start, with Reserve")
+    {
+        Queue.Reserve(Batch);
+    }
+    Drained = 0;
 
     g_Allocations = 0;
     g_CountAllocations = true;
@@ -251,7 +258,7 @@ TEST_CASE("ThreadQueue keeps its capacity, so steady pushes and drains do not al
     g_CountAllocations = false;
 
     CHECK(g_Allocations.load() == 0);
-    CHECK(Drained == 102 * Batch);
+    CHECK(Drained == 100 * Batch);
 }
 
 TEST_CASE("CommandQueue from many producers", "[Threading]")

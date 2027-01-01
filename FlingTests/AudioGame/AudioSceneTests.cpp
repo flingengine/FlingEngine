@@ -70,9 +70,8 @@ namespace
 
         void Send(const char* t_Clip, const uint64 t_Tick = 1, const AudioBus t_Bus = AudioBus::Effects)
         {
-            Channel->Cues.Push(StampedCue{.Session = Channel->Session,
-                                          .Tick = t_Tick,
-                                          .Cue = {.Clip = t_Clip, .Bus = t_Bus, .SpatialBlend = 0.0f}});
+            Channel->Cues.Push(
+                StampedCue{.Session = Channel->Session, .Tick = t_Tick, .Cue = {.Clip = t_Clip, .Bus = t_Bus}});
         }
 
         AudioEngine Engine;
@@ -96,33 +95,41 @@ TEST_CASE("Audio scene: an emitter plays, stops and starts again", "[audio][scen
     Rig.Frame(3);
     REQUIRE(Rig.Frame() == Near(4.0f / 30.0f));
 
-    SECTION("Playing off and on starts from the beginning")
+    SECTION("Stopped and then Playing starts from the beginning")
     {
-        Emitter.Playing = false;
+        Emitter.State = AudioState::Stopped;
         REQUIRE(Rig.Frame() == 0.0f);
         Rig.Frame();
         REQUIRE(Rig.Engine.GetActiveVoiceCount() == 0);
-        Emitter.Playing = true;
+        Emitter.State = AudioState::Playing;
         REQUIRE(Rig.Frame() == Near(1.0f / 30.0f));
     }
 
-    SECTION("PlayCount starts from the beginning, also after the end")
+    SECTION("RestartCount starts from the beginning, also after the end")
     {
-        ++Emitter.PlayCount;
+        ++Emitter.RestartCount;
         REQUIRE(Rig.Frame() == Near(1.0f / 30.0f));
         Rig.Frame(40);
         REQUIRE(Rig.Frame() == 0.0f);
         REQUIRE(Rig.Engine.GetActiveVoiceCount() == 0);
-        ++Emitter.PlayCount;
+        ++Emitter.RestartCount;
         REQUIRE(Rig.Frame() == Near(1.0f / 30.0f));
+    }
+
+    SECTION("RestartCount does nothing while Stopped")
+    {
+        Emitter.State = AudioState::Stopped;
+        ++Emitter.RestartCount;
+        REQUIRE(Rig.Frame(2) == 0.0f);
+        REQUIRE(Rig.Engine.GetActiveVoiceCount() == 0);
     }
 
     SECTION("Paused holds the place")
     {
-        Emitter.Paused = true;
+        Emitter.State = AudioState::Paused;
         Rig.Frame(10);
         REQUIRE(Rig.Frame() == 0.0f);
-        Emitter.Paused = false;
+        Emitter.State = AudioState::Playing;
         // The fade out used 10 ms of the clip
         REQUIRE(Rig.Frame() == Near(5.0f / 30.0f + 0.01f));
     }
@@ -153,10 +160,10 @@ TEST_CASE("Audio scene: an emitter held from the start, with no clip, or with a 
 {
     SceneRig Rig;
     AudioEmitter& Emitter = Rig.Add(Counter);
-    Emitter.Paused = true;
+    Emitter.State = AudioState::Paused;
     REQUIRE(Rig.Frame() == 0.0f);
     REQUIRE(Rig.Engine.GetActiveVoiceCount() == 0);
-    Emitter.Paused = false;
+    Emitter.State = AudioState::Playing;
     REQUIRE(Rig.Frame() == Near(1.0f / 30.0f));
 
     for (const char* const Clip : {"", "Test/NoSuchFile.wav"})
@@ -189,7 +196,7 @@ TEST_CASE("Audio scene: distance decides which emitters have a voice", "[audio][
         // A paused one keeps its place, so it keeps its voice
         Rig.Snapshot.Emitters[0].Position = glm::vec3(0.0f);
         Rig.Frame();
-        Emitter.Paused = true;
+        Emitter.State = AudioState::Paused;
         Rig.Snapshot.Emitters[0].Position = glm::vec3(100.0f, 0.0f, 0.0f);
         Rig.Frame(2);
         REQUIRE(Rig.Engine.GetActiveVoiceCount() == 1);
@@ -225,6 +232,52 @@ TEST_CASE("Audio scene: a cue plays one time, when its tick is shown", "[audio][
     REQUIRE(Rig.Engine.GetActiveVoiceCount() == 0);
 }
 
+TEST_CASE("Audio scene: a cue with a position is in the world, and one without is not", "[audio][scene]")
+{
+    SceneRig Rig;
+    Rig.Camera.Position = glm::vec3(100.0f, 0.0f, 0.0f);
+    const auto Send = [&Rig](AudioCue t_Cue)
+    {
+        Rig.Channel->Cues.Push(StampedCue{.Session = Rig.Channel->Session, .Tick = 1, .Cue = std::move(t_Cue)});
+    };
+
+    Send({.Clip = Short, .Position = glm::vec3(0.0f)});
+    REQUIRE(Rig.Frame() == 0.0f);
+    REQUIRE(Rig.Engine.GetActiveVoiceCount() == 0);
+
+    // On the right, with its full volume
+    Send({.Clip = Short, .Position = glm::vec3(110.0f, 0.0f, 0.0f), .MinDistance = 10.0f});
+    REQUIRE(Rig.Frame() == Near(0.0f));
+    REQUIRE(Rig.Engine.GetActiveVoiceCount() == 1);
+    Rig.Frame(10);
+
+    Send({.Clip = Short});
+    REQUIRE(Rig.Frame() == Near(0.2f));
+}
+
+TEST_CASE("Audio scene: the clip of an emitter loads before the emitter is heard", "[audio][scene]")
+{
+    SceneRig Rig;
+    AudioEmitter& Emitter = Rig.Add("");
+    // Each section has its own file, because the resource manager keeps them
+    SECTION("It is out of range")
+    {
+        Emitter.Clip = "Audio/DemoHum.wav";
+        Emitter.SpatialBlend = 1.0f;
+        Rig.Snapshot.Emitters[0].Position = glm::vec3(1000.0f, 0.0f, 0.0f);
+    }
+    SECTION("It is stopped")
+    {
+        Emitter.Clip = "Audio/DemoPing.wav";
+        Emitter.State = AudioState::Stopped;
+    }
+    const auto File = AssetPath(Emitter.Clip).GetId();
+    REQUIRE_FALSE(ResourceManager::Get().IsLoaded(File));
+    Rig.Frame();
+    REQUIRE(ResourceManager::Get().IsLoaded(File));
+    REQUIRE(Rig.Engine.GetActiveVoiceCount() == 0);
+}
+
 TEST_CASE("Audio scene: the pause of a bus", "[audio][scene]")
 {
     SceneRig Rig;
@@ -244,12 +297,12 @@ TEST_CASE("Audio scene: the pause of a bus", "[audio][scene]")
     {
         AudioEmitter& Emitter = Rig.Add(Long);
         Rig.Frame();
-        Emitter.Paused = true;
+        Emitter.State = AudioState::Paused;
         Rig.Snapshot.Pause.Effects = true;
         Rig.Frame(2);
         Rig.Snapshot.Pause.Effects = false;
         REQUIRE(Rig.Frame(2) == 0.0f);
-        Emitter.Paused = false;
+        Emitter.State = AudioState::Playing;
         REQUIRE(Rig.Frame() == Near(0.1f));
     }
 

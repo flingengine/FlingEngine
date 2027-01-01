@@ -162,6 +162,8 @@ target_compile_definitions( AudioCoreTests PRIVATE
 	"FLING_TEST_AUDIO_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/AudioCore/Data\""
 )
 fling_add_module_tests( AudioGame )
+# The pan and falloff math is private to the module
+target_include_directories( AudioGameTests PRIVATE "${FLING_ROOT_DIR}/FlingEngine/AudioGame/src" )
 fling_add_module_tests( Application )
 if( WITH_EDITOR_FLAG )
 	# The editor panels with ImGui input, no window and no renderer

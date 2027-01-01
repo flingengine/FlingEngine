@@ -36,7 +36,7 @@ namespace Fling
         AudioDeviceFactory MakeDevice;
     };
 
-    /** What Play starts. */
+    /** What PlayVoice starts. */
     struct VoiceDesc
     {
         /** It must be loaded. */
@@ -50,13 +50,15 @@ namespace Fling
         bool Paused = false;
         float FadeInSeconds = 0.0f;
 
-        /** True: use one of the voices that are kept for music. */
-        bool IsMusic = false;
+        /**
+         * True: use one of the voices that are kept for music, so that sounds cannot take the voice of a song. This is
+         * apart from Bus, which says only how loud the voice is.
+         */
+        bool UseMusicVoices = false;
     };
 
     /**
-     * Plays clips: it owns the mixer, the device and the audio thread. It knows nothing about entities (AudioScene does
-     * that part).
+     * Plays clips: it owns the mixer, the device and the audio thread. It knows nothing about entities.
      *
      * One thread, the main thread, makes every call. The calls send requests to the audio thread and never wait for it.
      * The voices are given out here, so a handle is ready at once.
@@ -81,7 +83,7 @@ namespace Fling
         /** End the thread, close the device, and free every voice. A second call does nothing. */
         void Stop();
 
-        /** True while an audio thread runs. False: the caller must take the samples with RenderOffline. */
+        /** True while an audio thread runs. False: somebody must take the samples (AudioOfflineRenderer). */
         bool IsThreaded() const { return m_Thread != nullptr; }
 
         /** The output rate of an offline engine. */
@@ -92,15 +94,18 @@ namespace Fling
          *
          * @return A handle that is not valid when every voice is in use, or the clip is not loaded
          */
-        VoiceHandle Play(const VoiceDesc& t_Desc);
+        VoiceHandle PlayVoice(const VoiceDesc& t_Desc);
 
         /** Fade a voice out and end it. The voice is in use until it is silent. */
-        void Stop(VoiceHandle t_Voice, float t_FadeSeconds);
+        void StopVoice(VoiceHandle t_Voice, float t_FadeSeconds);
 
         /** Hold a voice where it is, or let it go on from there. */
-        void SetPaused(VoiceHandle t_Voice, bool t_Paused, float t_FadeSeconds);
+        void SetVoicePaused(VoiceHandle t_Voice, bool t_Paused, float t_FadeSeconds);
 
-        void SetGains(VoiceHandle t_Voice, const StereoGains& t_Gains, float t_Pitch);
+        void SetVoiceGains(VoiceHandle t_Voice, const StereoGains& t_Gains);
+
+        /** As VoiceDesc::Pitch. */
+        void SetVoicePitch(VoiceHandle t_Voice, float t_Pitch);
 
         void SetBusVolume(AudioBus t_Bus, float t_Volume);
 

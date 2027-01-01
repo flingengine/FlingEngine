@@ -9,6 +9,7 @@
 #include "Threading/ThreadQueue.h"
 
 #include <atomic>
+#include <cassert>
 #include <utility>
 #include <vector>
 
@@ -119,14 +120,14 @@ namespace Fling
         }
     }
 
-    VoiceHandle AudioEngine::Play(const VoiceDesc& t_Desc)
+    VoiceHandle AudioEngine::PlayVoice(const VoiceDesc& t_Desc)
     {
         if (!t_Desc.Clip || !t_Desc.Clip->IsLoaded())
         {
             return {};
         }
-        const uint32 First = t_Desc.IsMusic ? AudioSoundVoiceCount : 0;
-        const uint32 Last = t_Desc.IsMusic ? AudioVoiceCount : AudioSoundVoiceCount;
+        const uint32 First = t_Desc.UseMusicVoices ? AudioSoundVoiceCount : 0;
+        const uint32 Last = t_Desc.UseMusicVoices ? AudioVoiceCount : AudioSoundVoiceCount;
         for (uint32 i = First; i < Last; ++i)
         {
             if (m_Slots[i].InUse)
@@ -136,7 +137,7 @@ namespace Fling
             m_Slots[i].InUse = true;
             const VoiceHandle Voice{i, m_Slots[i].Generation};
 
-            PlayVoice Request;
+            PlayVoiceRequest Request;
             Request.Voice = Voice;
             Request.Clip = t_Desc.Clip;
             if (t_Desc.Clip->GetMode() == AudioLoadMode::Stream)
@@ -161,33 +162,41 @@ namespace Fling
                m_Slots[t_Voice.Index].Generation == t_Voice.Generation;
     }
 
-    void AudioEngine::Stop(const VoiceHandle t_Voice, const float t_FadeSeconds)
+    void AudioEngine::StopVoice(const VoiceHandle t_Voice, const float t_FadeSeconds)
     {
         if (IsActive(t_Voice))
         {
-            m_Shared->Requests.Push(StopVoice{t_Voice, t_FadeSeconds});
+            m_Shared->Requests.Push(StopVoiceRequest{t_Voice, t_FadeSeconds});
         }
     }
 
-    void AudioEngine::SetPaused(const VoiceHandle t_Voice, const bool t_Paused, const float t_FadeSeconds)
+    void AudioEngine::SetVoicePaused(const VoiceHandle t_Voice, const bool t_Paused, const float t_FadeSeconds)
     {
         if (IsActive(t_Voice))
         {
-            m_Shared->Requests.Push(SetVoicePaused{t_Voice, t_Paused, t_FadeSeconds});
+            m_Shared->Requests.Push(SetVoicePausedRequest{t_Voice, t_Paused, t_FadeSeconds});
         }
     }
 
-    void AudioEngine::SetGains(const VoiceHandle t_Voice, const StereoGains& t_Gains, const float t_Pitch)
+    void AudioEngine::SetVoiceGains(const VoiceHandle t_Voice, const StereoGains& t_Gains)
     {
         if (IsActive(t_Voice))
         {
-            m_Shared->Requests.Push(SetVoiceGains{t_Voice, t_Gains, t_Pitch});
+            m_Shared->Requests.Push(SetVoiceGainsRequest{t_Voice, t_Gains});
+        }
+    }
+
+    void AudioEngine::SetVoicePitch(const VoiceHandle t_Voice, const float t_Pitch)
+    {
+        if (IsActive(t_Voice))
+        {
+            m_Shared->Requests.Push(SetVoicePitchRequest{t_Voice, t_Pitch});
         }
     }
 
     void AudioEngine::SetBusVolume(const AudioBus t_Bus, const float t_Volume)
     {
-        m_Shared->Requests.Push(Fling::SetBusVolume{t_Bus, t_Volume});
+        m_Shared->Requests.Push(SetBusVolumeRequest{t_Bus, t_Volume});
     }
 
     void AudioEngine::CollectEnded()
@@ -226,6 +235,7 @@ namespace Fling
 
     void AudioEngine::RenderOffline(const std::span<float> t_Out)
     {
+        assert(!IsThreaded() && "The mixer belongs to the audio thread");
         if (!IsThreaded())
         {
             RenderBlock(*m_Shared, t_Out.data(), static_cast<uint32>(t_Out.size() / AudioOutputChannels));

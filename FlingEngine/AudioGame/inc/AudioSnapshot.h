@@ -1,7 +1,6 @@
 #pragma once
 
 #include "AudioComponents.h"
-#include "AudioTypes.h"
 #include "Ecs/Component.h"
 #include "Ecs/Entity.h"
 #include "FlingMath.h"
@@ -11,6 +10,15 @@
 
 namespace Fling
 {
+    /** Where the ears are, in world space. */
+    struct ListenerPose
+    {
+        glm::vec3 Position{0.0f};
+
+        /** With no rotation the listener looks along -Z, and +X is on the right. */
+        glm::quat Rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    };
+
     /**
      * Singleton of the frame side: what AudioScene needs from the world this frame. It is to AudioScene what
      * RenderSnapshot is to the renderer.
@@ -36,7 +44,7 @@ namespace Fling
         /** False: the ears are at the camera. */
         bool HasListener = false;
         ListenerPose Listener;
-        MusicState Music;
+        BackgroundMusic Music;
         MusicOverlay Overlay;
         AudioPause Pause;
         AudioVolume Volume;

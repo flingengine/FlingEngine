@@ -125,7 +125,7 @@
         }
     ],
     "singletons": {
-        "MusicState": {
+        "BackgroundMusic": {
             "clip": "Audio/DemoMusic.ogg",
             "volume": 0.5,
             "fadeSeconds": 1.0

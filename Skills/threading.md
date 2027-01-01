@@ -179,7 +179,7 @@ These rules follow `Plans/ecs-plan.md` and the `gameplay-architecture` skill.
 1. **Threads are subsystem internals.** A `Runnable` can have member state. It
    is never a component. ECS systems do not create or own threads.
 2. **Gameplay does not send commands to a thread.** A gameplay system appends a
-   request (for example `SoundCue`) to a queue singleton. One resolver system in
+   request (for example `AudioCue`) to a queue singleton. One resolver system in
    `Order::ResolveDeferred` drains it and pushes the requests to the subsystem
    thread. A resimulation runs `ResolveDeferred` again (`GroupInfo::Resim`, with
    no per-system opt-out), so the resolver must not send the requests of a

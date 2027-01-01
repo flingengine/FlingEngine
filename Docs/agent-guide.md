@@ -962,8 +962,8 @@ Run a determinism set repeatedly:
 
 ### Play a sound
 
-Push a `SoundCue` into the queue `AudioCues` (`Append<AudioCues>`), or put an `AudioEmitter` on
-the entity. Music is the singleton `MusicState`. The simulation cannot ask if a sound is at its
+Push a `AudioCue` into the queue `AudioCues` (`Append<AudioCues>`), or put an `AudioEmitter` on
+the entity. Music is the singleton `BackgroundMusic`. The simulation cannot ask if a sound is at its
 end. See [`Skills/audio.md`](../Skills/audio.md).
 
 ### Order two writers of the same component

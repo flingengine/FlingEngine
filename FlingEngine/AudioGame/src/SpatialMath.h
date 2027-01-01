@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AudioSnapshot.h"
 #include "AudioTypes.h"
 #include "FlingMath.h"
 #include "MathUtils.h"

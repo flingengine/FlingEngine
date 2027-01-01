@@ -1,6 +1,5 @@
 #pragma once
 
-#include "FlingMath.h"
 #include "FlingTypes.h"
 
 namespace Fling
@@ -59,15 +58,6 @@ namespace Fling
         bool IsValid() const { return Index != InvalidIndex; }
 
         friend bool operator==(const VoiceHandle&, const VoiceHandle&) = default;
-    };
-
-    /** Where the ears are, in world space. */
-    struct ListenerPose
-    {
-        glm::vec3 Position{0.0f};
-
-        /** With no rotation the listener looks along -Z, and +X is on the right. */
-        glm::quat Rotation{1.0f, 0.0f, 0.0f, 0.0f};
     };
 
     /**

@@ -9,8 +9,8 @@ namespace Fling
         AudioCueLink& link = ctx.Singleton<AudioCueLink>();
         // The ticks of each session start at 1
         link.LastTickSent = 0;
-        link.Session = link.Channel->Session.fetch_add(1, std::memory_order_acq_rel) + 1;
-        link.Channel->Playing.store(true, std::memory_order_release);
+        ++link.Channel->Session;
+        link.Channel->Playing = true;
     }
 
     void SendAudioCuesSystem::FixedUpdate(Context& ctx) const
@@ -23,17 +23,17 @@ namespace Fling
             return;
         }
         link.LastTickSent = tick;
-        for (SoundCue& cue : cues)
+        for (AudioCue& cue : cues)
         {
-            link.Channel->Cues.Push(StampedCue{.Session = link.Session, .Tick = tick, .Cue = std::move(cue)});
+            link.Channel->Cues.Push(StampedCue{.Session = link.Channel->Session, .Tick = tick, .Cue = std::move(cue)});
         }
     }
 
     void SendAudioCuesSystem::OnPlayEnd(Context& ctx) const
     {
         AudioCueChannel& channel = *ctx.Singleton<AudioCueLink>().Channel;
-        channel.Playing.store(false, std::memory_order_release);
-        channel.Session.fetch_add(1, std::memory_order_acq_rel);
+        channel.Playing = false;
+        ++channel.Session;
 
         ctx.Singleton<AudioPause>() = {};
         ctx.Singleton<AudioVolume>() = {};

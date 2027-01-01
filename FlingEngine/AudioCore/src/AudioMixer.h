@@ -31,7 +31,7 @@ namespace Fling
 
         uint32 GetSampleRate() const { return m_SampleRate; }
 
-        /** Do a request. It moves the clip and the stream out of a PlayVoice. */
+        /** Do a request. It moves the clip and the stream out of a PlayVoiceRequest. */
         void Apply(AudioRequest& t_Request);
 
         /** Write the next t_Frames frames (left, right) to t_Out. Each sample is from -1 to 1. */
@@ -125,11 +125,12 @@ namespace Fling
             bool Started = false;
         };
 
-        void Do(PlayVoice& t_Request);
-        void Do(const StopVoice& t_Request);
-        void Do(const SetVoicePaused& t_Request);
-        void Do(const SetVoiceGains& t_Request);
-        void Do(const SetBusVolume& t_Request);
+        void Do(PlayVoiceRequest& t_Request);
+        void Do(const StopVoiceRequest& t_Request);
+        void Do(const SetVoicePausedRequest& t_Request);
+        void Do(const SetVoiceGainsRequest& t_Request);
+        void Do(const SetVoicePitchRequest& t_Request);
+        void Do(const SetBusVolumeRequest& t_Request);
 
         /** The voice of a handle, or null when the handle is old. */
         Voice* Find(VoiceHandle t_Handle);

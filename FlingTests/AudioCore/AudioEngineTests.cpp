@@ -141,10 +141,10 @@ TEST_CASE("An offline engine gives out voices and takes them back", "[audio][eng
     CHECK_FALSE(Engine.IsThreaded());
 
     const std::shared_ptr<AudioClip> Clip = MakeConstant(1000);
-    CHECK_FALSE(Engine.Play({}).IsValid());
-    CHECK_FALSE(Engine.Play({.Clip = MakeClip({})}).IsValid());
+    CHECK_FALSE(Engine.PlayVoice({}).IsValid());
+    CHECK_FALSE(Engine.PlayVoice({.Clip = MakeClip({})}).IsValid());
 
-    const VoiceHandle First = Engine.Play({.Clip = Clip});
+    const VoiceHandle First = Engine.PlayVoice({.Clip = Clip});
     REQUIRE(First.IsValid());
     CHECK(Engine.IsActive(First));
     CHECK(Render(Engine, 999)[0] == 0.5f);
@@ -154,32 +154,32 @@ TEST_CASE("An offline engine gives out voices and takes them back", "[audio][eng
     CHECK(Clip.use_count() == 1);
 
     // The slot is used again with another generation, so the old handle does nothing
-    const VoiceHandle Second = Engine.Play({.Clip = Clip});
+    const VoiceHandle Second = Engine.PlayVoice({.Clip = Clip});
     CHECK(Second.Index == First.Index);
     CHECK(Second != First);
-    Engine.Stop(First, 0.0f);
+    Engine.StopVoice(First, 0.0f);
     CHECK(Render(Engine, 10)[0] == 0.5f);
 
     SECTION("Sounds cannot take the voices of music")
     {
         uint32 Count = 1;
-        while (Engine.Play({.Clip = Clip, .Loop = true}).IsValid())
+        while (Engine.PlayVoice({.Clip = Clip, .Loop = true}).IsValid())
         {
             ++Count;
         }
         CHECK(Count == AudioSoundVoiceCount);
-        CHECK(Engine.Play({.Clip = Clip, .IsMusic = true}).IsValid());
+        CHECK(Engine.PlayVoice({.Clip = Clip, .UseMusicVoices = true}).IsValid());
         CHECK(Engine.GetActiveVoiceCount() == AudioSoundVoiceCount + 1);
 
         // A voice that is free again can be used at once
-        Engine.Stop(Second, 0.0f);
+        Engine.StopVoice(Second, 0.0f);
         Render(Engine, 1);
-        CHECK(Engine.Play({.Clip = Clip}).IsValid());
+        CHECK(Engine.PlayVoice({.Clip = Clip}).IsValid());
     }
 
     SECTION("Stop frees every clip")
     {
-        Engine.Play({.Clip = Clip, .Loop = true});
+        Engine.PlayVoice({.Clip = Clip, .Loop = true});
         Engine.Stop();
         CHECK(Clip.use_count() == 1);
         CHECK(Engine.GetActiveVoiceCount() == 0);
@@ -198,20 +198,20 @@ TEST_CASE("Mixing takes no memory from the heap", "[audio][engine][memory]")
     for (int i = 0; i < 20; ++i)
     {
         Voices.push_back(
-            Engine.Play({.Clip = MakeSine(0.1f), .Pitch = 1.0f + 0.01f * static_cast<float>(i), .Loop = true}));
+            Engine.PlayVoice({.Clip = MakeSine(0.1f), .Pitch = 1.0f + 0.01f * static_cast<float>(i), .Loop = true}));
     }
     for (const char* const File : {"Audio/DemoMusic.ogg", "Audio/DemoMenu.mp3"})
     {
         const auto Music = std::make_shared<AudioClip>(AssetPath(File), AudioLoadMode::Stream);
         REQUIRE(Music->IsLoaded());
-        Engine.Play({.Clip = Music, .Loop = true, .IsMusic = true});
+        Engine.PlayVoice({.Clip = Music, .Loop = true, .UseMusicVoices = true});
     }
     std::vector<float> Out(960);
     const auto Frame = [&]()
     {
         for (const VoiceHandle Voice : Voices)
         {
-            Engine.SetGains(Voice, {0.1f, 0.0f, 0.0f, 0.1f}, 1.0f);
+            Engine.SetVoiceGains(Voice, {0.1f, 0.0f, 0.0f, 0.1f});
         }
         Engine.RenderOffline(Out);
         Engine.CollectEnded();
@@ -259,12 +259,12 @@ TEST_CASE("The audio thread plays with the null device", "[audio][engine][thread
 
     const std::shared_ptr<AudioClip> Clip = MakeConstant(Rate / 20);
     const auto Start = std::chrono::steady_clock::now();
-    const VoiceHandle Voice = Engine.Play({.Clip = Clip});
-    const VoiceHandle Loop = Engine.Play({.Clip = Clip, .Loop = true});
+    const VoiceHandle Voice = Engine.PlayVoice({.Clip = Clip});
+    const VoiceHandle Loop = Engine.PlayVoice({.Clip = Clip, .Loop = true});
     CHECK(WaitUntil(
         [&]()
         {
-            Engine.SetGains(Loop, {}, 1.0f);
+            Engine.SetVoiceGains(Loop, {});
             Engine.CollectEnded();
             return !Engine.IsActive(Voice);
         }));
@@ -273,14 +273,14 @@ TEST_CASE("The audio thread plays with the null device", "[audio][engine][thread
     CHECK(Engine.IsActive(Loop));
 
     // Stop with a voice that plays and requests that wait
-    Engine.Play({.Clip = Clip});
+    Engine.PlayVoice({.Clip = Clip});
     Engine.Stop();
     CHECK(Clip.use_count() == 1);
     CHECK_FALSE(Engine.IsThreaded());
 
     // It can start again
     REQUIRE(Engine.Start({.Backend = AudioBackend::Null}));
-    CHECK(Engine.Play({.Clip = Clip}).IsValid());
+    CHECK(Engine.PlayVoice({.Clip = Clip}).IsValid());
 }
 
 #if WITH_PROFILER
@@ -300,9 +300,9 @@ TEST_CASE("A profile capture has the cost of the audio thread", "[audio][engine]
     REQUIRE(Profiler::StartCapture(File) == File);
     AudioEngine Engine;
     REQUIRE(Engine.Start(Desc));
-    Engine.Play({.Clip = MakeConstant(1000), .Loop = true});
-    Engine.Play({.Clip = MakeConstant(1000), .Loop = true, .Paused = true});
-    Engine.Play({.Clip = Music, .Loop = true, .IsMusic = true});
+    Engine.PlayVoice({.Clip = MakeConstant(1000), .Loop = true});
+    Engine.PlayVoice({.Clip = MakeConstant(1000), .Loop = true, .Paused = true});
+    Engine.PlayVoice({.Clip = Music, .Loop = true, .UseMusicVoices = true});
     CHECK(WaitUntil([&]() { return World.Written > Rate / 5; }));
     Engine.Stop();
     Profiler::StopCapture();
@@ -368,7 +368,7 @@ TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][thread
     SECTION("The next one is tried, and the samples go to it")
     {
         REQUIRE(Engine.Start(Desc));
-        Engine.Play({.Clip = MakeConstant(1000), .Loop = true});
+        Engine.PlayVoice({.Clip = MakeConstant(1000), .Loop = true});
         CHECK(WaitUntil([&]() { return World.Peak > 0.4f; }));
         CHECK(World.Opened == 1);
         Engine.Stop();
@@ -379,7 +379,7 @@ TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][thread
     {
         World.CanOpen = false;
         REQUIRE(Engine.Start(Desc));
-        const VoiceHandle Voice = Engine.Play({.Clip = MakeConstant(1000)});
+        const VoiceHandle Voice = Engine.PlayVoice({.Clip = MakeConstant(1000)});
         CHECK(WaitUntil(
             [&]()
             {
@@ -407,7 +407,7 @@ TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][thread
     SECTION("A device that is lost opens again, also at another rate")
     {
         REQUIRE(Engine.Start(Desc));
-        const VoiceHandle Voice = Engine.Play({.Clip = MakeConstant(1000), .Loop = true});
+        const VoiceHandle Voice = Engine.PlayVoice({.Clip = MakeConstant(1000), .Loop = true});
         CHECK(WaitUntil([&]() { return World.Written > 0; }));
         World.SampleRate = 44100;
         World.IsLost = true;
@@ -426,7 +426,7 @@ TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][thread
         World.CanOpen = false;
         World.IsLost = true;
         CHECK(WaitUntil([&]() { return World.Closed == 1; }));
-        const VoiceHandle Voice = Engine.Play({.Clip = MakeConstant(1000)});
+        const VoiceHandle Voice = Engine.PlayVoice({.Clip = MakeConstant(1000)});
         CHECK(WaitUntil(
             [&]()
             {
@@ -572,7 +572,7 @@ TEST_CASE("A device that opens slowly does not hold up the start", "[audio][engi
     AudioEngine Engine;
     REQUIRE(Engine.Start(Desc));
     CHECK(World.Opened == 0);
-    Engine.Play({.Clip = MakeConstant(1000), .Loop = true});
+    Engine.PlayVoice({.Clip = MakeConstant(1000), .Loop = true});
     LetGo = true;
     CHECK(WaitUntil([&]() { return World.Peak > 0.4f; }));
 }
@@ -641,7 +641,7 @@ TEST_CASE("The output keeps real time only when the device does not", "[audio][e
 }
 
 // Hidden: it needs a sound device. Run it by hand, and listen:
-//   FLING_AUDIO_BACKEND=pulse ./build/FlingTests/bin/AudioTests "[device]"
+//   FLING_AUDIO_BACKEND=pulse ./build/FlingTests/bin/AudioCoreTests "[device]"
 TEST_CASE("The real device plays a tone", "[.][audio][device]")
 {
     const LoggerScope Log;
@@ -652,7 +652,7 @@ TEST_CASE("The real device plays a tone", "[.][audio][device]")
     AudioEngine Engine;
     REQUIRE(Engine.Start(Desc));
     const auto Start = std::chrono::steady_clock::now();
-    const VoiceHandle Voice = Engine.Play({.Clip = MakeSine(2.0f), .Gains = {0.5f, 0.0f, 0.0f, 0.5f}});
+    const VoiceHandle Voice = Engine.PlayVoice({.Clip = MakeSine(2.0f), .Gains = {0.5f, 0.0f, 0.0f, 0.5f}});
     CHECK(WaitUntil(
         [&]()
         {

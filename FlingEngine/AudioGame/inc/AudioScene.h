@@ -22,8 +22,8 @@ namespace Fling
      * AudioSnapshot with the voices that play, and starts, stops and moves them. It is the frame side of the audio, as
      * the renderer is the frame side of the meshes: it reads the world and never writes to it.
      *
-     * It loads the clips, so it can be slow the first time that a clip plays. To load the clip of a cue before that,
-     * call AudioClip::Load in Game::Init.
+     * It loads the clips: the one of an emitter when the emitter appears, and the one of a cue when the cue plays. To
+     * load the clip of a cue before that, call AudioClip::Load in Game::Init.
      *
      * Main thread only.
      */
@@ -80,7 +80,11 @@ namespace Fling
             String Clip;
             AudioBus Bus = AudioBus::Effects;
             bool Loop = false;
-            uint32 PlayCount = 0;
+            uint32 RestartCount = 0;
+
+            /** The file at Clip. It loads before the emitter is in range, so that it does not load in the middle of
+             * play. */
+            std::shared_ptr<AudioClip> Loaded;
 
             /** The sound started, or it cannot start. It can be at its end now. */
             bool Started = false;
@@ -92,7 +96,7 @@ namespace Fling
 
         struct CueVoice
         {
-            SoundCue Cue;
+            AudioCue Cue;
             Voice Playing;
         };
 

@@ -77,7 +77,7 @@ namespace Fling
             break;
         }
 
-        snapshot.Music = ctx.Singleton<const MusicState>();
+        snapshot.Music = ctx.Singleton<const BackgroundMusic>();
         snapshot.Overlay = ctx.Singleton<const MusicOverlay>();
         snapshot.Pause = ctx.Singleton<const AudioPause>();
         snapshot.Volume = ctx.Singleton<const AudioVolume>();

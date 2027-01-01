@@ -38,8 +38,9 @@ TEST_CASE("The way that frames are split into blocks does not change the samples
         Rig.Play({.Clip = MakeSine(0.02f, 700.0f, 44100), .Pitch = 1.3f, .Loop = true, .FadeInSeconds = 0.05f});
         const VoiceHandle Second = Rig.Play({.Clip = MakeSine(1.0f, 200.0f)});
         std::vector<float> All = Rig.Render(480);
-        Rig.Send(SetVoiceGains{Second, {0.2f, 0.1f, 0.0f, 0.3f}, 0.7f});
-        Rig.Send(SetBusVolume{AudioBus::Master, 0.5f});
+        Rig.Send(SetVoiceGainsRequest{Second, {0.2f, 0.1f, 0.0f, 0.3f}});
+        Rig.Send(SetVoicePitchRequest{Second, 0.7f});
+        Rig.Send(SetBusVolumeRequest{AudioBus::Master, 0.5f});
         for (const uint32 Frames : t_Blocks)
         {
             const std::vector<float> Block = Rig.Render(Frames);
@@ -67,7 +68,7 @@ TEST_CASE("A loop goes from the last sample to the first", "[audio][mixer]")
 
     SECTION("Stop ends it")
     {
-        Rig.Send(StopVoice{Voice});
+        Rig.Send(StopVoiceRequest{Voice});
         CHECK(Peak(Rig.Render(10)) == 0.0f);
         CHECK(Rig.Released.size() == 1);
     }
@@ -104,18 +105,18 @@ TEST_CASE("Volumes of buses", "[audio][mixer]")
     Rig.Play({.Clip = MakeConstant(100000, 0.5f), .Bus = AudioBus::Ui});
     CHECK(Rig.Render(480)[0] == Approx(0.75f));
 
-    Rig.Send(SetBusVolume{AudioBus::Music, 0.0f});
+    Rig.Send(SetBusVolumeRequest{AudioBus::Music, 0.0f});
     Rig.Render(480);
     CHECK(Rig.Render(1)[0] == Approx(0.5f));
 
-    Rig.Send(SetBusVolume{AudioBus::Master, 0.5f});
+    Rig.Send(SetBusVolumeRequest{AudioBus::Master, 0.5f});
     Rig.Render(480);
     CHECK(Rig.Render(1)[0] == Approx(0.25f));
 
     SECTION("A voice on the Master bus gets the Master volume one time")
     {
         MixerRig Other;
-        Other.Send(SetBusVolume{AudioBus::Master, 0.5f});
+        Other.Send(SetBusVolumeRequest{AudioBus::Master, 0.5f});
         Other.Render(480);
         Other.Play({.Clip = MakeConstant(100, 0.5f), .Bus = AudioBus::Master});
         CHECK(Other.Render(1)[0] == Approx(0.25f));
@@ -123,7 +124,7 @@ TEST_CASE("Volumes of buses", "[audio][mixer]")
 
     SECTION("A volume that is not a number is silence")
     {
-        Rig.Send(SetBusVolume{AudioBus::Master, std::numeric_limits<float>::quiet_NaN()});
+        Rig.Send(SetBusVolumeRequest{AudioBus::Master, std::numeric_limits<float>::quiet_NaN()});
         Rig.Render(480);
         CHECK(Rig.Render(1)[0] == 0.0f);
     }
@@ -137,18 +138,18 @@ TEST_CASE("A change of gain is a ramp and not a step", "[audio][mixer]")
 
     // 0.5 in 10 ms (480 frames), and a little more for the rounding
     constexpr float RampStep = 0.5f / 480.0f * 1.01f;
-    Rig.Send(SetVoiceGains{Voice, {0.0f, 0.0f, 0.0f, 0.0f}, 1.0f});
+    Rig.Send(SetVoiceGainsRequest{Voice, {0.0f, 0.0f, 0.0f, 0.0f}});
     const std::vector<float> Down = Channel(Rig.Render(480), 0);
     CHECK(LargestStep(Down, 0.5f) <= RampStep);
     CHECK(Down.back() == 0.0f);
 
-    Rig.Send(SetVoiceGains{Voice, {}, 1.0f});
+    Rig.Send(SetVoiceGainsRequest{Voice, {}});
     CHECK(LargestStep(Channel(Rig.Render(480), 0)) <= RampStep);
 
     // A new goal in the middle of a ramp starts from the gain of now
-    Rig.Send(SetBusVolume{AudioBus::Master, 0.0f});
+    Rig.Send(SetBusVolumeRequest{AudioBus::Master, 0.0f});
     const std::vector<float> First = Channel(Rig.Render(200), 0);
-    Rig.Send(SetBusVolume{AudioBus::Master, 1.0f});
+    Rig.Send(SetBusVolumeRequest{AudioBus::Master, 1.0f});
     const std::vector<float> Second = Channel(Rig.Render(480), 0);
     CHECK(LargestStep(First, 0.5f) <= RampStep);
     CHECK(LargestStep(Second, First.back()) <= RampStep);
@@ -165,7 +166,7 @@ TEST_CASE("Fades in and out", "[audio][mixer]")
     CHECK(In[4799] == Approx(0.5f).margin(0.01f));
     CHECK(LargestStep(In) < 0.0002f);
 
-    Rig.Send(StopVoice{Voice, 0.1f});
+    Rig.Send(StopVoiceRequest{Voice, 0.1f});
     const std::vector<float> Out = Channel(Rig.Render(4900), 0);
     CHECK(Out[2400] == Approx(0.25f).margin(0.01f));
     CHECK(Out[4899] == 0.0f);
@@ -185,12 +186,12 @@ TEST_CASE("Pause holds the place in the clip", "[audio][mixer]")
         const float LastBefore = Channel(Rig.Render(1000), 0).back();
         CHECK(LastBefore == 1000 * Unit);
 
-        Rig.Send(SetVoicePaused{Voice, true, FadeSeconds});
+        Rig.Send(SetVoicePausedRequest{Voice, true, FadeSeconds});
         Rig.Render(480);
         CHECK(Peak(Rig.Render(5000)) == 0.0f);
 
         // The fade out read 479 samples: its last step is silent, and reads none. The fade in reads the next 480
-        Rig.Send(SetVoicePaused{Voice, false, FadeSeconds});
+        Rig.Send(SetVoicePausedRequest{Voice, false, FadeSeconds});
         Rig.Render(480);
         const std::vector<float> After = Channel(Rig.Render(100), 0);
         CHECK(After[0] / Unit == Approx(1000 + 479 + 480 + 1).margin(2.0));
@@ -208,11 +209,11 @@ TEST_CASE("Pause holds the place in the clip", "[audio][mixer]")
         {
             if (i % 8 == 2)
             {
-                Rig.Send(SetVoicePaused{Voice, true, FadeSeconds});
+                Rig.Send(SetVoicePausedRequest{Voice, true, FadeSeconds});
             }
             if (i % 8 == 6)
             {
-                Rig.Send(SetVoicePaused{Voice, false, FadeSeconds});
+                Rig.Send(SetVoicePausedRequest{Voice, false, FadeSeconds});
             }
             for (const float Sample : Channel(Rig.Render(480), 0))
             {
@@ -228,9 +229,9 @@ TEST_CASE("Pause holds the place in the clip", "[audio][mixer]")
         MixerRig Rig;
         const VoiceHandle Voice = Rig.Play({.Clip = MakeConstant(40000)});
         Rig.Render(1000);
-        Rig.Send(SetVoicePaused{Voice, true, FadeSeconds});
+        Rig.Send(SetVoicePausedRequest{Voice, true, FadeSeconds});
         CHECK(LargestStep(Channel(Rig.Render(1000), 0), 0.5f) <= 0.5f / 480.0f * 1.01f);
-        Rig.Send(SetVoicePaused{Voice, false, FadeSeconds});
+        Rig.Send(SetVoicePausedRequest{Voice, false, FadeSeconds});
         CHECK(LargestStep(Channel(Rig.Render(1000), 0)) <= 0.5f / 480.0f * 1.01f);
     }
 
@@ -239,7 +240,7 @@ TEST_CASE("Pause holds the place in the clip", "[audio][mixer]")
         MixerRig Rig;
         const VoiceHandle Voice = Rig.Play({.Clip = MakeConstant(1000), .Paused = true});
         CHECK(Peak(Rig.Render(5000)) == 0.0f);
-        Rig.Send(SetVoicePaused{Voice, false, FadeSeconds});
+        Rig.Send(SetVoicePausedRequest{Voice, false, FadeSeconds});
         CHECK(Rig.Render(1)[0] == 0.5f);
     }
 
@@ -248,10 +249,10 @@ TEST_CASE("Pause holds the place in the clip", "[audio][mixer]")
         MixerRig Rig;
         const VoiceHandle Voice = Rig.Play({.Clip = MakeConstant(1000), .Loop = true});
         Rig.Render(10);
-        Rig.Send(SetVoicePaused{Voice, true, FadeSeconds});
+        Rig.Send(SetVoicePausedRequest{Voice, true, FadeSeconds});
         Rig.Render(1000);
         CHECK(Rig.Released.empty());
-        Rig.Send(StopVoice{Voice, 5.0f});
+        Rig.Send(StopVoiceRequest{Voice, 5.0f});
         Rig.Render(1);
         CHECK(Rig.Released.size() == 1);
     }
@@ -264,17 +265,17 @@ TEST_CASE("The mixer refuses what it cannot play and gives it back", "[audio][mi
     const VoiceHandle Voice = Rig.Play({.Clip = Clip});
 
     // The slot is in use
-    Rig.Send(PlayVoice{.Voice = {Voice.Index, 2}, .Clip = Clip});
+    Rig.Send(PlayVoiceRequest{.Voice = {Voice.Index, 2}, .Clip = Clip});
     // No such slot, no clip, and a clip with no samples
-    Rig.Send(PlayVoice{.Voice = {AudioVoiceCount, 1}, .Clip = Clip});
-    Rig.Send(PlayVoice{.Voice = {5, 1}});
-    Rig.Send(PlayVoice{.Voice = {5, 1}, .Clip = MakeClip({})});
+    Rig.Send(PlayVoiceRequest{.Voice = {AudioVoiceCount, 1}, .Clip = Clip});
+    Rig.Send(PlayVoiceRequest{.Voice = {5, 1}});
+    Rig.Send(PlayVoiceRequest{.Voice = {5, 1}, .Clip = MakeClip({})});
     Rig.Render(10);
     CHECK(Rig.Released.size() == 4);
 
     // An old handle does nothing
-    Rig.Send(StopVoice{{Voice.Index, 7}});
-    Rig.Send(SetVoicePaused{{Voice.Index, 7}, true});
+    Rig.Send(StopVoiceRequest{{Voice.Index, 7}});
+    Rig.Send(SetVoicePausedRequest{{Voice.Index, 7}, true});
     CHECK(Rig.Render(10)[0] == 0.5f);
 }
 
@@ -323,8 +324,8 @@ TEST_CASE("A streamed clip sounds the same as a decoded one", "[audio][mixer][st
     bool bSame = A.Render(Frames / 2) == B.Render(Frames / 2);
     for (const bool bPaused : {true, false})
     {
-        A.Send(SetVoicePaused{VoiceA, bPaused, 0.01f});
-        B.Send(SetVoicePaused{VoiceB, bPaused, 0.01f});
+        A.Send(SetVoicePausedRequest{VoiceA, bPaused, 0.01f});
+        B.Send(SetVoicePausedRequest{VoiceB, bPaused, 0.01f});
         bSame = bSame && A.Render(3000) == B.Render(3000);
     }
     bSame = bSame && A.Render(Frames / 2) == B.Render(Frames / 2);

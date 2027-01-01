@@ -17,26 +17,41 @@ namespace Fling
         /** How often the log can say that sounds are lost. */
         constexpr int64 NoVoiceWarningNs = 1'000'000'000;
 
-        /** What AudioEmitter and SoundCue have in common. */
-        template <typename T>
-        SpatialMath::Settings SettingsOf(const T& t_Sound)
+        SpatialMath::Settings SettingsOf(const AudioEmitter& t_Emitter)
         {
-            return {.SpatialBlend = t_Sound.SpatialBlend,
-                    .MinDistance = t_Sound.MinDistance,
-                    .MaxDistance = t_Sound.MaxDistance};
+            return {.SpatialBlend = t_Emitter.SpatialBlend,
+                    .MinDistance = t_Emitter.MinDistance,
+                    .MaxDistance = t_Emitter.MaxDistance};
         }
 
-        template <typename T>
-        bool IsOutOfRange(const T& t_Sound, const ListenerPose& t_Listener, const glm::vec3& t_Position)
+        bool IsOutOfRange(const SpatialMath::Settings& t_Settings,
+                          const ListenerPose& t_Listener,
+                          const glm::vec3& t_Position)
         {
             const glm::vec3 Offset = t_Position - t_Listener.Position;
-            return SpatialMath::IsOutOfRange(SettingsOf(t_Sound), std::sqrt(glm::dot(Offset, Offset)));
+            return SpatialMath::IsOutOfRange(t_Settings, std::sqrt(glm::dot(Offset, Offset)));
         }
 
         /** The same volume in both channels. */
         StereoGains FlatGains(const float t_Volume)
         {
             return {.LeftToLeft = t_Volume, .LeftToRight = 0.0f, .RightToLeft = 0.0f, .RightToRight = t_Volume};
+        }
+
+        SpatialMath::Settings SettingsOf(const AudioCue& t_Cue)
+        {
+            return {.SpatialBlend = 1.0f, .MinDistance = t_Cue.MinDistance, .MaxDistance = t_Cue.MaxDistance};
+        }
+
+        bool IsOutOfRange(const AudioCue& t_Cue, const ListenerPose& t_Listener)
+        {
+            return t_Cue.Position && IsOutOfRange(SettingsOf(t_Cue), t_Listener, *t_Cue.Position);
+        }
+
+        StereoGains GainsOf(const AudioCue& t_Cue, const ListenerPose& t_Listener)
+        {
+            return t_Cue.Position ? SpatialMath::Gains(SettingsOf(t_Cue), t_Listener, *t_Cue.Position, t_Cue.Volume)
+                                  : FlatGains(t_Cue.Volume);
         }
     } // namespace
 
@@ -61,7 +76,7 @@ namespace Fling
         m_Engine.CollectEnded();
         UpdateVolumes(t_Snapshot.Volume);
 
-        const uint64 Session = m_Channel->Session.load(std::memory_order_acquire);
+        const uint64 Session = m_Channel->Session;
         if (Session != m_Session)
         {
             // Play started or stopped. The entities and the ticks of the old session mean nothing now
@@ -76,7 +91,7 @@ namespace Fling
                     m_Waiting.push_back(std::move(t_Cue));
                 }
             });
-        if (!m_Channel->Playing.load(std::memory_order_acquire))
+        if (!m_Channel->Playing)
         {
             return;
         }
@@ -131,24 +146,30 @@ namespace Fling
 
     void AudioScene::UpdateEmitter(EmitterVoice& t_Voice, const AudioEmitter& t_Emitter, const glm::vec3& t_Position)
     {
-        if (!t_Emitter.Playing || t_Emitter.Clip.empty() || t_Voice.Clip != t_Emitter.Clip ||
-            t_Voice.Bus != t_Emitter.Bus || t_Voice.Loop != t_Emitter.Loop || t_Voice.PlayCount != t_Emitter.PlayCount)
+        const bool bStopped = t_Emitter.State == AudioState::Stopped || t_Emitter.Clip.empty();
+        if (t_Voice.Clip != t_Emitter.Clip)
+        {
+            t_Voice.Loaded = t_Emitter.Clip.empty() ? nullptr : AudioClip::Load(AssetPath(t_Emitter.Clip));
+        }
+        if (bStopped || t_Voice.Clip != t_Emitter.Clip || t_Voice.Bus != t_Emitter.Bus ||
+            t_Voice.Loop != t_Emitter.Loop || t_Voice.RestartCount != t_Emitter.RestartCount)
         {
             Stop(t_Voice.Playing, FadeSeconds);
             t_Voice.Started = false;
             t_Voice.Clip = t_Emitter.Clip;
             t_Voice.Bus = t_Emitter.Bus;
             t_Voice.Loop = t_Emitter.Loop;
-            t_Voice.PlayCount = t_Emitter.PlayCount;
+            t_Voice.RestartCount = t_Emitter.RestartCount;
         }
-        if (!t_Emitter.Playing || t_Emitter.Clip.empty())
+        if (bStopped || !t_Voice.Loaded || !t_Voice.Loaded->IsLoaded())
         {
             return;
         }
 
-        const bool bPaused = t_Emitter.Paused || IsHeld(t_Emitter.Bus);
-        const bool bOutOfRange = IsOutOfRange(t_Emitter, m_Listener, t_Position);
-        const StereoGains Gains = SpatialMath::Gains(SettingsOf(t_Emitter), m_Listener, t_Position, t_Emitter.Volume);
+        const SpatialMath::Settings Settings = SettingsOf(t_Emitter);
+        const bool bPaused = t_Emitter.State == AudioState::Paused || IsHeld(t_Emitter.Bus);
+        const bool bOutOfRange = IsOutOfRange(Settings, m_Listener, t_Position);
+        const StereoGains Gains = SpatialMath::Gains(Settings, m_Listener, t_Position, t_Emitter.Volume);
         if (t_Voice.Started)
         {
             if (bOutOfRange && t_Emitter.Loop && !bPaused)
@@ -173,15 +194,12 @@ namespace Fling
             // Too far away to hear it start. It does not start later, in the middle of something else
             return;
         }
-        const std::shared_ptr<AudioClip> Clip = AudioClip::Load(AssetPath(t_Emitter.Clip), AudioLoadMode::Decode);
-        if (!Clip || !Clip->IsLoaded())
-        {
-            return;
-        }
-        const bool bStarted = Start(
-            t_Voice.Playing,
-            VoiceDesc{
-                .Clip = Clip, .Bus = t_Emitter.Bus, .Gains = Gains, .Pitch = t_Emitter.Pitch, .Loop = t_Emitter.Loop});
+        const bool bStarted = Start(t_Voice.Playing,
+                                    VoiceDesc{.Clip = t_Voice.Loaded,
+                                              .Bus = t_Emitter.Bus,
+                                              .Gains = Gains,
+                                              .Pitch = t_Emitter.Pitch,
+                                              .Loop = t_Emitter.Loop});
         // A loop tries again until a voice is free. A sound that plays one time is lost
         t_Voice.Started = bStarted || !t_Emitter.Loop;
     }
@@ -192,9 +210,7 @@ namespace Fling
         std::erase_if(m_Cues, [this](const CueVoice& t_Cue) { return !m_Engine.IsActive(t_Cue.Playing.Handle); });
         for (CueVoice& Each : m_Cues)
         {
-            Follow(Each.Playing,
-                   SpatialMath::Gains(SettingsOf(Each.Cue), m_Listener, Each.Cue.Position, Each.Cue.Volume),
-                   Each.Cue.Pitch);
+            Follow(Each.Playing, GainsOf(Each.Cue, m_Listener), Each.Cue.Pitch);
             Hold(Each.Playing, IsHeld(Each.Cue.Bus), FadeSeconds);
         }
 
@@ -207,12 +223,12 @@ namespace Fling
                 {
                     return false;
                 }
-                SoundCue& Cue = t_Waiting.Cue;
+                AudioCue& Cue = t_Waiting.Cue;
                 if (IsHeld(Cue.Bus))
                 {
                     return ++Held > MaxHeldCues;
                 }
-                if (Cue.Clip.empty() || IsOutOfRange(Cue, m_Listener, Cue.Position))
+                if (Cue.Clip.empty() || IsOutOfRange(Cue, m_Listener))
                 {
                     return true;
                 }
@@ -223,17 +239,15 @@ namespace Fling
                     F_LOG_WARN("Audio: {} loads when its first cue plays. Load it in Game::Init with AudioClip::Load",
                                Cue.Clip);
                 }
-                const std::shared_ptr<AudioClip> Clip = AudioClip::Load(Path, AudioLoadMode::Decode);
+                const std::shared_ptr<AudioClip> Clip = AudioClip::Load(Path);
                 if (!Clip || !Clip->IsLoaded())
                 {
                     return true;
                 }
                 CueVoice Started;
-                if (Start(Started.Playing,
-                          VoiceDesc{.Clip = Clip,
-                                    .Bus = Cue.Bus,
-                                    .Gains = SpatialMath::Gains(SettingsOf(Cue), m_Listener, Cue.Position, Cue.Volume),
-                                    .Pitch = Cue.Pitch}))
+                if (Start(
+                        Started.Playing,
+                        VoiceDesc{.Clip = Clip, .Bus = Cue.Bus, .Gains = GainsOf(Cue, m_Listener), .Pitch = Cue.Pitch}))
                 {
                     Started.Cue = std::move(Cue);
                     m_Cues.push_back(std::move(Started));
@@ -309,7 +323,7 @@ namespace Fling
                                           .Gains = FlatGains(t_Volume),
                                           .Loop = true,
                                           .FadeInSeconds = t_Fade,
-                                          .IsMusic = true});
+                                          .UseMusicVoices = true});
     }
 
     void AudioScene::EndLeaving(MusicTrack& t_Track, const float t_Fade)
@@ -320,7 +334,7 @@ namespace Fling
             if (t_Fade < Each.Fade)
             {
                 Each.Fade = t_Fade;
-                m_Engine.Stop(Each.Handle, t_Fade);
+                m_Engine.StopVoice(Each.Handle, t_Fade);
             }
         }
     }
@@ -350,7 +364,7 @@ namespace Fling
 
     bool AudioScene::Start(Voice& t_Voice, const VoiceDesc& t_Desc)
     {
-        t_Voice = Voice{.Handle = m_Engine.Play(t_Desc), .Gains = t_Desc.Gains, .Pitch = t_Desc.Pitch};
+        t_Voice = Voice{.Handle = m_Engine.PlayVoice(t_Desc), .Gains = t_Desc.Gains, .Pitch = t_Desc.Pitch};
         if (t_Voice.Handle.IsValid())
         {
             return true;
@@ -365,17 +379,21 @@ namespace Fling
 
     void AudioScene::Stop(Voice& t_Voice, const float t_Fade)
     {
-        m_Engine.Stop(t_Voice.Handle, t_Fade);
+        m_Engine.StopVoice(t_Voice.Handle, t_Fade);
         t_Voice = {};
     }
 
     void AudioScene::Follow(Voice& t_Voice, const StereoGains& t_Gains, const float t_Pitch)
     {
-        if (t_Voice.Gains != t_Gains || t_Voice.Pitch != t_Pitch)
+        if (t_Voice.Gains != t_Gains)
         {
             t_Voice.Gains = t_Gains;
+            m_Engine.SetVoiceGains(t_Voice.Handle, t_Gains);
+        }
+        if (t_Voice.Pitch != t_Pitch)
+        {
             t_Voice.Pitch = t_Pitch;
-            m_Engine.SetGains(t_Voice.Handle, t_Gains, t_Pitch);
+            m_Engine.SetVoicePitch(t_Voice.Handle, t_Pitch);
         }
     }
 
@@ -384,7 +402,7 @@ namespace Fling
         if (t_Voice.Paused != t_Paused)
         {
             t_Voice.Paused = t_Paused;
-            m_Engine.SetPaused(t_Voice.Handle, t_Paused, t_Fade);
+            m_Engine.SetVoicePaused(t_Voice.Handle, t_Paused, t_Fade);
         }
     }
 

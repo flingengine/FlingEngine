@@ -17,7 +17,7 @@ namespace AudioTest
         uint32 NextSlot = 0;
         std::vector<ReleasedVoice> Released;
 
-        VoiceHandle Play(PlayVoice t_Request)
+        VoiceHandle Play(PlayVoiceRequest t_Request)
         {
             t_Request.Voice = VoiceHandle{NextSlot++, 1};
             if (t_Request.Clip && t_Request.Clip->GetMode() == AudioLoadMode::Stream)

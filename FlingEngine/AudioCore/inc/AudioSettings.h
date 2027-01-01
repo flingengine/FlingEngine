@@ -15,7 +15,7 @@ namespace Fling
     {
         AudioBackend Backend = AudioBackend::Auto;
 
-        /** From 0 to 1. RunControls::SetMasterVolume changes it while the game runs. */
+        /** From 0 to 1, as the other volumes. */
         float MasterVolume = 1.0f;
         float MusicVolume = 1.0f;
         float EffectsVolume = 1.0f;

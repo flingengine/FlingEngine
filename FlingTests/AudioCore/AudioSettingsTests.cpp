@@ -1,6 +1,8 @@
 #include "../Common/AudioTestUtil.h"
 #include "../Common/LaunchArgs.h"
 #include "AudioDecoder.h"
+#include "AudioEngine.h"
+#include "AudioOfflineRenderer.h"
 #include "AudioSettings.h"
 #include "FileSystem.h"
 #include "WavWriter.h"
@@ -63,6 +65,29 @@ TEST_CASE("Audio settings: a bad value names its key", "[audio][settings]")
             Error));
         REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring(Key));
     }
+}
+
+TEST_CASE("Offline renderer: the file has the length of the time, and does not drift", "[audio][wav]")
+{
+    const std::filesystem::path Path = std::filesystem::temp_directory_path() / "fling_offline_renderer_test.wav";
+    AudioEngine Engine;
+    REQUIRE(Engine.Start({.Threaded = false, .SampleRate = 48000}));
+    AudioOfflineRenderer Renderer(Engine);
+    // With no file it only mixes
+    Renderer.Render(1'000'000'000);
+    REQUIRE(Renderer.CloseFile());
+
+    REQUIRE_FALSE(Renderer.OpenFile("/no/such/folder/out.wav"));
+    REQUIRE(Renderer.OpenFile(PathToUtf8(Path)));
+    // 1.1 samples each time
+    for (int i = 0; i < 1000; ++i)
+    {
+        Renderer.Render(22'917);
+    }
+    REQUIRE(Renderer.CloseFile());
+    const std::uintmax_t Size = std::filesystem::file_size(Path);
+    std::filesystem::remove(Path);
+    REQUIRE(Size == 44 + 1100 * 4);
 }
 
 TEST_CASE("WAV writer: the decoder reads back what it wrote", "[audio][wav]")

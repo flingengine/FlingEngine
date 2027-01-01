@@ -17,7 +17,7 @@ namespace Sandbox
             if (ping)
             {
                 ctx.Queue<Fling::AudioCues>().Push(
-                    Fling::SoundCue{.Clip = "Audio/DemoPing.wav", .MinDistance = 2.0f, .Position = transform.Position});
+                    Fling::AudioCue{.Clip = "Audio/DemoPing.wav", .Position = transform.Position, .MinDistance = 2.0f});
             }
             if (menu)
             {
@@ -25,7 +25,7 @@ namespace Sandbox
                 ctx.Singleton<Fling::AudioPause>().Effects = demo.MenuOpen;
                 ctx.Singleton<Fling::MusicOverlay>().Clip = demo.MenuOpen ? "Audio/DemoMenu.mp3" : "";
                 ctx.Queue<Fling::AudioCues>().Push(
-                    Fling::SoundCue{.Clip = "Audio/DemoClick.wav", .Bus = Fling::AudioBus::Ui, .SpatialBlend = 0.0f});
+                    Fling::AudioCue{.Clip = "Audio/DemoClick.wav", .Bus = Fling::AudioBus::Ui});
             }
         }
     }

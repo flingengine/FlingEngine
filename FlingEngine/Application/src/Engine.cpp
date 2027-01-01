@@ -957,7 +957,7 @@ namespace Fling
         if (!m_Options.DumpAudio.empty())
         {
             const String Path = FlingPaths::ResolveProjectPath(m_Options.DumpAudio);
-            if (!m_DumpAudioFile.Open(Path, m_Audio.GetOfflineSampleRate()))
+            if (!m_OfflineAudio.OpenFile(Path))
             {
                 F_LOG_ERROR("Cannot write the sound to {} (--dump-audio)", Path);
                 return ExitCode::BadArguments;
@@ -982,7 +982,11 @@ namespace Fling
         }
         if (!m_Audio.IsThreaded())
         {
-            RenderAudio(t_DeltaTime);
+            // A headless frame has a fixed length, and m_FramesRun counts this one already. The other case is an audio
+            // thread that did not start: nobody hears this, but the sounds end when they must
+            m_OfflineAudio.Render(m_Options.IsHeadless()
+                                      ? HeadlessFrameNs(m_FramesRun) - HeadlessFrameNs(m_FramesRun - 1)
+                                      : static_cast<int64>(Math::Clamp(t_DeltaTime, 0.0f, 0.5f) * 1e9f));
         }
     }
 
@@ -997,37 +1001,11 @@ namespace Fling
         return {.Position = glm::vec3(World[3]), .Rotation = glm::quat_cast(glm::mat3(World))};
     }
 
-    void Engine::RenderAudio(const float t_DeltaTime)
-    {
-        const uint64 Rate = m_Audio.GetOfflineSampleRate();
-        uint64 Frames = 0;
-        if (m_Options.IsHeadless())
-        {
-            // Whole seconds first, so that a long run does not overflow
-            constexpr uint64 SecondNs = 1'000'000'000;
-            const uint64 TimeNs = static_cast<uint64>(HeadlessFrameNs(m_FramesRun) - HeadlessFrameNs(0));
-            const uint64 Total = TimeNs / SecondNs * Rate + TimeNs % SecondNs * Rate / SecondNs;
-            Frames = Total - m_AudioFramesDone;
-            m_AudioFramesDone = Total;
-        }
-        else
-        {
-            // The audio thread did not start. Nobody hears this, but the sounds end when they must
-            Frames = static_cast<uint64>(Math::Clamp(t_DeltaTime, 0.0f, 0.5f) * static_cast<float>(Rate));
-        }
-        m_AudioSamples.resize(static_cast<size_t>(Frames) * AudioOutputChannels);
-        m_Audio.RenderOffline(m_AudioSamples);
-        if (m_DumpAudioFile.IsOpen())
-        {
-            m_DumpAudioFile.Write(m_AudioSamples);
-        }
-    }
-
     ExitCode Engine::StopAudio(const ExitCode t_Code)
     {
         m_AudioScene.reset();
         m_Audio.Stop();
-        if (m_DumpAudioFile.IsOpen() && !m_DumpAudioFile.Close())
+        if (!m_OfflineAudio.CloseFile())
         {
             F_LOG_ERROR("--dump-audio: the file could not be written");
             return t_Code == ExitCode::Success ? ExitCode::Failure : t_Code;

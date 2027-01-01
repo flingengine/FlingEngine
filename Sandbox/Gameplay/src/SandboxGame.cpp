@@ -17,10 +17,10 @@ namespace Sandbox
     {
         F_LOG_TRACE("Sandbox Init!");
 
-        // The sounds of cues. A level names the sounds of its emitters, but nothing names these before they play
+        // The sounds of cues. The ones of emitters load with the level, but nothing names these before they play
         for (const char* const Clip : {"Audio/DemoClick.wav", "Audio/DemoPing.wav"})
         {
-            AudioClip::Load(AssetPath(Clip), AudioLoadMode::Decode);
+            AudioClip::Load(AssetPath(Clip));
         }
     }
 

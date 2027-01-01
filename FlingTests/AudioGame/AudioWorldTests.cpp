@@ -34,9 +34,9 @@ namespace
     {
         AudioPause& Pause;
         AudioVolume& Volume;
-        MusicState& Music;
+        BackgroundMusic& Music;
         MusicOverlay& Overlay;
-        std::function<void(SoundCue)> Cue;
+        std::function<void(AudioCue)> Cue;
     };
     std::function<void(uint64, TickState&)>& TickScript()
     {
@@ -48,7 +48,7 @@ namespace
                                              Access<Read<SimTime>,
                                                     Write<AudioPause>,
                                                     Write<AudioVolume>,
-                                                    Write<MusicState>,
+                                                    Write<BackgroundMusic>,
                                                     Write<MusicOverlay>,
                                                     Append<AudioCues>>>
     {
@@ -59,9 +59,9 @@ namespace
         {
             TickState State{.Pause = ctx.Singleton<AudioPause>(),
                             .Volume = ctx.Singleton<AudioVolume>(),
-                            .Music = ctx.Singleton<MusicState>(),
+                            .Music = ctx.Singleton<BackgroundMusic>(),
                             .Overlay = ctx.Singleton<MusicOverlay>(),
-                            .Cue = [&ctx](SoundCue t_Cue)
+                            .Cue = [&ctx](AudioCue t_Cue)
                             {
                                 ctx.Queue<AudioCues>().Push(std::move(t_Cue));
                             }};
@@ -175,9 +175,9 @@ namespace
         double m_Sum = 0.0;
     };
 
-    SoundCue MakePip()
+    AudioCue MakePip()
     {
-        return SoundCue{.Clip = Pip, .SpatialBlend = 0.0f};
+        return AudioCue{.Clip = Pip};
     }
 } // namespace
 
@@ -294,7 +294,7 @@ TEST_CASE("Audio world: music, pauses and volumes reach the mixer, and end with 
     REQUIRE_FALSE(Rig.Storage().Singleton<AudioPause>().Music);
     REQUIRE(Rig.Storage().Singleton<AudioVolume>().Music == 1.0f);
     // The play snapshot has the music from before play: none
-    REQUIRE(Rig.Storage().Singleton<MusicState>().Clip.empty());
+    REQUIRE(Rig.Storage().Singleton<BackgroundMusic>().Clip.empty());
 }
 
 TEST_CASE("Audio world: the snapshot has the emitters and the ears in world space", "[audio][world]")
@@ -346,14 +346,14 @@ TEST_CASE("Audio world: a saved level keeps its emitters and its music", "[audio
 {
     WorldRig Rig(ExecMode::Direct);
     Rig.Storage().Create(Transform{}, AudioEmitter{.Clip = Drone, .Bus = AudioBus::Ui, .Volume = 0.25f, .Loop = true});
-    Rig.Storage().Singleton<MusicState>() = {.Clip = Pip, .Volume = 0.5f, .FadeSeconds = 2.0f};
+    Rig.Storage().Singleton<BackgroundMusic>() = {.Clip = Pip, .Volume = 0.5f, .FadeSeconds = 2.0f};
     Json Doc = Json::Object();
     REQUIRE(Rig.GetWorld().SaveToJson(Doc, "Test"));
-    Rig.Storage().Singleton<MusicState>() = {};
+    Rig.Storage().Singleton<BackgroundMusic>() = {};
     REQUIRE(Rig.GetWorld().LoadFromJson(Doc, "Test"));
 
-    REQUIRE(Rig.Storage().Singleton<MusicState>().Clip == Pip);
-    REQUIRE(Rig.Storage().Singleton<MusicState>().FadeSeconds == 2.0f);
+    REQUIRE(Rig.Storage().Singleton<BackgroundMusic>().Clip == Pip);
+    REQUIRE(Rig.Storage().Singleton<BackgroundMusic>().FadeSeconds == 2.0f);
     int Count = 0;
     Rig.Storage().View<AudioEmitter>().Each(
         [&Count](const AudioEmitter& t_Emitter)

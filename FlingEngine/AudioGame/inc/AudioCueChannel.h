@@ -5,7 +5,6 @@
 #include "FlingTypes.h"
 #include "Threading/ThreadQueue.h"
 
-#include <atomic>
 #include <memory>
 
 namespace Fling
@@ -18,7 +17,7 @@ namespace Fling
 
         /** The tick that sent it. It plays when the frame side shows this tick. */
         uint64 Tick = 0;
-        SoundCue Cue;
+        AudioCue Cue;
     };
 
     /**
@@ -29,11 +28,12 @@ namespace Fling
     {
         ThreadQueue<StampedCue> Cues;
 
-        /** Goes up each time play starts or stops. Audio.SendCues writes it, on the main thread. */
-        std::atomic<uint64> Session{0};
+        /** Goes up each time play starts or stops. Like Playing, it changes only on the main thread while no tick runs.
+         */
+        uint64 Session = 0;
 
         /** True while the world plays. In Edit nothing is heard. */
-        std::atomic<bool> Playing{false};
+        bool Playing = false;
     };
 
     /** Singleton: the way of the cues to the frame side. Only Audio.SendCues uses it. */
@@ -46,9 +46,6 @@ namespace Fling
 
         /** The AudioScene of this world has it too. */
         std::shared_ptr<AudioCueChannel> Channel = std::make_shared<AudioCueChannel>();
-
-        /** The session that plays now. */
-        uint64 Session = 0;
 
         /** The newest tick whose cues went out. A tick that runs again (a rollback) does not send its cues again. */
         uint64 LastTickSent = 0;

@@ -65,7 +65,7 @@ it uses the same path as the renderer. Nothing about a sound ever goes back to t
  Game thread (tick)             Main thread (frame)                Audio thread
  ------------------             -------------------                ------------
  AudioEmitter  ---published---> Audio.PublishSnapshot
- MusicState       (mirror)            |
+ BackgroundMusic       (mirror)            |
  MusicOverlay                         |
  AudioPause                           |
  AudioListener                        v
@@ -113,11 +113,11 @@ struct AudioEmitter
 struct AudioListener;
 
 /** Singleton: the music that should play now. Empty Clip: none. A change crossfades. */
-struct MusicState { String Clip; float Volume = 1.0f; float FadeSeconds = 1.0f; };
+struct BackgroundMusic { String Clip; float Volume = 1.0f; float FadeSeconds = 1.0f; };
 
 /**
  * Singleton: music on top, for example of a pause menu. While Clip is set, the music of
- * MusicState fades out and holds its place. When Clip is empty again, that music goes on.
+ * BackgroundMusic fades out and holds its place. When Clip is empty again, that music goes on.
  */
 struct MusicOverlay { String Clip; float Volume = 1.0f; float FadeSeconds = 0.3f; };
 
@@ -125,7 +125,7 @@ struct MusicOverlay { String Clip; float Volume = 1.0f; float FadeSeconds = 0.3f
 struct AudioPause { bool Effects = false; bool Ui = false; bool Music = false; };
 
 /** Queue: one-shot sounds. */
-struct SoundCue
+struct AudioCue
 {
     String Clip;
     AudioBus Bus = AudioBus::Effects;
@@ -133,25 +133,25 @@ struct SoundCue
     float MinDistance = 1.0f, MaxDistance = 50.0f;
     glm::vec3 Position{0.0f};
 };
-struct AudioCues { std::vector<SoundCue> Requests; };
+struct AudioCues { std::vector<AudioCue> Requests; };
 ```
 
 Use:
 
 ```cpp
 // A gunshot. The system declares Append<AudioCues>
-ctx.Queue<AudioCues>().Push(SoundCue{.Clip = "Audio/Shot.wav", .Position = muzzle});
+ctx.Queue<AudioCues>().Push(AudioCue{.Clip = "Audio/Shot.wav", .Position = muzzle});
 
 // A menu click: the same, not in the world
-ctx.Queue<AudioCues>().Push(SoundCue{.Clip = "Audio/Click.wav", .Bus = AudioBus::Ui, .SpatialBlend = 0.0f});
+ctx.Queue<AudioCues>().Push(AudioCue{.Clip = "Audio/Click.wav", .Bus = AudioBus::Ui, .SpatialBlend = 0.0f});
 
-// Music. The system declares Write<MusicState>
-ctx.Singleton<MusicState>() = {.Clip = "Audio/Battle.ogg", .FadeSeconds = 2.0f};
+// Music. The system declares Write<BackgroundMusic>
+ctx.Singleton<BackgroundMusic>() = {.Clip = "Audio/Battle.ogg", .FadeSeconds = 2.0f};
 ```
 
 - There is no `VoiceHandle` in `AudioEmitter`. A frame system cannot write a Simulation
   component, so the frame side keeps the voices in its own table, as the renderer keeps mesh proxies.
-- `MusicState` is state, not Play and Stop commands. So it survives a skipped packet, a level
+- `BackgroundMusic` is state, not Play and Stop commands. So it survives a skipped packet, a level
   load and a rollback with no special code.
 - **The simulation cannot ask if a sound has finished.** That would be a back channel, and the
   answer would depend on the sound card. Gameplay that must wait for a sound counts ticks.
@@ -197,7 +197,7 @@ main thread, which holds every voice.
 | System | Group | Access | Work |
 | --- | --- | --- | --- |
 | `Audio.SendCues` | `Order::ResolveDeferred` | `Read<SimTime>`, `Consume<AudioCues>`, `Write<AudioCueLink>` | Stamps each cue with its tick and pushes it to the link |
-| `Audio.PublishSnapshot` | `Order::Render`, all world roles | `Read<RealFrameTime>`, `Read`/`ReadBlend<Transform>`, `Read<Parent>`, `Read<LocalToWorld>`, `Read<AudioEmitter>`, `Read<AudioListener>`, `Read<MusicState>`, `Read<MusicOverlay>`, `Read<AudioPause>`, `Write<AudioSnapshot>` | Copies emitters, listener, music and pause state, with blended positions |
+| `Audio.PublishSnapshot` | `Order::Render`, all world roles | `Read<RealFrameTime>`, `Read`/`ReadBlend<Transform>`, `Read<Parent>`, `Read<LocalToWorld>`, `Read<AudioEmitter>`, `Read<AudioListener>`, `Read<BackgroundMusic>`, `Read<MusicOverlay>`, `Read<AudioPause>`, `Write<AudioSnapshot>` | Copies emitters, listener, music and pause state, with blended positions |
 
 - `AudioCueLink` is a transient singleton in the simulation storage. It holds a `std::shared_ptr`
   to the `AudioCueChannel` (the `ThreadQueue` of cues), the play session, and the last tick sent.
@@ -222,7 +222,7 @@ Each update:
    can arrive before its packet. Then start a voice for it.
 3. Compare the emitters with its `Entity` → voice table. Start, stop, or update voices.
    An entity that is gone stops its voice with a 10 ms fade.
-4. Compare `MusicState` and `MusicOverlay` with the current music. Crossfade if a clip changed.
+4. Compare `BackgroundMusic` and `MusicOverlay` with the current music. Crossfade if a clip changed.
    Pause or resume the music under the overlay.
 5. Send a pause or a resume for each voice whose state changed: emitter, bus, or `SetHeld`.
 6. Compute the gains of each voice (section 4) and send them.

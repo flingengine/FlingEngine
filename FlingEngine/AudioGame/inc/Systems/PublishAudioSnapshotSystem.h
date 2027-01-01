@@ -24,7 +24,7 @@ namespace Fling
                                                                   Read<CameraView>,
                                                                   Read<AudioEmitter>,
                                                                   Read<AudioListener>,
-                                                                  Read<MusicState>,
+                                                                  Read<BackgroundMusic>,
                                                                   Read<MusicOverlay>,
                                                                   Read<AudioPause>,
                                                                   Read<AudioVolume>,

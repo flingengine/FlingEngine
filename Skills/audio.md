@@ -13,21 +13,21 @@ components, and the engine does the rest. The reasons for the design are in [`Pl
 | You want | Use | A system declares |
 | --- | --- | --- |
 | A sound that belongs to an entity (an engine, a fire) | `AudioEmitter`, in the level file or from code | `Write<AudioEmitter>` |
-| A one-shot (a shot, a menu click) | `SoundCue`, in the queue `AudioCues` | `Append<AudioCues>` |
-| Music | `MusicState` | `Write<MusicState>` |
+| A one-shot (a shot, a menu click) | `AudioCue`, in the queue `AudioCues` | `Append<AudioCues>` |
+| Music | `BackgroundMusic` | `Write<BackgroundMusic>` |
 | Music on top, for a pause menu | `MusicOverlay` | `Write<MusicOverlay>` |
 
 ```cpp
 #include "AudioComponents.h"
 
 // A shot, at a place in the world
-ctx.Queue<AudioCues>().Push(SoundCue{.Clip = "Audio/Shot.wav", .Position = Muzzle});
+ctx.Queue<AudioCues>().Push(AudioCue{.Clip = "Audio/Shot.wav", .Position = Muzzle});
 
 // A menu click: not in the world, and heard while the effects are paused
-ctx.Queue<AudioCues>().Push(SoundCue{.Clip = "Audio/Click.wav", .Bus = AudioBus::Ui, .SpatialBlend = 0.0f});
+ctx.Queue<AudioCues>().Push(AudioCue{.Clip = "Audio/Click.wav", .Bus = AudioBus::Ui, .SpatialBlend = 0.0f});
 
 // Other music, with a crossfade of two seconds. An empty Clip fades the music out
-MusicState& Music = ctx.Singleton<MusicState>();
+BackgroundMusic& Music = ctx.Singleton<BackgroundMusic>();
 Music.Clip = "Audio/Battle.ogg";
 Music.FadeSeconds = 2.0f;
 ```
@@ -40,9 +40,9 @@ Music.FadeSeconds = 2.0f;
   starts again when it is back in range.
 - At most 64 sounds play at the same time, and music has four more voices. A sound that finds no
   free voice does not play, and a warning is in the log.
-- `MusicState` is saved in a level file (`singletons.MusicState`), so each level says its music. When the next
+- `BackgroundMusic` is saved in a level file (`singletons.BackgroundMusic`), so each level says its music. When the next
   level has the same clip, the music goes on with no break. The editor always writes it, also when it is empty,
-  and an empty one ends the music. Only a level file with no `MusicState` at all leaves the music as it was.
+  and an empty one ends the music. Only a level file with no `BackgroundMusic` at all leaves the music as it was.
 - The ears are at the entity with an `AudioListener`, or at the camera when there is none.
 
 **The simulation cannot ask if a sound is at its end.** The answer would depend on the machine, and a
@@ -164,7 +164,7 @@ FlingProf scope /tmp/audio.flingprof Audio.Block
 
 ```
  Game thread (tick)             Main thread (frame)               Audio thread
- AudioEmitter, MusicState  -->  Audio.PublishSnapshot
+ AudioEmitter, BackgroundMusic  -->  Audio.PublishSnapshot
  AudioPause, AudioVolume        |
                                 v
  AudioCues                      AudioSnapshot

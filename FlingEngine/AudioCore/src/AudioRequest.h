@@ -11,7 +11,7 @@
 namespace Fling
 {
     /** Start a voice. */
-    struct PlayVoice
+    struct PlayVoiceRequest
     {
         VoiceHandle Voice;
         std::shared_ptr<const AudioClip> Clip;
@@ -24,7 +24,7 @@ namespace Fling
         float Pitch = 1.0f;
         bool Loop = false;
 
-        /** Hold the voice at its first sample, until SetVoicePaused. */
+        /** Hold the voice at its first sample, until SetVoicePausedRequest. */
         bool Paused = false;
 
         /** 0 starts at full volume. */
@@ -32,36 +32,46 @@ namespace Fling
     };
 
     /** End a voice. */
-    struct StopVoice
+    struct StopVoiceRequest
     {
         VoiceHandle Voice;
         float FadeSeconds = 0.0f;
     };
 
     /** Hold a voice where it is, or let it go on from there. */
-    struct SetVoicePaused
+    struct SetVoicePausedRequest
     {
         VoiceHandle Voice;
         bool Paused = false;
         float FadeSeconds = 0.0f;
     };
 
-    /** Change how loud, where and how fast a voice plays. The mixer ramps to the new gains. */
-    struct SetVoiceGains
+    /** Change how loud and where a voice plays. The mixer ramps to the new gains. */
+    struct SetVoiceGainsRequest
     {
         VoiceHandle Voice;
         StereoGains Gains;
+    };
+
+    struct SetVoicePitchRequest
+    {
+        VoiceHandle Voice;
         float Pitch = 1.0f;
     };
 
-    struct SetBusVolume
+    struct SetBusVolumeRequest
     {
         AudioBus Bus = AudioBus::Master;
         float Volume = 1.0f;
     };
 
     /** What the main thread asks the mixer to do. Data only, with no pointer into the world. */
-    using AudioRequest = std::variant<PlayVoice, StopVoice, SetVoicePaused, SetVoiceGains, SetBusVolume>;
+    using AudioRequest = std::variant<PlayVoiceRequest,
+                                      StopVoiceRequest,
+                                      SetVoicePausedRequest,
+                                      SetVoiceGainsRequest,
+                                      SetVoicePitchRequest,
+                                      SetBusVolumeRequest>;
 
     /**
      * What the mixer sends back when it is done with a voice. The main thread destroys the clip and the stream, so
