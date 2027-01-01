@@ -246,6 +246,9 @@ namespace Fling
         std::vector<std::unique_ptr<Transfer>> Transfers;
         std::deque<Result> Done;
 
+        /** What OpenSession or Prepare did last. When it fails, the text of the error has it. */
+        StringView Doing;
+
         bool OpenSession();
         bool Prepare(Transfer& t_Transfer, HttpJob& t_Job);
 
@@ -259,6 +262,7 @@ namespace Fling
         {
             return true;
         }
+        Doing = "open a session";
         for (const DWORD Access :
              {DWORD(WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY), DWORD(WINHTTP_ACCESS_TYPE_DEFAULT_PROXY)})
         {
@@ -272,6 +276,7 @@ namespace Fling
         {
             return false;
         }
+        Doing = "set up the session";
         // Never send a request again. Only newer versions of Windows know this, and it must come before all requests
         FailedConnectionRetries NoRetries;
         WinHttpSetOption(Session, WINHTTP_OPTION_FAILED_CONNECTION_RETRIES, &NoRetries, sizeof(NoRetries));
@@ -300,11 +305,13 @@ namespace Fling
 
     bool HttpBackend::State::Prepare(Transfer& t_Transfer, HttpJob& t_Job)
     {
+        Doing = "WinHttpConnect";
         t_Transfer.Connection = WinHttpConnect(Session, Widen(t_Job.Url.Host).c_str(), t_Job.Url.Port, 0);
         if (t_Transfer.Connection == nullptr)
         {
             return false;
         }
+        Doing = "WinHttpOpenRequest";
         // The URL is escaped already
         const DWORD Flags = WINHTTP_FLAG_ESCAPE_DISABLE | WINHTTP_FLAG_ESCAPE_DISABLE_QUERY |
                             (t_Job.Url.IsSecure ? WINHTTP_FLAG_SECURE : 0);
@@ -320,6 +327,7 @@ namespace Fling
             return false;
         }
 
+        Doing = "set the context";
         auto Data = std::make_unique<Shared>();
         Data->Target = Target;
         Data->Id = t_Transfer.Id;
@@ -335,8 +343,13 @@ namespace Fling
 
         // No redirects, no cookies, and no log in with the account of the user. Each request has a connection of its
         // own: on one that was used before, a request can be sent again when that connection turns out to be closed
-        if (!SetOption(t_Transfer.Request, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER) ||
-            !SetOption(t_Transfer.Request,
+        Doing = "set the redirect policy";
+        if (!SetOption(t_Transfer.Request, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER))
+        {
+            return false;
+        }
+        Doing = "disable features";
+        if (!SetOption(t_Transfer.Request,
                        WINHTTP_OPTION_DISABLE_FEATURE,
                        WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION |
                            WINHTTP_DISABLE_KEEP_ALIVE))
@@ -345,6 +358,7 @@ namespace Fling
         }
         // So that the limit of the builder decides. If Windows refuses it, its own limit gives the same error
         SetOption(t_Transfer.Request, WINHTTP_OPTION_MAX_RESPONSE_HEADER_SIZE, 2 * HttpResponseBuilder::MaxHeaderBytes);
+        Doing = "set no client certificate";
         if (t_Job.Url.IsSecure &&
             !WinHttpSetOption(
                 t_Transfer.Request, WINHTTP_OPTION_CLIENT_CERT_CONTEXT, WINHTTP_NO_CLIENT_CERT_CONTEXT, 0))
@@ -353,6 +367,7 @@ namespace Fling
         }
         if (t_Job.Url.IsLocal)
         {
+            Doing = "set no proxy";
             WINHTTP_PROXY_INFO NoProxy{};
             NoProxy.dwAccessType = WINHTTP_ACCESS_TYPE_NO_PROXY;
             if (!WinHttpSetOption(t_Transfer.Request, WINHTTP_OPTION_PROXY, &NoProxy, sizeof(NoProxy)))
@@ -361,6 +376,7 @@ namespace Fling
             }
         }
 
+        Doing = "add a header";
         for (const HttpHeader& Header : t_Job.Request.Headers)
         {
             const std::wstring Line = Widen(Header.Name + ": " + Header.Value + "\r\n");
@@ -370,6 +386,7 @@ namespace Fling
                 return false;
             }
         }
+        Doing = "WinHttpSendRequest";
         std::vector<uint8>& Body = t_Transfer.Data->RequestBody;
         const DWORD Size = static_cast<DWORD>(Body.size());
         return WinHttpSendRequest(t_Transfer.Request,
@@ -445,12 +462,15 @@ namespace Fling
         {
             HttpResponse Response = ErrorOf(GetLastError());
             Response.Error = HttpError::NotAvailable;
+            Response.ErrorText += " from: " + String(m_State->Doing);
             m_State->Done.push_back({t_Job.Handle, std::move(Response)});
             return;
         }
         if (!m_State->Prepare(*Item, t_Job))
         {
-            m_State->Done.push_back({t_Job.Handle, ErrorOf(GetLastError())});
+            HttpResponse Response = ErrorOf(GetLastError());
+            Response.ErrorText += " from: " + String(m_State->Doing);
+            m_State->Done.push_back({t_Job.Handle, std::move(Response)});
             return;
         }
         m_State->Transfers.push_back(std::move(Item));
