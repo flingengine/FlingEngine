@@ -90,8 +90,8 @@ namespace Fling
         void Pump();
 
         /**
-         * Connects to a server. At most one connection of a driver can go to one server: a new one ends the old one
-         * there.
+         * Connects to a server. At most one connection of a driver can go to one server: a new one ends the old one,
+         * with LocalRequest. A try that has no answer yet ends at once.
          */
         std::shared_ptr<NetConnection> Connect(const NetEndpoint& t_Server);
 

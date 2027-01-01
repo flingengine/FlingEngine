@@ -190,6 +190,16 @@ namespace Fling
             New->Nonce = NextSecret();
             New->StartNs = t_NowNs;
             New->NextTryNs = t_NowNs;
+            // An older try to the same server ends now. The answers of two tries would cross, and the server could end
+            // the one that this side keeps
+            for (auto& [Handle, Item] : m_Peers)
+            {
+                const bool IsTry = Item->Now == Phase::Requesting || Item->Now == Phase::Responding;
+                if (IsTry && std::ranges::find_first_of(Item->Candidates, New->Candidates) != Item->Candidates.end())
+                {
+                    Close(*Item, NetDisconnectReason::LocalRequest, {}, false, t_NowNs);
+                }
+            }
             m_Peers.emplace(t_Command.Handle, std::move(New));
             return;
         }
@@ -555,16 +565,13 @@ namespace Fling
         {
             return;
         }
-        // The server keeps one connection for this address. An older one is dead there, and an older try would end this
-        // one
+        // The server keeps one connection for this address, so an older one is dead there. It still has it when this
+        // side has a new address, so it is told
         for (auto& [Handle, Item] : m_Peers)
         {
-            const bool IsSameServer = Item->Now == Phase::Open
-                                          ? Item->Remote == t_From
-                                          : std::ranges::find(Item->Candidates, t_From) != Item->Candidates.end();
-            if (!Item->IsIncoming && Handle < Found->Handle && IsSameServer)
+            if (!Item->IsIncoming && Item->Now == Phase::Open && Item->Remote == t_From)
             {
-                Close(*Item, NetDisconnectReason::LocalRequest, {}, false, t_NowNs);
+                Close(*Item, NetDisconnectReason::LocalRequest, {}, true, t_NowNs);
             }
         }
         NetNotice Notice;

@@ -581,22 +581,74 @@ TEST_CASE("A connection of any age can change its address", "[NetCore][NetProtoc
 TEST_CASE("Of two tries to reach one server, the newer one stays", "[NetCore][NetProtocol]")
 {
     NetWorld World;
-    Node& Server = World.AddServer({});
-    Node& Client = World.Add({});
-    // The older try gets no answer through before the newer one is there
-    uint32 Dropped = 0;
-    Client.Cable->OnSend = [&Dropped](const std::vector<uint8>& t_Bytes)
+    NetDriverDesc Desc;
+    Desc.Settings.ConnectTimeoutMs = 3000;
+    NetSimSettings Sim;
+    Sim.LagMs = GENERATE(0, 50, 150);
+    Node& Server = World.AddServer(Desc);
+    Node& Client = World.Add(Desc, {}, &Sim);
+    CAPTURE(Sim.LagMs);
+    std::shared_ptr<NetConnection> First;
+    std::shared_ptr<NetConnection> Second;
+    SECTION("in the same sim frame, or soon after")
     {
-        return !IsType(t_Bytes, NetPacketType::ChallengeResponse) || ++Dropped > 1;
-    };
-    const auto First = Client.Driver->Connect(World.ServerEndpoint());
-    World.Run(GENERATE(0, 20));
-    const auto Second = Client.Driver->Connect(World.ServerEndpoint());
-    World.Run(15'000);
+        const int64 Later = GENERATE(0, 20, 70, 160);
+        CAPTURE(Later);
+        First = Client.Driver->Connect(World.ServerEndpoint());
+        World.Run(Later);
+        Second = Client.Driver->Connect(World.ServerEndpoint());
+        World.Run(1000);
+    }
+    SECTION("when the first answer is lost")
+    {
+        uint32 Count = 0;
+        Client.Cable->OnSend = [&Count](const std::vector<uint8>& t_Bytes)
+        {
+            return !IsType(t_Bytes, NetPacketType::ChallengeResponse) || ++Count > 1;
+        };
+        First = Client.Driver->Connect(World.ServerEndpoint());
+        World.Run(20);
+        Second = Client.Driver->Connect(World.ServerEndpoint());
+        World.Run(2000);
+        Client.Cable->OnSend = {};
+    }
+    SECTION("when the server starts while both ask")
+    {
+        const int64 Offset = GENERATE(range(0, 250, 25));
+        CAPTURE(Offset);
+        bool IsUp = false;
+        Client.Cable->OnSend = [&IsUp](const std::vector<uint8>&)
+        {
+            return IsUp;
+        };
+        First = Client.Driver->Connect(World.ServerEndpoint());
+        World.Run(Offset);
+        Second = Client.Driver->Connect(World.ServerEndpoint());
+        World.Run(600);
+        IsUp = true;
+        World.Run(1500);
+        Client.Cable->OnSend = {};
+    }
+    SECTION("when the older one is open")
+    {
+        First = Client.Driver->Connect(World.ServerEndpoint());
+        World.Run(1000);
+        REQUIRE(First->Status() == Status::Connected);
+        // The server cannot see that the client at the new address is the same one. It keeps the old one until the
+        // timeout
+        if (GENERATE(false, true))
+        {
+            Client.Cable->NewPath = World.Open();
+        }
+        Second = Client.Driver->Connect(World.ServerEndpoint());
+        World.Run(1000);
+    }
     CHECK(First->DisconnectReason() == Reason::LocalRequest);
     CHECK(Second->Status() == Status::Connected);
-    REQUIRE(Server.Driver->Connections().size() == 1);
-    CHECK(Server.Driver->Connections().front()->Status() == Status::Connected);
+    // Longer than the timeout: both sides mean the same one
+    World.Run(12'000);
+    CHECK(Second->Status() == Status::Connected);
+    CHECK(Server.Driver->Connections().size() == 1);
 }
 
 // Not in CTest, because it uses the network of the OS and takes some minutes: NetCoreTests "[NetSoakUdp]"

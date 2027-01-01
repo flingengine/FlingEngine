@@ -225,8 +225,8 @@ its sizes then.
 - **A client that gives up** during the handshake answers a late `Accepted`, or a heartbeat of the connection that it does not know, with a `Disconnect`. So the server does not keep a player who is not there. If the program of the client ended, only the timeout helps.
 - **A client that starts again** on the same address and port makes its old connection end on the server. So one driver has at most one connection to one server.
 - **A late answer changes nothing.** The server keeps the time of the newest cookie of a connection. An answer with an older one, from a try that the client
-  gave up or from the address that it had before, does not end the connection and does not move it. When one driver makes two tries to one server, it ends the older one itself as soon as
-  the newer one is accepted.
+  gave up or from the address that it had before, does not end the connection and does not move it. When one driver tries again to reach the same server, its older try
+  ends at once. An older connection that is open ends when the newer one is accepted.
 - A host name can have several addresses. The requests go to them in turn, and the first one that answers is taken.
 - **`Accepted` can be lost.** The client then sends `ChallengeResponse` again, and the server answers with the same `Accepted`. It does not
   make a second connection.
