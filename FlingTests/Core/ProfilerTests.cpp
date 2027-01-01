@@ -787,6 +787,15 @@ TEST_CASE("The numbers of the network are exact", "[Profiler][ProfilerNetwork]")
     CHECK(Packets[3].Result == Fate::Refused);
     CHECK(Packets[3].Reason == "Duplicate");
     CHECK(ProfileNetPackets(Fake.Data, 2, 0, 1000 * Ms).empty());
+    // A damaged file can have one number many times. That must not copy the parts for each
+    ProfileCapture Repeated = Fake.Data;
+    Repeated.Network.insert(Repeated.Network.end(), Fake.Data.Network.begin(), Fake.Data.Network.end());
+    size_t PartCount = 0;
+    for (const ProfileNetPacket& Each : ProfileNetPackets(Repeated, 0, 0, 1000 * Ms))
+    {
+        PartCount += Each.Parts.size();
+    }
+    CHECK(PartCount == 10);
     CHECK(ProfileNetPackets(Fake.Data, 1, 14 * Ms, 50 * Ms).size() == 1);
     CHECK_THAT(NetPacketsToJson(Packets), ContainsSubstring("\"reason\": \"Duplicate\""));
 

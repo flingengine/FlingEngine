@@ -368,6 +368,7 @@ namespace Fling
         }
         if (Peer* Own = FindByNonce(Nonce); Own != nullptr && !Own->IsIncoming)
         {
+            m_Arrival.RefusedFor = "FromItself";
             F_LOG_ERROR("A NetDriver cannot connect to itself. Use one for the server and one for the client");
             Close(*Own, NetDisconnectReason::NoAnswer, {}, false, t_NowNs);
             return;
@@ -444,7 +445,7 @@ namespace Fling
             {
                 if (t_NowNs < Known->NextMoveNs)
                 {
-                    m_Arrival.RefusedFor = "TooManyConnections";
+                    m_Arrival.RefusedFor = "TooManyAttempts";
                     return;
                 }
                 Known->NextMoveNs = t_NowNs + ChallengeStepNs;
@@ -476,6 +477,10 @@ namespace Fling
             {
                 SendAccepted(t_From, Nonce, Closed->ConnectionId);
                 m_Farewells.push_back({t_From, m_ArrivedAt, Closed->Goodbye, RepeatedFarewellCount, t_NowNs});
+            }
+            else
+            {
+                m_Arrival.RefusedFor = "LateHandshake";
             }
             return;
         }
@@ -520,7 +525,7 @@ namespace Fling
         if (!AllowConnection(t_From.Address, t_NowNs))
         {
             // The client asks again soon
-            m_Arrival.RefusedFor = "TooManyConnections";
+            m_Arrival.RefusedFor = "TooManyAttempts";
             return;
         }
 

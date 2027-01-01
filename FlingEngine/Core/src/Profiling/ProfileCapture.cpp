@@ -121,7 +121,7 @@ namespace Fling
                 return &m_Out.Threads[t_Index];
             }
 
-            /** Times of more than a year are damage, and could overflow in the sums. */
+            /** Times of more than a year are damage. With this limit, a time plus a duration cannot overflow. */
             static bool IsTime(const int64 t_Ns)
             {
                 constexpr int64 MaxNs = int64{1} << 55;

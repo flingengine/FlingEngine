@@ -87,8 +87,8 @@ build/Sandbox/bin/Sandbox ... --profile-capture /tmp/run --profile-net
 build/FlingEngine/FlingProf/bin/FlingProf net /tmp/run.flingprof
 ```
 
-From code: `Profiler::SetRecordNetwork(true)` before `StartCapture`. It needs a build with `FLING_WITH_NETWORKING`, and a program
-that has a `NetDriver`. The Sandbox has none yet, so its report is empty. To see a full one, run `NetCoreTests "[NetProfileExample]"`: a server with
+From code: `Profiler::SetRecordNetwork(true)` before `StartCapture`. It needs a program that has a
+`NetDriver`. The Sandbox has none yet, so its report is empty. To see a full one, run `NetCoreTests "[NetProfileExample]"`: a server with
 16 clients on localhost.
 
 It goes into the same file as the scopes, so one capture has the slow rendered frame and the packets of that moment: `frame N` ends with the command
@@ -109,7 +109,9 @@ that lists them. What `net` shows:
   became of it (delivered, lost, read by the game, or refused and why). `export` puts the same packets into the Perfetto trace, as marks on
   a line for each connection, and the traffic, the ping and the jitter as curves.
 - To see what one player costs: `net <capture> --connection N`. It has no CPU times, because one call works for several connections.
-- Packets of the handshake have connection 0, so the connections do not add up to all of the traffic. `NetStats` leaves them out too.
+- Packets of the handshake have connection 0, so the connections do not add up to all of the traffic. `NetStats` leaves them out
+  too, and also the packets that were refused. A host name that was not found makes no packet, so it is not in the capture.
+- `export` makes a large file, and needs much memory: 33 MB for 10 s of 16 clients. Export a short capture (`--profile-frames`).
 - Bytes count 28 for the IP and UDP headers of each packet, as the send budget does. Over IPv6 the real number is 48.
 - To make the traffic smaller: look at the stream with the largest share first. A large share of headers means many small packets.
   Much `again` and little `lost` means that data is sent again too early.

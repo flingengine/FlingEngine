@@ -287,7 +287,10 @@ namespace Fling
         int64 TimeNs = 0;
         /** The time from TimeNs to its fate. */
         int64 FateNs = 0;
-        /** The number of a packet with data, 0 for others. The two ends count on their own. */
+        /**
+         * Sent: the number of a packet with data, 0 for others. Received: the sequence, which counts heartbeats too. So
+         * the two ends have different numbers for one packet.
+         */
         uint64 Number = 0;
         /** With 28 for the IP and UDP headers. */
         uint64 Bytes = 0;

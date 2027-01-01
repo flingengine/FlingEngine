@@ -15,6 +15,7 @@ namespace Fling
 
         constexpr int64 NsPerSecond = 1'000'000'000;
         constexpr int64 PeakStepNs = NsPerSecond / 10;
+        constexpr uint32 MaxSameTime = 64;
 
         /** One packet of one connection, from one side. */
         struct PacketKey
@@ -455,8 +456,11 @@ namespace Fling
             const uint64 Bytes = uint64{Each.Size} + Stats::UdpHeaderBytes;
             if (Each.Kind == Kind::Refused)
             {
-                // It has the time of its Received. Another thread can have one at the same time
-                for (auto Packet = Result.rbegin(); Packet != Result.rend() && Packet->TimeNs == Each.TimeNs; ++Packet)
+                // It has the time of its Received. Other threads can have one at the same time, but not many
+                uint32 Steps = 0;
+                for (auto Packet = Result.rbegin();
+                     Packet != Result.rend() && Packet->TimeNs == Each.TimeNs && Steps < MaxSameTime;
+                     ++Packet, ++Steps)
                 {
                     if (!Packet->IsSent && Packet->Number == 0 && Packet->Result == Fate::Unknown &&
                         Packet->Link == Each.Link && Packet->Bytes == Bytes)
@@ -479,10 +483,11 @@ namespace Fling
             Packet.Link = Each.Link;
             Packet.IsSent = Each.Kind == Kind::Sent;
             Packet.Type = Name;
-            const auto& Packets = Packet.IsSent ? Written : Read;
+            auto& Packets = Packet.IsSent ? Written : Read;
             if (const auto Found = Packets.find({Each.Link, Each.Packet}); Found != Packets.end())
             {
-                Packet.Parts = Found->second.Parts;
+                // Moved, because a number is used once. In a damaged file the other packets with it get none
+                Packet.Parts = std::move(Found->second.Parts);
                 Packet.Result = Found->second.Result;
                 Packet.FateNs =
                     Packet.Result == Fate::Unknown ? 0 : std::max<int64>(Found->second.FateNs - Each.TimeNs, 0);

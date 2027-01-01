@@ -35,7 +35,7 @@ namespace
         "  FlingProf scope <capture> <name>          One scope over time\n"
         "  FlingProf net <capture> [--json]          Bandwidth, latency and CPU time of the network, for a capture\n"
         "                                            that was recorded with --profile-net\n"
-        "      [--connection <N>]                    Only this connection\n"
+        "      [--connection <N>]                    Only this connection. 0: all of them\n"
         "      [--packets [--from <ms>] [--to <ms>]] Each packet of that time, and what became of it\n"
         "  FlingProf diff <a>... --vs <b>... [--all] Compare two builds. Give 3 or more runs of each, so that\n"
         "                                            noise is not reported. --all: the rows with no change too\n"
