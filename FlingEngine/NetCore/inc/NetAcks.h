@@ -45,6 +45,9 @@ namespace Fling
         /** A packet with the acks has left. */
         void OnAcksSent() { m_Unacked = 0; }
 
+        /** The highest sequence so far. 0 until the first. */
+        uint64 Newest() const { return m_Newest; }
+
         bool MustAckNow() const { return m_Unacked >= MaxUnacked; }
 
     private:

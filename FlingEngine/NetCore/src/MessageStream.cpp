@@ -195,10 +195,11 @@ namespace Fling
 
             if (!IsReliable)
             {
+                // With the step, because after a hitch this can be the first chance to send it
                 const auto IsOld = [&Item, &t_Info](const std::size_t t_Place)
                 {
                     return t_Place < Item.Outgoing.size() &&
-                           t_Info.NowNs - Item.Outgoing[t_Place].SinceNs > MaxUnreliableAgeNs;
+                           t_Info.NowNs - Item.Outgoing[t_Place].SinceNs > MaxUnreliableAgeNs + t_Info.StepNs;
                 };
                 while (IsOld(!Item.Outgoing.empty() && !Item.Outgoing.front().Pieces.front().IsNew() ? 1 : 0))
                 {

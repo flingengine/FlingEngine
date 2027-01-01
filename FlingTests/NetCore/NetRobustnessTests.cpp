@@ -188,6 +188,36 @@ namespace
     };
 } // namespace
 
+TEST_CASE("A hitch of the game does not drop unreliable messages", "[NetCore][NetRobustness]")
+{
+    NetWorld World;
+    const NetDriverDesc Desc = WithStreams({MessageStream::Describe("Messages", {NetChannelMode::Unreliable})});
+    Node& Server = World.AddServer(Desc);
+    Node& Client = World.Add(Desc);
+    const auto Connection = Client.Driver->Connect(World.ServerEndpoint());
+    World.Run(1000);
+    REQUIRE(Connection->IsOpen());
+    uint32 Arrived = 0;
+    Client.OnStep = [&]()
+    {
+        NetMessage Message;
+        while (static_cast<MessageStream&>(Connection->Stream(0)).Poll(Message))
+        {
+            ++Arrived;
+        }
+    };
+    // It sends a message, and then works for 300 ms before NetDriver::Send
+    Server.IsGameRunning = false;
+    for (uint32 Count = 0; Count < 20; ++Count)
+    {
+        REQUIRE(static_cast<MessageStream&>(FirstOf(Server)->Stream(0)).Send(0, std::vector<uint8>(20)));
+        World.Run(300);
+        Server.Driver->Send();
+    }
+    World.Run(100);
+    CHECK(Arrived == 20);
+}
+
 TEST_CASE("Connections that share one upload do not fill its queue", "[NetCore][NetRobustness]")
 {
     PlatformTime::ScopedVirtualClock Clock{1000 * NsPerMs};
@@ -470,13 +500,35 @@ TEST_CASE("A player who is kicked at once knows why", "[NetCore][NetRobustness]"
     Node& Server = World.AddServer({});
     Node& Client = World.Add({});
     uint32 LostCount = 0;
-    Client.Cable->OnReceive = [&LostCount](const std::span<const uint8> t_Bytes)
+    SECTION("The Accepted is lost")
     {
-        const bool IsLost =
-            LostCount == 0 && !t_Bytes.empty() && t_Bytes[0] == static_cast<uint8>(NetPacketType::Accepted);
-        LostCount += IsLost ? 1 : 0;
-        return !IsLost;
-    };
+        Client.Cable->OnReceive = [&LostCount](const std::span<const uint8> t_Bytes)
+        {
+            const bool IsLost =
+                LostCount == 0 && !t_Bytes.empty() && t_Bytes[0] == static_cast<uint8>(NetPacketType::Accepted);
+            LostCount += IsLost ? 1 : 0;
+            return !IsLost;
+        };
+    }
+    SECTION("A short break, and then the first goodbye is lost too")
+    {
+        Client.Cable->OnReceive =
+            [&LostCount, &World, EndMs = int64{0}, HasLostGoodbye = false](const std::span<const uint8> t_Bytes) mutable
+        {
+            if (LostCount == 0 && t_Bytes[0] == static_cast<uint8>(NetPacketType::Accepted))
+            {
+                LostCount = 1;
+                EndMs = World.NowMs() + 130;
+            }
+            if (World.NowMs() < EndMs)
+            {
+                return false;
+            }
+            const bool IsLost = !HasLostGoodbye && t_Bytes[0] == static_cast<uint8>(NetPacketType::Disconnect);
+            HasLostGoodbye = HasLostGoodbye || IsLost;
+            return !IsLost;
+        };
+    }
     uint32 ConnectionCount = 0;
     Server.OnStep = [&]()
     {

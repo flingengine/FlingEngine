@@ -290,7 +290,7 @@ public:
 - `Disconnect` changes nothing until the next `NetDriver::Receive`, like every other change.
 - What the game gave to `Send` before `Disconnect` goes out first, once. Nobody sends it again when it is lost.
 - **A player who is kicked at once** can lose the `Accepted`, and then does not know the id of the goodbye. So the server answers the repeated
-  `ChallengeResponse` with the same `Accepted`, and the goodbye again. Only a server can give the reason `Kicked`.
+  `ChallengeResponse` with the same `Accepted`, and the goodbye twice: that is never more bytes than it got. Only a server can give the reason `Kicked`.
 - `Disconnect` is sent three times, 50 ms apart, because nobody answers it. When the program ends, all three go at once. If all are lost, the other side times out.
 
 ### Heartbeat and timeouts
@@ -328,7 +328,8 @@ Ping is the round trip time. It needs no packet of its own: each ack gives a sam
 ```
 
 - The jitter is the step from one sample to the next, not the distance to the average. A queue that fills slowly is far from the average, but it is
-  not jitter, and the send budget (section 6) must see it.
+  not jitter, and the send budget (section 6) must see it. The price: a path whose delay changes by 100 ms and more, and only a few times in a
+  second, looks the same as a queue, and gets less through.
 - A sample is taken only when the packet named by `ack` itself is acked for the first time, because `ackDelay` is about that
   packet. One that is only in `ackBits` gives no sample. Times are from `PlatformTime`, taken on the net thread. So the rate of the sim
   frames and the rendered frames is not in the number.
@@ -408,7 +409,7 @@ same. We do not copy its RPCs: a request is a queue component, or a message.
 | --- | --- |
 | `ReliableOrdered` | Chat, score events, session control. A lost message holds back later ones **on its channel only** |
 | `ReliableUnordered` | Independent events |
-| `Unreliable` | Cosmetic events. Newest wins, old ones are dropped: when the channel is full, and after a quarter of a second of waiting (for the budget, behind a busy channel, or in a break of the network). Not one that is partly sent, or a large one would never arrive |
+| `Unreliable` | Cosmetic events. Newest wins, old ones are dropped: when the channel is full, and after a quarter of a second of waiting (for the budget, behind a busy channel, or in a break of the network), and one step of the game more, so that a hitch does not drop what had no chance yet. Not one that is partly sent, or a large one would never arrive |
 
 - Each message has a 16-bit id. The sender keeps a message until a packet that had it is acked. It goes again at once when its packet is reported as lost, or after 1.25 round trips and the time of one heartbeat. That time is for the ack, which waits for the next packet of the other side: without them, every message would go twice on a fast network.
 - At most 256 unacked messages per channel, and 256 KiB. The receiver holds the same, so the sender can never send one

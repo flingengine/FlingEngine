@@ -143,6 +143,10 @@ namespace Fling
         std::map<uint32, std::shared_ptr<NetConnection>> m_Connections;
         std::vector<NetEvent> m_Events;
 
+        /** When Send was called last, and the time between that and the call before it. */
+        int64 m_LastSendNs = 0;
+        int64 m_StepNs = 0;
+
         /** Where one stream writes, before its part goes into the packet. */
         std::vector<uint8> m_Scratch;
     };

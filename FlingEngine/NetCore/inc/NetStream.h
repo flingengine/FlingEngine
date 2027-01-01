@@ -29,6 +29,9 @@ namespace Fling
         PacketId Packet = 0;
         int64 NowNs = 0;
 
+        /** The time since the NetDriver::Send before this one: long after a hitch. */
+        int64 StepNs = 0;
+
         /** The smoothed round trip. 0 when it is not known yet. */
         int64 PingNs = 0;
 

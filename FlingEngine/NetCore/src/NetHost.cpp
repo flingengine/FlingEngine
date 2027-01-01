@@ -28,6 +28,12 @@ namespace Fling
         constexpr int64 ConnectBurstNs = 40 * ConnectStepNs;
 
         constexpr uint32 FarewellCount = 3;
+
+        /**
+         * For a client that asks again after its connection has ended. Less than FarewellCount, so that a false sender
+         * never gets more bytes than it sent. Not 1: with the Accepted that goes before it, the client stops asking.
+         */
+        constexpr uint32 RepeatedFarewellCount = 2;
         constexpr int64 FarewellStepNs = 50 * NsPerMs;
 
         /** The tick thread is taken for alive for this long. */
@@ -443,14 +449,13 @@ namespace Fling
             Closed != m_ClosedNonces.end())
         {
             // The game ended it at once, as for a player who is banned, and the Accepted was lost. Without it, the
-            // client does not know the id of the goodbye, and would never hear why. One goodbye for each request: a
-            // client that lost it asks again, and a false sender gets no large answer
+            // client does not know the id of the goodbye, and would never hear why
             const bool IsOnItsWay =
                 std::ranges::find(m_Farewells, Closed->Goodbye, &Farewell::Bytes) != m_Farewells.end();
             if (!Closed->Goodbye.empty() && Closed->Remote == t_From && !IsOnItsWay)
             {
                 SendAccepted(t_From, Nonce, Closed->ConnectionId);
-                m_Farewells.push_back({t_From, m_ArrivedAt, Closed->Goodbye, 1, t_NowNs});
+                m_Farewells.push_back({t_From, m_ArrivedAt, Closed->Goodbye, RepeatedFarewellCount, t_NowNs});
             }
             return;
         }
@@ -677,9 +682,10 @@ namespace Fling
             return;
         }
         OnAcks(Item, t_NowNs);
-        if (Item.IsIncoming)
+        if (Item.IsIncoming && *Sequence > Item.Received.Newest())
         {
-            // This machine can get a new address too, behind a router that forwards to it
+            // This machine can get a new address too, behind a router that forwards to it. A late packet has the old
+            // one
             Item.Local = m_ArrivedAt;
         }
         Item.LastReceivedNs = t_NowNs;
