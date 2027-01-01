@@ -200,6 +200,11 @@ namespace Fling
             uint64 Nonce = 0;
             uint64 Cookie = 0;
             uint32 CookieTime = 0;
+            /** The server: when the newest cookie that came back was made. An older one is late, and changes nothing.
+             */
+            int64 AnswerMs = 0;
+            /** The server: a client cannot change its address again before this time. */
+            int64 NextMoveNs = 0;
             uint64 ConnectionId = 0;
 
             int64 StartNs = 0;

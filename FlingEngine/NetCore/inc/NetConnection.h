@@ -141,6 +141,8 @@ namespace Fling
             std::unique_ptr<NetStream> Stream;
             NetStreamBudget Budget = NetStreamBudget::Normal;
             bool WantsMore = false;
+            /** When it last wrote something, or had nothing to write. */
+            int64 LastServedNs = 0;
             NetStreamStats Stats;
         };
 
@@ -177,6 +179,8 @@ namespace Fling
 
         std::vector<StreamSlot> m_Streams;
         PacketId m_LastPacket = 0;
+        /** When a stream that had waited too long got a packet of its own. */
+        int64 m_LastTurnNs = 0;
         /** By id. */
         std::deque<FilledPacket> m_Filled;
 

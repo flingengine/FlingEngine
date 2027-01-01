@@ -21,6 +21,7 @@ namespace Fling
         /** A longer time between two writes is one in which the stream had to wait for budget. */
         constexpr int64 MaxWriteStepNs = 250'000'000;
         static_assert(MessageStream::MaxPieces == 1u << PieceBits);
+        static_assert(NetReceiveWindow::Size * MessageStream::MaxWaiting <= 1u << (IdBits - 1));
         static_assert(MessageStream::PieceBytes < 1u << SizeBits);
 
         constexpr uint64 AllPieces(const uint32 t_Count)

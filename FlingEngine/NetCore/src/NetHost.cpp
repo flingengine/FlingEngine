@@ -190,6 +190,24 @@ namespace Fling
             New->Nonce = NextSecret();
             New->StartNs = t_NowNs;
             New->NextTryNs = t_NowNs;
+            // An older try to the same server ends now. The answers of two tries would cross, and the server could end
+            // the one that this side keeps. This one can be the older one, when the lookup of its host name took long
+            for (auto& [Handle, Item] : m_Peers)
+            {
+                const bool IsTry = Item->Now == Phase::Requesting || Item->Now == Phase::Responding;
+                const bool IsOpen = Item->Now == Phase::Open && !Item->IsIncoming;
+                if (IsTry && Handle < New->Handle &&
+                    std::ranges::find_first_of(Item->Candidates, New->Candidates) != Item->Candidates.end())
+                {
+                    Close(*Item, NetDisconnectReason::LocalRequest, {}, false, t_NowNs);
+                }
+                else if ((IsTry || IsOpen) && Handle > New->Handle &&
+                         std::ranges::find(New->Candidates, Item->Remote) != New->Candidates.end())
+                {
+                    Close(*New, NetDisconnectReason::LocalRequest, {}, false, t_NowNs);
+                    return;
+                }
+            }
             m_Peers.emplace(t_Command.Handle, std::move(New));
             return;
         }
@@ -376,11 +394,23 @@ namespace Fling
             return;
         }
 
+        // The cookie is younger than 10 s, so its full time is known, also when the 32 bits have gone round
+        const int64 AnswerMs = (t_NowNs - m_StartNs) / NsPerMs - (CookieClock(t_NowNs) - Time);
         if (Peer* Known = FindByNonce(Nonce); Known != nullptr && Known->IsIncoming)
         {
+            if (AnswerMs < Known->AnswerMs)
+            {
+                return;
+            }
+            Known->AnswerMs = AnswerMs;
             // The Accepted was lost, or the client has a new address
             if (Known->Remote != t_From)
             {
+                if (t_NowNs < Known->NextMoveNs)
+                {
+                    return;
+                }
+                Known->NextMoveNs = t_NowNs + ChallengeStepNs;
                 if (!IsSameSite(Known->Remote.Address, t_From.Address) &&
                     CountFrom(t_From.Address) >= m_Desc.MaxConnectionsPerAddress)
                 {
@@ -398,6 +428,20 @@ namespace Fling
         }
         if (std::ranges::find(m_ClosedNonces, Nonce, &ClosedNonce::Nonce) != m_ClosedNonces.end())
         {
+            return;
+        }
+
+        const bool IsLate = std::ranges::any_of(m_Peers,
+                                                [&](const auto& t_Item)
+                                                {
+                                                    const Peer& Item = *t_Item.second;
+                                                    return Item.IsIncoming && Item.Now == Phase::Open &&
+                                                           Item.Remote == t_From && AnswerMs <= Item.AnswerMs;
+                                                });
+        if (IsLate)
+        {
+            // From a try that the client gave up before it made the connection that is open now. Or from the same
+            // millisecond: then nobody knows, and a client that still wants to connect soon has a newer cookie
             return;
         }
 
@@ -434,6 +478,7 @@ namespace Fling
         New->Shared = std::make_shared<NetPeerShared>();
         New->Remote = t_From;
         New->Nonce = Nonce;
+        New->AnswerMs = AnswerMs;
         NetNotice Notice;
         Notice.What = NetNotice::Kind::Accepted;
         Notice.Handle = New->Handle;
@@ -527,6 +572,15 @@ namespace Fling
             m_ById.contains(ConnectionId))
         {
             return;
+        }
+        // The server keeps one connection for this address, so an older one is dead there. Only when this side has a
+        // new address does the server keep the older one too, until its timeout
+        for (auto& [Handle, Item] : m_Peers)
+        {
+            if (!Item->IsIncoming && Item->Now == Phase::Open && Item->Remote == t_From)
+            {
+                Close(*Item, NetDisconnectReason::LocalRequest, {}, false, t_NowNs);
+            }
         }
         NetNotice Notice;
         Notice.What = NetNotice::Kind::Status;
@@ -742,7 +796,7 @@ namespace Fling
         NetPacketHeader Header;
         Header.Type = t_Type;
         Header.ConnectionId = t_Peer.ConnectionId;
-        Header.Sequence = static_cast<uint16>(t_Peer.Sent.NextSequence());
+        Header.Sequence = static_cast<uint32>(t_Peer.Sent.NextSequence());
         t_Peer.Received.FillAcks(Header, t_NowNs);
         BitWriter Out(t_Packet.first(PacketHeaderBytes));
         Header.Write(Out);
@@ -940,7 +994,7 @@ namespace Fling
             {
                 NetPacketHeader Header;
                 Header.ConnectionId = t_Peer.ConnectionId;
-                Header.Sequence = static_cast<uint16>(t_Peer.Sent.NextSequence());
+                Header.Sequence = static_cast<uint32>(t_Peer.Sent.NextSequence());
                 t_Peer.Received.FillAcks(Header, t_NowNs);
                 AddFarewell(t_Peer.Remote, Header, t_Reason, t_Text, t_NowNs);
             }
