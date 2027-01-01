@@ -238,11 +238,14 @@ folder to that list. No engine change is needed. See "How to add a provider" in
 ## `FLING_WITH_NETWORKING`
 
 For a multiplayer game. OFF by default. ON puts the `NetCore` module (`Fling::NetCore`: sockets, transports, the
-serializer, connections and streams) in shipping builds too:
+serializer, connections, streams and HTTP) in shipping builds too:
 
 ```bash
 cmake -B build -DFLING_WITH_NETWORKING=ON
 ```
+
+On Linux, `HttpClient` loads libcurl (`libcurl.so.4`, 7.66 or newer) when the first request is sent. The build does not need
+it. Without it, a request fails with `HttpError::NotAvailable`.
 
 With it OFF a shipping build has no `NetCore` target, so a single player game that ships has no network code. Builds
 that are not shipping always have the module and its tests, because `Remote` (a dev tool) uses its sockets. Apart from

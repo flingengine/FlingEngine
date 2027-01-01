@@ -283,6 +283,19 @@ add_test( NAME "NetCore header check finds OS headers"
 	COMMAND ${CMAKE_COMMAND} -DSELF_TEST=ON -P "${CMAKE_CURRENT_SOURCE_DIR}/NetCoreChecks/CheckOsHeaders.cmake"
 )
 
+# The TLS server is a Python script: the engine has no TLS of its own, and must not get one for a test
+if( TARGET NetCoreTests )
+	find_package( Python3 COMPONENTS Interpreter )
+	if( Python3_Interpreter_FOUND )
+		add_test( NAME "HTTP: a server with a bad certificate gets no request"
+			COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/NetCoreChecks/CheckHttpCertificate.py"
+				${CMAKE_CROSSCOMPILING_EMULATOR} $<TARGET_FILE:NetCoreTests>
+		)
+	else()
+		message( WARNING "No Python 3: the test of HTTP certificates is left out" )
+	endif()
+endif()
+
 # ECS compile checks: the function and the list of cases, shared with every build of the tests
 include( EcsCompileFail/EcsCompileChecks.cmake )
 
