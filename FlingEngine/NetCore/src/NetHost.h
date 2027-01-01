@@ -158,7 +158,7 @@ namespace Fling
         /** Ends Wait, after commands. */
         void Wake()
         {
-            FLING_PROFILE_SCOPE("Net.SocketWake");
+            FLING_PROFILE_SCOPE_ID(NetProfile::SocketWakeScope(), 0);
             m_Transport->Wake();
         }
 

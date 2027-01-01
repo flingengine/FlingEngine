@@ -139,7 +139,7 @@ makes the transport, later `NetSession`, calls it.
 
 ## 3. Threads
 
-One **net thread** (`Fling::Thread`, "Net Thread") owns the socket and the connections. It receives, checks,
+One **net thread** (`Fling::Thread`, "Net Server" or "Net Client") owns the socket and the connections. It receives, checks,
 handles acks, and sends. It never touches the ECS, as [`Skills/threading.md`](../Skills/threading.md)
 asks.
 

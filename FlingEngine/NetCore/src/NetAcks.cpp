@@ -1,6 +1,7 @@
 #include "MathUtils.h"
 #include "NetAcks.h"
 
+#include <algorithm>
 #include <limits>
 
 namespace Fling
@@ -169,6 +170,11 @@ namespace Fling
             ++m_FirstSequence;
         }
         return true;
+    }
+
+    uint32 NetSendWindow::PendingCount() const
+    {
+        return static_cast<uint32>(std::ranges::count(m_Packets, State::Pending, &Packet::Now));
     }
 
     void NetSendWindow::LoseAll(Result& t_Out)

@@ -208,9 +208,32 @@ namespace Fling
             return Rows;
         }
 
+        /** What is special of one packet: not its time, type, direction and connection. */
+        Json ToJson(const ProfileNetPacket& t_Packet)
+        {
+            Json Row = {{"number", t_Packet.Number},
+                        {"bytes", t_Packet.Bytes},
+                        {"result", ToString(t_Packet.Result)},
+                        {"streams", Json::array()}};
+            if (!t_Packet.Reason.empty())
+            {
+                Row["reason"] = t_Packet.Reason;
+            }
+            if (t_Packet.FateNs != 0)
+            {
+                Row["afterMs"] = Rounded(Ms(t_Packet.FateNs));
+            }
+            for (const ProfileNetPacket::Part& Part : t_Packet.Parts)
+            {
+                Row["streams"].push_back({{"name", Part.Stream}, {"bits", Part.Bits}, {"resentBits", Part.ResentBits}});
+            }
+            return Row;
+        }
+
         Json NetworkToJson(const ProfileNetStats& t_Net)
         {
             Json Root;
+            Root["startMs"] = Rounded(Ms(t_Net.StartNs));
             Root["seconds"] = Rounded(t_Net.Seconds);
             Root["sent"] = ToJson(t_Net.Sent, t_Net.Seconds);
             Root["sent"]["peakBytesPerSecond"] = t_Net.PeakSentPerSecond;
@@ -237,12 +260,15 @@ namespace Fling
                      {"sentBytesPerSecond", Rounded(PerSecond(static_cast<double>(Each.SentBits) / 8, t_Net.Seconds))},
                      {"resentBytes", Each.ResentBits / 8},
                      {"lostBytes", Each.LostBits / 8},
-                     {"receivedBytes", Each.ReceivedBits / 8}});
+                     {"receivedBytes", Each.ReceivedBits / 8},
+                     {"writeMs", Rounded(Ms(Each.WriteNs))},
+                     {"readMs", Rounded(Ms(Each.ReadNs))}});
             }
             Root["cpu"] = Json::array();
             for (const ProfileNetStats::ThreadCpu& Each : t_Net.Threads)
             {
                 Root["cpu"].push_back({{"thread", Each.Name},
+                                       {"threads", Each.Count},
                                        {"ms", Rounded(Ms(Each.BusyNs))},
                                        {"msPerSecond", Rounded(PerSecond(Ms(Each.BusyNs), t_Net.Seconds))},
                                        {"streamsMs", Rounded(Ms(Each.StreamNs))},
@@ -253,10 +279,15 @@ namespace Fling
             {
                 Root["connections"].push_back({{"id", Each.Id},
                                                {"incoming", Each.IsIncoming},
-                                               {"sent", ToJson(Each.Sent, t_Net.Seconds)},
-                                               {"received", ToJson(Each.Received, t_Net.Seconds)},
+                                               {"startMs", Rounded(Ms(Each.StartNs))},
+                                               {"seconds", Rounded(Each.Seconds)},
+                                               {"endedFor", Each.EndedFor},
+                                               {"unanswered", Each.Unanswered},
+                                               {"sent", ToJson(Each.Sent, Each.Seconds)},
+                                               {"received", ToJson(Each.Received, Each.Seconds)},
                                                {"lossPercent", Rounded(Each.LossPercent())},
                                                {"roundTrip", ToJson(Each.RoundTrip)},
+                                               {"averageJitterMs", Rounded(Each.AverageJitterMs)},
                                                {"averageBudgetBytesPerSecond", Rounded(Each.AverageBudget)},
                                                {"lowestBudgetBytesPerSecond", Each.LowestBudget}});
             }
@@ -336,6 +367,8 @@ namespace Fling
             std::map<String, double> Latencies;
             /** In kilobytes (1000 bytes) per second. */
             std::map<String, double> Traffic;
+            /** In percent. */
+            std::map<String, double> Losses;
             /** The average frame or tick, the larger one: what a change must be 1% of. */
             double WholeMs = 0.0;
         };
@@ -393,6 +426,8 @@ namespace Fling
                     Run.Traffic["Net sent by " + Each.Name] = Rate(static_cast<double>(Each.SentBits) / 8);
                     Run.Traffic["Net sent again by " + Each.Name] = Rate(static_cast<double>(Each.ResentBits) / 8);
                 }
+                Run.Traffic["Net sent, peak of one second"] = KiloBytes(static_cast<double>(Net.PeakSentPerSecond));
+                Run.Losses["Net packets lost"] = Net.LossPercent();
                 Run.Latencies["Net round trip p50"] = Net.RoundTrip.P50Ms;
                 Run.Latencies["Net round trip p95"] = Net.RoundTrip.P95Ms;
                 Run.Latencies["Net wait to send p95"] = Net.WaitToSend.P95Ms;
@@ -591,9 +626,24 @@ namespace Fling
         return Root.dump(1, ' ', false, Json::error_handler_t::replace) + "\n";
     }
 
-    String SummarizeNetwork(const ProfileCapture& t_Capture)
+    String SummarizeNetwork(const ProfileCapture& t_Capture, const uint32 t_Link)
     {
-        return NetworkToJson(ProfileNetwork(t_Capture)).dump(1, ' ', false, Json::error_handler_t::replace) + "\n";
+        return NetworkToJson(ProfileNetwork(t_Capture, t_Link)).dump(1, ' ', false, Json::error_handler_t::replace) +
+               "\n";
+    }
+
+    String NetPacketsToJson(const std::vector<ProfileNetPacket>& t_Packets)
+    {
+        Json Root = Json::array();
+        for (const ProfileNetPacket& Each : t_Packets)
+        {
+            Root.push_back(ToJson(Each));
+            Root.back()["ms"] = Rounded(Ms(Each.TimeNs));
+            Root.back()["connection"] = Each.Link;
+            Root.back()["direction"] = Each.IsSent ? "sent" : "received";
+            Root.back()["type"] = Each.Type;
+        }
+        return Root.dump(1, ' ', false, Json::error_handler_t::replace) + "\n";
     }
 
     ProfileOrderCheck CheckProfileOrder(const ProfileCapture& t_Capture)
@@ -721,6 +771,7 @@ namespace Fling
         AddDiffRows(A, B, &RunNumbers::Times, "ms", 0.01 * WholeMs, Rows);
         AddDiffRows(A, B, &RunNumbers::Allocations, "allocs", 0.5, Rows);
         AddDiffRows(A, B, &RunNumbers::Traffic, "KB/s", 0.05, Rows);
+        AddDiffRows(A, B, &RunNumbers::Losses, "%", 0.1, Rows);
         AddDiffRows(A, B, &RunNumbers::Latencies, "ms", 0.05, Rows);
         return Rows;
     }
@@ -774,23 +825,25 @@ namespace Fling
         // The traffic as curves: the rate of each tenth of a second, and the ping of each connection
         constexpr int64 StepNs = 100'000'000;
         std::map<int64, std::pair<uint64, uint64>> Steps;
-        for (int64 Step = 0; t_Capture.HasNetwork && Step <= t_Capture.DurationNs / StepNs; ++Step)
-        {
-            Steps[Step] = {};
-        }
         for (const ProfileNetEvent& Each : t_Capture.Network)
         {
             const uint64 Bytes = uint64{Each.Size} + ProfileNetStats::UdpHeaderBytes;
-            std::pair<uint64, uint64>& Step = Steps[std::max<int64>(Each.TimeNs, 0) / StepNs];
-            Step.first += Each.Kind == ProfileNetKind::Sent ? Bytes : 0;
-            Step.second += Each.Kind == ProfileNetKind::Received ? Bytes : 0;
+            if (Each.Kind == ProfileNetKind::Sent || Each.Kind == ProfileNetKind::Received)
+            {
+                const int64 Place = std::max<int64>(Each.TimeNs, 0) / StepNs;
+                (Each.Kind == ProfileNetKind::Sent ? Steps[Place].first : Steps[Place].second) += Bytes;
+                // A curve keeps its value until the next one, so silence needs a 0
+                Steps.try_emplace(Place + 1);
+            }
             if (Each.Kind == ProfileNetKind::State)
             {
                 Events.push_back({{"ph", "C"},
                                   {"name", "Net ping ms, connection " + std::to_string(Each.Link)},
                                   {"pid", 1},
                                   {"ts", Us(Each.TimeNs)},
-                                  {"args", {{"value", Ms(static_cast<int64>(Each.Extra))}}}});
+                                  {"args",
+                                   {{"ping", Ms(static_cast<int64>(Each.Extra))},
+                                    {"jitter", Ms(static_cast<int64>(Each.Packet))}}}});
             }
         }
         for (const auto& [Step, Bytes] : Steps)
@@ -802,6 +855,34 @@ namespace Fling
                               {"args",
                                {{"sent", KiloBytes(static_cast<double>(Bytes.first) * 10)},
                                 {"received", KiloBytes(static_cast<double>(Bytes.second) * 10)}}}});
+        }
+        // Each packet as a mark, in a process of its own with one line for each connection
+        if (t_Capture.HasNetwork)
+        {
+            constexpr int64 Always = std::numeric_limits<int64>::max();
+            Events.push_back(
+                {{"ph", "M"}, {"name", "process_name"}, {"pid", 2}, {"args", {{"name", "Network packets"}}}});
+            std::set<uint32> Links;
+            for (const ProfileNetPacket& Each : ProfileNetPackets(t_Capture, 0, -Always, Always))
+            {
+                if (Links.insert(Each.Link).second)
+                {
+                    const String Name =
+                        Each.Link == 0 ? String("No connection") : "Connection " + std::to_string(Each.Link);
+                    Events.push_back({{"ph", "M"},
+                                      {"name", "thread_name"},
+                                      {"pid", 2},
+                                      {"tid", Each.Link + 1ull},
+                                      {"args", {{"name", Name}}}});
+                }
+                Events.push_back({{"ph", "i"},
+                                  {"s", "t"},
+                                  {"name", (Each.IsSent ? "Sent " : "Received ") + Each.Type},
+                                  {"pid", 2},
+                                  {"tid", Each.Link + 1ull},
+                                  {"ts", Us(Each.TimeNs)},
+                                  {"args", ToJson(Each)}});
+            }
         }
         Json Root;
         Root["traceEvents"] = std::move(Events);

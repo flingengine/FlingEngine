@@ -6,6 +6,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <vector>
 
 using namespace Fling;
@@ -173,9 +174,39 @@ TEST_CASE("net shows the traffic, and says when the capture has none", "[FlingPr
     REQUIRE_THAT(FlingProf({"net", Capture.Path(), "--json"}), ContainsSubstring("\"flingHeaderBytes\": 172"));
     REQUIRE_THAT(FlingProf({"summary", Capture.Path()}), ContainsSubstring("FlingProf net"));
 
+    const String Packets = FlingProf({"net", Capture.Path(), "--packets", "--connection", "1", "--to", "1"});
+    REQUIRE_THAT(Packets, ContainsSubstring("sent"));
+    REQUIRE_THAT(Packets, ContainsSubstring("Test.Inner 1000.0"));
+    REQUIRE_THAT(FlingProf({"net", Capture.Path(), "--packets", "--from", "1"}), !ContainsSubstring("Test.Inner"));
+    REQUIRE_THAT(FlingProf({"net", Capture.Path(), "--packets", "--json"}), ContainsSubstring("\"bytes\": 1200"));
+    REQUIRE_THAT(FlingProf({"frame", Capture.Path(), "1"}), ContainsSubstring("sent 1 packets with 1200 bytes"));
+    for (const std::vector<String>& Wrong : {std::vector<String>{"--connection", "9"},
+                                             std::vector<String>{"--connection"},
+                                             std::vector<String>{"--from", "1"},
+                                             std::vector<String>{"--what"}})
+    {
+        std::vector<String> Args = {"net", Capture.Path()};
+        Args.insert(Args.end(), Wrong.begin(), Wrong.end());
+        REQUIRE_FALSE(RunProcess(FLING_TEST_FLINGPROF, Args).Succeeded());
+    }
+
     const CaptureFile Without("prof_no_net", {{Frame, 0, 1000000, 0, 1}});
     const ProcessResult Result = RunProcess(FLING_TEST_FLINGPROF, {"net", Without.Path()});
     REQUIRE_FALSE(Result.Succeeded());
     REQUIRE_THAT(Result.Output, ContainsSubstring("--profile-net"));
     REQUIRE_THAT(FlingProf({"diff", Capture.Path(), "--vs", Without.Path()}), ContainsSubstring("Warning: only some"));
+}
+
+TEST_CASE("A capture with impossible times is damaged", "[FlingProf]")
+{
+    constexpr int64 Most = std::numeric_limits<int64>::max();
+    const CaptureFile Late("prof_late", {{Inner, Most, 1, 0}, {Frame, Most, 1, 0, 1}});
+    const CaptureFile Early("prof_early", {{Inner, -Most, 1, 0}, {Frame, 0, 1, 0, 1}});
+    const CaptureFile Long("prof_long", {{Frame, 0, Most, 0, 1}});
+    for (const CaptureFile* File : {&Late, &Early, &Long})
+    {
+        const ProcessResult Result = RunProcess(FLING_TEST_FLINGPROF, {"summary", File->Path()});
+        REQUIRE_FALSE(Result.Succeeded());
+        REQUIRE_THAT(Result.Output, ContainsSubstring("damaged"));
+    }
 }

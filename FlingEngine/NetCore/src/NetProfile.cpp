@@ -175,6 +175,37 @@ namespace Fling::NetProfile
             RecordNetwork(New);
         }
     }
+
+    void OnEnded(const uint32 t_Link, const StringView t_Reason, const NetSendWindow& t_Sent)
+    {
+        if (IsRecordingNetwork())
+        {
+            ProfileNetEvent New;
+            New.Kind = ProfileNetKind::Ended;
+            New.Link = t_Link;
+            New.Name = RegisterName(t_Reason);
+            New.Packet = t_Sent.PendingCount();
+            RecordNetwork(New);
+        }
+    }
+
+    uint32 SocketSendScope()
+    {
+        static const uint32 s_Id = RegisterName("Net.SocketSend");
+        return ScopeId(s_Id);
+    }
+
+    uint32 SocketReceiveScope()
+    {
+        static const uint32 s_Id = RegisterName("Net.SocketReceive");
+        return ScopeId(s_Id);
+    }
+
+    uint32 SocketWakeScope()
+    {
+        static const uint32 s_Id = RegisterName("Net.SocketWake");
+        return ScopeId(s_Id);
+    }
 } // namespace Fling::NetProfile
 
 #endif // WITH_PROFILER

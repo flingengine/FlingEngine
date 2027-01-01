@@ -51,6 +51,12 @@ namespace Fling::NetProfile
     void OnStreamWritten(
         uint32 t_Link, const StreamNames& t_Stream, PacketId t_Packet, std::size_t t_Bits, uint64 t_ResentBits);
     void OnStreamRead(uint32 t_Link, const StreamNames& t_Stream, uint64 t_Sequence, std::size_t t_Bits);
+    void OnEnded(uint32 t_Link, StringView t_Reason, const NetSendWindow& t_Sent);
+
+    /** As ScopeId, for the calls of the OS. */
+    uint32 SocketSendScope();
+    uint32 SocketReceiveScope();
+    uint32 SocketWakeScope();
 
 #else
 
@@ -82,6 +88,9 @@ namespace Fling::NetProfile
     {
     }
     inline void OnStreamRead(uint32, const StreamNames&, uint64, std::size_t)
+    {
+    }
+    inline void OnEnded(uint32, StringView, const NetSendWindow&)
     {
     }
 

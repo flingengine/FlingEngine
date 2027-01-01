@@ -37,6 +37,8 @@ namespace Fling
          * per second.
          */
         State = 8,
+        /** A connection ended, also one that was never open. Name: why. Packet: how many packets had no ack yet. */
+        Ended = 9,
     };
 
     /** The addresses of the players are not in it, because people give captures to others. */

@@ -157,7 +157,8 @@ namespace Fling
         if (m_Thread == nullptr)
         {
             ThreadDesc Desc;
-            Desc.Name = "Net Thread";
+            // A profile shows the two apart when one program has both
+            Desc.Name = m_Desc.AcceptsConnections ? "Net Server" : "Net Client";
             m_Thread = Thread::Create(std::make_shared<NetThread>(*m_Host), Desc);
         }
         return m_Thread != nullptr;

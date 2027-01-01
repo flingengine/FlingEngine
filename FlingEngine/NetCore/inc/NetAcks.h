@@ -93,6 +93,9 @@ namespace Fling
 
         bool IsFull() const { return m_Packets.size() >= MaxPending; }
 
+        /** The packets that have no ack yet, and are not lost. */
+        uint32 PendingCount() const;
+
         /** Gives up the oldest ones when it is full, so that Add can go on, and a connection never stops for good. */
         void MakeRoom(Result& t_Out);
 

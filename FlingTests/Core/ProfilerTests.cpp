@@ -760,6 +760,35 @@ TEST_CASE("The numbers of the network are exact", "[Profiler][ProfilerNetwork]")
     CHECK_THAT(SummarizeCapture(Fake.Data), ContainsSubstring("\"network\""));
     CHECK_THAT(SummarizeNetwork(Fake.Data), ContainsSubstring("\"resentBytes\": 50"));
     CHECK_THAT(ExportPerfetto(Fake.Data), ContainsSubstring("Net KB/s"));
+    CHECK_THAT(ExportPerfetto(Fake.Data), ContainsSubstring("\"jitter\""));
+    CHECK_THAT(ExportPerfetto(Fake.Data), ContainsSubstring("Sent Payload"));
+    CHECK(Net.Links[0].AverageJitterMs == 2.0);
+    CHECK(Messages.WriteNs == 2 * Ms);
+    CHECK(Bulk.WriteNs == 0);
+
+    // The packets one by one
+    const std::vector<ProfileNetPacket> Packets = ProfileNetPackets(Fake.Data, 0, 0, 1000 * Ms);
+    using Fate = ProfileNetPacket::Fate;
+    REQUIRE(Packets.size() == 4);
+    CHECK(Packets[0].IsSent);
+    CHECK(Packets[0].Type == "Payload");
+    CHECK(Packets[0].Bytes == 340 + 28);
+    CHECK(Packets[0].Result == Fate::Delivered);
+    CHECK(Packets[0].FateNs == 47 * Ms);
+    REQUIRE(Packets[0].Parts.size() == 2);
+    CHECK(Packets[0].Parts[1].Stream == "Bulk");
+    CHECK(Packets[1].Result == Fate::Lost);
+    REQUIRE(Packets[1].Parts.size() == 1);
+    CHECK(Packets[1].Parts[0].ResentBits == 400);
+    CHECK_FALSE(Packets[2].IsSent);
+    CHECK(Packets[2].Result == Fate::Read);
+    CHECK(Packets[2].FateNs == 8 * Ms);
+    CHECK(Packets[2].Parts.size() == 2);
+    CHECK(Packets[3].Result == Fate::Refused);
+    CHECK(Packets[3].Reason == "Duplicate");
+    CHECK(ProfileNetPackets(Fake.Data, 2, 0, 1000 * Ms).empty());
+    CHECK(ProfileNetPackets(Fake.Data, 1, 14 * Ms, 50 * Ms).size() == 1);
+    CHECK_THAT(NetPacketsToJson(Packets), ContainsSubstring("\"reason\": \"Duplicate\""));
 
     // diff sees that a build sends more
     const auto Runs = [&Fake](const uint32 t_Extra)
@@ -780,6 +809,77 @@ TEST_CASE("The numbers of the network are exact", "[Profiler][ProfilerNetwork]")
             HasRow = true;
             CHECK(Row.Unit == "KB/s");
             CHECK(Row.Change == ProfileChange::Slower);
+        }
+    }
+    CHECK(HasRow);
+}
+
+TEST_CASE("The rates of a connection are for the time that it lived", "[Profiler][ProfilerNetwork]")
+{
+    constexpr int64 Ms = 1'000'000;
+    FakeCapture Fake;
+    Fake.Data.HasNetwork = true;
+    Fake.Data.DurationNs = 10'000 * Ms;
+    const uint32 Payload = Fake.Name("Payload");
+    const uint32 TimedOut = Fake.Name("TimedOut");
+    // Both send 972 + 28 bytes each 100 ms. The second one is there from 6 s to 8 s
+    for (int64 TimeMs = 0; TimeMs <= 10'000; TimeMs += 100)
+    {
+        Fake.Data.Network.push_back({TimeMs * Ms, 0, 0, 972, 1, Payload, ProfileNetKind::Sent});
+        if (TimeMs >= 6000 && TimeMs < 8000)
+        {
+            Fake.Data.Network.push_back({TimeMs * Ms, 0, 0, 972, 2, Payload, ProfileNetKind::Sent});
+        }
+        if (TimeMs == 8000)
+        {
+            Fake.Data.Network.push_back({TimeMs * Ms, 7, 0, 0, 2, TimedOut, ProfileNetKind::Ended});
+        }
+    }
+    const ProfileNetStats All = ProfileNetwork(Fake.Data);
+    REQUIRE(All.Links.size() == 2);
+    CHECK(All.Links[0].Seconds == 10.0);
+    CHECK(All.Links[0].EndedFor.empty());
+    CHECK(All.Links[1].StartNs == 6000 * Ms);
+    CHECK(All.Links[1].Seconds == 2.0);
+    CHECK(All.Links[1].Sent.Bytes == 20'000);
+    CHECK(All.Links[1].EndedFor == "TimedOut");
+    CHECK(All.Links[1].Unanswered == 7);
+    CHECK_THAT(SummarizeNetwork(Fake.Data), ContainsSubstring("\"bytesPerSecond\": 10000.0"));
+
+    const ProfileNetStats One = ProfileNetwork(Fake.Data, 2);
+    CHECK(One.StartNs == 6000 * Ms);
+    CHECK(One.Seconds == 2.0);
+    CHECK(One.Sent.Packets == 20);
+    CHECK(One.Links.size() == 1);
+    CHECK(One.Timeline[0].SentBytes == 1000);
+    CHECK(One.Threads.empty());
+
+    // There is no peak below the average
+    Fake.Data.DurationNs = 200 * Ms;
+    Fake.Data.Network.resize(2);
+    CHECK(ProfileNetwork(Fake.Data).PeakSentPerSecond == 10'000);
+}
+
+TEST_CASE("The CPU time of threads with one name is added", "[Profiler][ProfilerNetwork]")
+{
+    FakeCapture Fake;
+    Fake.Data.HasNetwork = true;
+    Fake.Data.DurationNs = 1'000'000'000;
+    Fake.Scope("NetHost.Pump", 0, 8'000'000);
+    Fake.Data.Threads.push_back(Fake.Data.Threads[0]);
+    Fake.Data.Threads[1].Scopes[0].SelfNs = 1'000'000;
+    const ProfileNetStats Net = ProfileNetwork(Fake.Data);
+    REQUIRE(Net.Threads.size() == 1);
+    CHECK(Net.Threads[0].Count == 2);
+    CHECK(Net.Threads[0].BusyNs == 9'000'000);
+    bool HasRow = false;
+    const std::vector<ProfileCapture> Runs = {Fake.Data};
+    for (const ProfileDiffRow& Row : DiffProfiles(Runs, Runs))
+    {
+        if (Row.Metric.starts_with("Net CPU per second"))
+        {
+            HasRow = true;
+            CHECK(Row.A == 9.0);
         }
     }
     CHECK(HasRow);

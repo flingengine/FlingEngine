@@ -63,7 +63,7 @@ namespace Fling
                 m_Steps[std::max<int64>(t_TimeNs, 0) / PeakStepNs] += t_Bytes;
             }
 
-            uint64 PerSecond() const
+            uint64 PerSecond(const double t_Seconds) const
             {
                 uint64 Best = 0;
                 uint64 Sum = 0;
@@ -77,7 +77,8 @@ namespace Fling
                     }
                     Best = std::max(Best, Sum);
                 }
-                return Best;
+                return t_Seconds > 0.0 && t_Seconds < 1.0 ? static_cast<uint64>(static_cast<double>(Best) / t_Seconds)
+                                                          : Best;
             }
 
         private:
@@ -103,13 +104,51 @@ namespace Fling
                     Cpu.StreamNs += Name.starts_with("Net.Write ") || Name.starts_with("Net.Read ") ? Each.SelfNs : 0;
                     Cpu.SocketNs += Name.starts_with("Net.Socket") ? Each.SelfNs : 0;
                 }
-                if (Cpu.BusyNs > 0)
+                if (Cpu.BusyNs <= 0)
                 {
-                    Threads.push_back(std::move(Cpu));
+                    continue;
                 }
+                auto Same = std::ranges::find(Threads, Cpu.Name, &Stats::ThreadCpu::Name);
+                if (Same == Threads.end())
+                {
+                    Same = Threads.insert(Threads.end(), Stats::ThreadCpu{.Name = Cpu.Name});
+                }
+                ++Same->Count;
+                Same->BusyNs += Cpu.BusyNs;
+                Same->StreamNs += Cpu.StreamNs;
+                Same->SocketNs += Cpu.SocketNs;
             }
             std::ranges::stable_sort(Threads, std::ranges::greater{}, &Stats::ThreadCpu::BusyNs);
             return Threads;
+        }
+
+        /** The CPU time of each scope of a stream, by its name. */
+        std::map<String, int64> StreamCpuOf(const ProfileCapture& t_Capture)
+        {
+            std::map<String, int64> Result;
+            for (const ProfileCapture::ThreadData& Thread : t_Capture.Threads)
+            {
+                for (const ProfileCapture::Scope& Each : Thread.Scopes)
+                {
+                    const String& Name = t_Capture.NameOf(Each);
+                    if (Name.starts_with("Net.Write ") || Name.starts_with("Net.Read "))
+                    {
+                        Result[Name] += Each.SelfNs;
+                    }
+                }
+            }
+            return Result;
+        }
+
+        int64 TimeOf(const std::map<String, int64>& t_Times, const StringView t_Name)
+        {
+            const auto Found = t_Times.find(String(t_Name));
+            return Found == t_Times.end() ? 0 : Found->second;
+        }
+
+        bool IsOf(const ProfileNetEvent& t_Event, const uint32 t_Link)
+        {
+            return t_Link == 0 || t_Event.Link == t_Link;
         }
     } // namespace
 
@@ -123,14 +162,16 @@ namespace Fling
         return LossOf(Delivered, Lost);
     }
 
-    ProfileNetStats ProfileNetwork(const ProfileCapture& t_Capture)
+    ProfileNetStats ProfileNetwork(const ProfileCapture& t_Capture, const uint32 t_Link)
     {
         struct LinkTimes
         {
             Stats::Link Out;
             std::vector<int64> RoundTrips;
             double BudgetSum = 0.0;
-            uint64 BudgetCount = 0;
+            double JitterSumNs = 0.0;
+            uint64 StateCount = 0;
+            int64 LastNs = 0;
         };
 
         Stats Result;
@@ -138,8 +179,6 @@ namespace Fling
         {
             return Result;
         }
-        Result.Seconds = static_cast<double>(t_Capture.DurationNs) * 1e-9;
-        Result.Threads = CpuOf(t_Capture);
         Result.Timeline.resize(Stats::Parts);
 
         std::unordered_map<PacketKey, FilledPacket, PacketKeyHash> Filled;
@@ -156,6 +195,16 @@ namespace Fling
         // Two threads can have the same time for two steps of one packet, so the first step gets a pass of its own
         for (const ProfileNetEvent& Each : t_Capture.Network)
         {
+            if (!IsOf(Each, t_Link))
+            {
+                continue;
+            }
+            if (Each.Link != 0)
+            {
+                const auto [Found, IsNew] = Links.try_emplace(Each.Link);
+                Found->second.Out.StartNs = IsNew ? Each.TimeNs : Found->second.Out.StartNs;
+                Found->second.LastNs = Each.TimeNs;
+            }
             const PacketKey Key{Each.Link, Each.Packet};
             if (Each.Kind == Kind::StreamWritten)
             {
@@ -170,13 +219,36 @@ namespace Fling
             }
         }
 
-        const int64 LengthNs = std::max<int64>(t_Capture.DurationNs, 1);
+        // A connection with two packets in a millisecond has no rate that means something, so a second is the least
+        const int64 ShortestNs = std::min(NsPerSecond, t_Capture.DurationNs);
+        for (auto& [Id, Link] : Links)
+        {
+            Link.Out.Seconds = static_cast<double>(std::max(Link.LastNs - Link.Out.StartNs, ShortestNs)) * 1e-9;
+        }
+        int64 LengthNs = std::max<int64>(t_Capture.DurationNs, 1);
+        Result.Seconds = static_cast<double>(t_Capture.DurationNs) * 1e-9;
+        std::map<String, int64> StreamCpu;
+        if (t_Link == 0)
+        {
+            Result.Threads = CpuOf(t_Capture);
+            StreamCpu = StreamCpuOf(t_Capture);
+        }
+        else if (const auto Found = Links.find(t_Link); Found != Links.end())
+        {
+            Result.StartNs = Found->second.Out.StartNs;
+            Result.Seconds = Found->second.Out.Seconds;
+            LengthNs = std::max<int64>({Found->second.LastNs - Result.StartNs, ShortestNs, 1});
+        }
         for (const ProfileNetEvent& Each : t_Capture.Network)
         {
+            if (!IsOf(Each, t_Link))
+            {
+                continue;
+            }
             const PacketKey Key{Each.Link, Each.Packet};
             const String& Name = t_Capture.Names[Each.Name];
-            const size_t Place = static_cast<size_t>(
-                std::clamp<int64>(Each.TimeNs * int64{Stats::Parts} / LengthNs, 0, int64{Stats::Parts} - 1));
+            const size_t Place = static_cast<size_t>(std::clamp<int64>(
+                (Each.TimeNs - Result.StartNs) * int64{Stats::Parts} / LengthNs, 0, int64{Stats::Parts} - 1));
             Stats::Part& Part = Result.Timeline[Place];
             LinkTimes* const Link = Each.Link != 0 ? &Links[Each.Link] : nullptr;
             const uint64 WireBytes = uint64{Each.Size} + Stats::UdpHeaderBytes;
@@ -267,16 +339,24 @@ namespace Fling
                 {
                     Link->Out.IsIncoming = Name == "Incoming";
                     Link->Out.LowestBudget =
-                        Link->BudgetCount == 0 ? Each.Size : std::min(Link->Out.LowestBudget, Each.Size);
+                        Link->StateCount == 0 ? Each.Size : std::min(Link->Out.LowestBudget, Each.Size);
                     Link->BudgetSum += Each.Size;
-                    ++Link->BudgetCount;
+                    Link->JitterSumNs += static_cast<double>(Each.Packet);
+                    ++Link->StateCount;
+                }
+                break;
+            case Kind::Ended:
+                if (Link != nullptr)
+                {
+                    Link->Out.EndedFor = Name;
+                    Link->Out.Unanswered = Each.Packet;
                 }
                 break;
             }
         }
 
-        Result.PeakSentPerSecond = PeakSent.PerSecond();
-        Result.PeakReceivedPerSecond = PeakReceived.PerSecond();
+        Result.PeakSentPerSecond = PeakSent.PerSecond(Result.Seconds);
+        Result.PeakReceivedPerSecond = PeakReceived.PerSecond(Result.Seconds);
         Result.RoundTrip = ProfileTimes::Of(std::move(RoundTrips));
         Result.WaitToSend = ProfileTimes::Of(std::move(WaitsToSend));
         Result.WaitToRead = ProfileTimes::Of(std::move(WaitsToRead));
@@ -287,6 +367,8 @@ namespace Fling
         for (auto& [Name, Stream] : Streams)
         {
             Stream.Name = t_Capture.Names[Name];
+            Stream.WriteNs = TimeOf(StreamCpu, "Net.Write " + Stream.Name);
+            Stream.ReadNs = TimeOf(StreamCpu, "Net.Read " + Stream.Name);
             Result.Streams.push_back(std::move(Stream));
         }
         std::ranges::stable_sort(Result.Streams,
@@ -297,9 +379,115 @@ namespace Fling
         {
             Link.Out.Id = Id;
             Link.Out.RoundTrip = ProfileTimes::Of(std::move(Link.RoundTrips));
-            Link.Out.AverageBudget =
-                Link.BudgetCount == 0 ? 0.0 : Link.BudgetSum / static_cast<double>(Link.BudgetCount);
+            const double Count = static_cast<double>(std::max<uint64>(Link.StateCount, 1));
+            Link.Out.AverageBudget = Link.BudgetSum / Count;
+            Link.Out.AverageJitterMs = Link.JitterSumNs / Count * 1e-6;
             Result.Links.push_back(std::move(Link.Out));
+        }
+        return Result;
+    }
+
+    StringView ToString(const ProfileNetPacket::Fate t_Fate)
+    {
+        switch (t_Fate)
+        {
+        case ProfileNetPacket::Fate::Delivered:
+            return "delivered";
+        case ProfileNetPacket::Fate::Lost:
+            return "lost";
+        case ProfileNetPacket::Fate::Read:
+            return "read";
+        case ProfileNetPacket::Fate::Refused:
+            return "refused";
+        case ProfileNetPacket::Fate::Unknown:
+            break;
+        }
+        return "unknown";
+    }
+
+    std::vector<ProfileNetPacket>
+    ProfileNetPackets(const ProfileCapture& t_Capture, const uint32 t_Link, const int64 t_FromNs, const int64 t_ToNs)
+    {
+        using Fate = ProfileNetPacket::Fate;
+        struct Known
+        {
+            std::vector<ProfileNetPacket::Part> Parts;
+            int64 FateNs = 0;
+            Fate Result = Fate::Unknown;
+        };
+        // What is known by the number of a packet can be earlier or later than the packet, and from another thread
+        std::unordered_map<PacketKey, Known, PacketKeyHash> Written;
+        std::unordered_map<PacketKey, Known, PacketKeyHash> Read;
+        for (const ProfileNetEvent& Each : t_Capture.Network)
+        {
+            if (!IsOf(Each, t_Link) || Each.Packet == 0)
+            {
+                continue;
+            }
+            const PacketKey Key{Each.Link, Each.Packet};
+            if (Each.Kind == Kind::StreamWritten)
+            {
+                Written[Key].Parts.push_back({t_Capture.Names[Each.Name], Each.Size, Each.Extra});
+            }
+            else if (Each.Kind == Kind::Delivered || Each.Kind == Kind::Lost)
+            {
+                Known& Packet = Written[Key];
+                Packet.Result = Each.Kind == Kind::Lost ? Fate::Lost : Fate::Delivered;
+                Packet.FateNs = Each.TimeNs;
+            }
+            else if (Each.Kind == Kind::StreamRead)
+            {
+                Known& Packet = Read[Key];
+                Packet.FateNs = Packet.Result == Fate::Unknown ? Each.TimeNs : Packet.FateNs;
+                Packet.Result = Fate::Read;
+                Packet.Parts.push_back({t_Capture.Names[Each.Name], Each.Size, 0});
+            }
+        }
+
+        std::vector<ProfileNetPacket> Result;
+        for (const ProfileNetEvent& Each : t_Capture.Network)
+        {
+            if (!IsOf(Each, t_Link) || Each.TimeNs < t_FromNs || Each.TimeNs > t_ToNs)
+            {
+                continue;
+            }
+            const String& Name = t_Capture.Names[Each.Name];
+            const uint64 Bytes = uint64{Each.Size} + Stats::UdpHeaderBytes;
+            if (Each.Kind == Kind::Refused)
+            {
+                // It has the time of its Received. Another thread can have one at the same time
+                for (auto Packet = Result.rbegin(); Packet != Result.rend() && Packet->TimeNs == Each.TimeNs; ++Packet)
+                {
+                    if (!Packet->IsSent && Packet->Number == 0 && Packet->Result == Fate::Unknown &&
+                        Packet->Link == Each.Link && Packet->Bytes == Bytes)
+                    {
+                        Packet->Result = Fate::Refused;
+                        Packet->Reason = Name;
+                        break;
+                    }
+                }
+                continue;
+            }
+            if (Each.Kind != Kind::Sent && Each.Kind != Kind::Received)
+            {
+                continue;
+            }
+            ProfileNetPacket Packet;
+            Packet.TimeNs = Each.TimeNs;
+            Packet.Number = Each.Packet;
+            Packet.Bytes = Bytes;
+            Packet.Link = Each.Link;
+            Packet.IsSent = Each.Kind == Kind::Sent;
+            Packet.Type = Name;
+            const auto& Packets = Packet.IsSent ? Written : Read;
+            if (const auto Found = Packets.find({Each.Link, Each.Packet}); Found != Packets.end())
+            {
+                Packet.Parts = Found->second.Parts;
+                Packet.Result = Found->second.Result;
+                Packet.FateNs =
+                    Packet.Result == Fate::Unknown ? 0 : std::max<int64>(Found->second.FateNs - Each.TimeNs, 0);
+            }
+            Result.push_back(std::move(Packet));
         }
         return Result;
     }

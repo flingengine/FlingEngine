@@ -75,8 +75,8 @@ For a quick look with no file, `--profile` prints a table of all scopes at exit.
 | `summary <capture>` | The numbers of a run, as tables. `--json` prints the JSON summary |
 | `frame <capture> <N>` | Every scope of frame N, on each thread and the GPU |
 | `scope <capture> <name>` | One scope: times, what is around it, and its times over the run |
-| `net <capture>` | Bandwidth, latency and CPU time of the network. `--json` for scripts |
-| `diff <a>... --vs <b>...` | Compare two builds. With the network in the captures: also KB/s, round trips and waits |
+| `net <capture>` | Bandwidth, latency and CPU time of the network. `--connection N`: of one connection. `--packets`, with `--from` and `--to` in ms: each packet. `--json` for scripts |
+| `diff <a>... --vs <b>...` | Compare two builds. With the network in the captures: also KB/s, loss, round trips, waits and CPU time |
 | `check-order <capture>` | Did the systems run in the order that the schedule declares? Exit code 0: yes, 1: no, 2: nothing to check |
 | `export <capture> <out.json>` | A trace that <https://ui.perfetto.dev> opens |
 
@@ -91,24 +91,30 @@ From code: `Profiler::SetRecordNetwork(true)` before `StartCapture`. It needs a 
 that has a `NetDriver`. The Sandbox has none yet, so its report is empty. To see a full one, run `NetCoreTests "[NetProfileExample]"`: a server with
 16 clients on localhost.
 
-It goes into the same file as the scopes, so one capture has the slow frame and the packets of that moment. What `net` shows:
+It goes into the same file as the scopes, so one capture has the slow rendered frame and the packets of that moment: `frame N` ends with the command
+that lists them. What `net` shows:
 
 | Part | What it says |
 |------|--------------|
 | `traffic` | Packets and bytes, sent and received, by packet type, and what was received and not used, with the reason. The peak of one second |
-| `what was sent` | For each stream: its share of the bandwidth, how much of it was sent again, and how much was in lost packets. Then the headers |
+| `what was sent` | For each stream: its share of the bandwidth, how much of it was sent again, how much was in lost packets, and the CPU time to write and to read it. Then the headers. Those of Fling include the padding of the handshake |
 | `round trip` | Each measured round trip, without the time that the other side kept the ack |
 | `wait to send` | From the stream that wrote into a packet until the packet left |
 | `wait to read` | From the arrival of a packet until the game read it. Most of it is the wait for the next sim frame |
-| `CPU time` | For each thread, in ms per second: the streams (write and read the data), the socket calls, and the rest |
-| `connection` | For each connection: bandwidth, loss, ping and send budget |
+| `CPU time` | For each thread, in ms per second: the streams (write and read the data), the socket calls, and the rest, which includes the cost of the recording. Threads with one name are one row (`x16`) |
+| `connection` | For each connection, for the time that it lived: bandwidth, loss, ping, jitter and send budget. Then why it ended, and how many packets had no ack at that time |
 | The last table | The same over the run, in 20 parts |
 
+- `net <capture> --packets` has one line for each packet: its time, connection, type, number and size, what each stream put in it, and what
+  became of it (delivered, lost, read by the game, or refused and why). `export` puts the same packets into the Perfetto trace, as marks on
+  a line for each connection, and the traffic, the ping and the jitter as curves.
+- To see what one player costs: `net <capture> --connection N`. It has no CPU times, because one call works for several connections.
+- Packets of the handshake have connection 0, so the connections do not add up to all of the traffic. `NetStats` leaves them out too.
 - Bytes count 28 for the IP and UDP headers of each packet, as the send budget does. Over IPv6 the real number is 48.
 - To make the traffic smaller: look at the stream with the largest share first. A large share of headers means many small packets.
   Much `again` and little `lost` means that data is sent again too early.
 - The file has no addresses of players, because people give captures to others. A connection is a number.
-- It is about 15 bytes in the file for each event, and a packet has 4 to 6. 16 clients at 60 sends per second make 400 KB per second. The cost in
+- It is about 11 bytes in the file for each event, and a packet has 4 to 6. 16 clients at 60 sends per second make 400 KB per second, for both ends together and with the scopes. The cost in
   time was smaller than the noise between two runs.
 - `ProfilerBackend::RecordNetwork` and `Profiling/NetProfile.h` are what NetCore calls. A scope counts as CPU time of the network when its name starts
   with `Net`.

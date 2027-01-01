@@ -76,6 +76,10 @@ namespace Fling
                     return Events(t_In);
                 case BlockType::End:
                     m_Out.DurationNs = static_cast<int64>(t_In.Var());
+                    if (!IsTime(m_Out.DurationNs))
+                    {
+                        return false;
+                    }
                     m_Out.RefusedNames = t_In.Var();
                     m_Out.Complete = true;
                     break;
@@ -117,6 +121,25 @@ namespace Fling
                 return &m_Out.Threads[t_Index];
             }
 
+            /** Times of more than a year are damage, and could overflow in the sums. */
+            static bool IsTime(const int64 t_Ns)
+            {
+                constexpr int64 MaxNs = int64{1} << 55;
+                return t_Ns >= -MaxNs && t_Ns <= MaxNs;
+            }
+
+            /** The times in a block are steps from the one before. */
+            static bool AddStep(Reader& t_In, int64& t_TimeNs)
+            {
+                const int64 StepNs = t_In.SignedVar();
+                if (!IsTime(StepNs))
+                {
+                    return false;
+                }
+                t_TimeNs += StepNs;
+                return IsTime(t_TimeNs);
+            }
+
             bool Events(Reader& t_In)
             {
                 const uint64 Index = t_In.Var();
@@ -131,7 +154,10 @@ namespace Fling
                     const uint8 Tag = t_In.Byte();
                     const EventKind Kind = static_cast<EventKind>(Tag & KindMask);
                     const uint32 Name = static_cast<uint32>(std::min<uint64>(t_In.Var(), 0xFFFFFFFFu));
-                    TimeNs += t_In.SignedVar();
+                    if (!AddStep(t_In, TimeNs))
+                    {
+                        return false;
+                    }
                     m_LastNs = std::max(m_LastNs, TimeNs);
                     if (Kind == EventKind::Counter)
                     {
@@ -146,6 +172,10 @@ namespace Fling
                     Each.StartNs = TimeNs;
                     Each.Name = Name;
                     Each.DurationNs = static_cast<int64>(t_In.Var());
+                    if (!IsTime(Each.DurationNs))
+                    {
+                        return false;
+                    }
                     Each.Depth = static_cast<uint32>(t_In.Var());
                     Each.Number = (Tag & HasNumber) != 0 ? t_In.Var() : 0;
                     if ((Tag & HasMemory) != 0)
@@ -170,14 +200,17 @@ namespace Fling
                     ProfileNetEvent Each;
                     Each.Kind = static_cast<ProfileNetKind>(t_In.Byte());
                     Each.Link = static_cast<uint32>(t_In.Var());
-                    TimeNs += t_In.SignedVar();
+                    if (!AddStep(t_In, TimeNs))
+                    {
+                        return false;
+                    }
                     Each.TimeNs = TimeNs;
                     Each.Name = static_cast<uint32>(std::min<uint64>(t_In.Var(), 0xFFFFFFFFu));
                     Each.Packet = t_In.Var();
                     Each.Size = static_cast<uint32>(t_In.Var());
                     Each.Extra = t_In.Var();
                     m_LastNs = std::max(m_LastNs, TimeNs);
-                    if (Each.Kind <= ProfileNetKind::State)
+                    if (Each.Kind <= ProfileNetKind::Ended)
                     {
                         m_Out.Network.push_back(Each);
                     }

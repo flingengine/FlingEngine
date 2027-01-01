@@ -169,6 +169,68 @@ TEST_CASE("A profile capture says why a packet was not used", "[NetCore][NetProf
     CHECK(Net.Refused.contains("UnknownConnection"));
 }
 
+TEST_CASE("A profile capture says why a connection ended", "[NetCore][NetProfile]")
+{
+    NetCapture File("net_ended");
+    NetWorld World;
+    NetDriverDesc Desc;
+    Desc.Streams.push_back(MessageStream::Describe("Messages", {NetChannelMode::ReliableOrdered}));
+    Node& Server = World.AddServer(Desc);
+    Node& Client = World.Add(Desc);
+    const auto Connection = Client.Driver->Connect(World.ServerEndpoint());
+    World.Run(1000);
+    REQUIRE(Connection->IsOpen());
+    REQUIRE(static_cast<MessageStream&>(Connection->Stream(0)).Send(0, std::vector<uint8>(20)));
+    const auto Cut = [](std::vector<uint8>&)
+    {
+        return false;
+    };
+    Server.Cable->OnSend = Cut;
+    Client.Cable->OnSend = Cut;
+    World.Run(15'000);
+    REQUIRE(Connection->DisconnectReason() == NetDisconnectReason::TimedOut);
+    const ProfileNetStats Net = ProfileNetwork(File.Load());
+    REQUIRE(Net.Links.size() == 2);
+    for (const ProfileNetStats::Link& Link : Net.Links)
+    {
+        CHECK(Link.EndedFor == "TimedOut");
+        CHECK(Link.Unanswered > 10);
+        CHECK(Link.Seconds < 15.0);
+    }
+}
+
+TEST_CASE("A profile capture says why a handshake was refused", "[NetCore][NetProfile]")
+{
+    NetCapture File("net_handshake");
+    NetWorld World;
+    World.AddServer({});
+    Node& Client = World.Add({});
+    Client.Cable->OnSend = [](std::vector<uint8>& t_Bytes)
+    {
+        // The size is wrong, and then the cookie
+        if (t_Bytes[0] == static_cast<uint8>(NetPacketType::ConnectRequest))
+        {
+            static uint32 s_Count = 0;
+            t_Bytes.resize(++s_Count == 1 ? 50 : t_Bytes.size());
+        }
+        else if (t_Bytes[0] == static_cast<uint8>(NetPacketType::ChallengeResponse))
+        {
+            t_Bytes[15] ^= 1;
+        }
+        return true;
+    };
+    Client.Driver->Connect(World.ServerEndpoint());
+    World.Run(2000);
+    const ProfileCapture Capture = File.Load();
+    const ProfileNetStats Net = ProfileNetwork(Capture);
+    REQUIRE(Net.Refused.contains("Malformed"));
+    CHECK(Net.Refused.at("Malformed").Packets == 1);
+    CHECK(Net.Refused.contains("BadCookie"));
+    const auto Packets = ProfileNetPackets(Capture, 0, 0, Capture.DurationNs);
+    CHECK(std::ranges::count(Packets, "BadCookie", &ProfileNetPacket::Reason) ==
+          static_cast<std::ptrdiff_t>(Net.Refused.at("BadCookie").Packets));
+}
+
 TEST_CASE("A capture without the network has no scope for each packet", "[NetCore][NetProfile]")
 {
     const String Path = PathToUtf8(std::filesystem::temp_directory_path() / "fling_net_off.flingprof");
@@ -190,6 +252,9 @@ TEST_CASE("A capture without the network has no scope for each packet", "[NetCor
     std::filesystem::remove(PathFromUtf8(Path), Ignored);
     CHECK_FALSE(Capture.HasNetwork);
     CHECK(Capture.Find("Net.Write Quiet").empty());
+    CHECK(Capture.Find("Net.SocketSend").empty());
+    CHECK(Capture.Find("Net.SocketReceive").empty());
+    CHECK(Capture.Find("Net.SocketWake").empty());
     CHECK_FALSE(Capture.Find("NetHost.Pump").empty());
 }
 
