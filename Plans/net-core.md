@@ -590,7 +590,7 @@ public:
 - Certificates are always checked, and TLS is 1.2 or newer. There is no option to turn it off. CTest checks that an unknown signer is refused. That a good certificate is accepted, and that one for another host is refused, needs a signer that the system trusts, so those two are checked by hand: after a change of the library or its options, run the hidden test `[.HttpCertificate]` with `FLING_TEST_HTTPS_URL` set to such a server.
 - `http` is only for `localhost` and loopback addresses, and those never go through a proxy. For other hosts the proxy settings of the system are used.
 - A redirect is not followed: the caller gets the 3xx answer. A redirect could send a token to another host. There are no cookies and no automatic log in.
-- The URL is checked by our own strict parser, and the library gets a URL made from the parts. So no library can read it in another way than we did.
+- The URL is checked by our own strict parser, and the library gets a URL made from the parts. So no library can read it in another way than we did. A path with a `.` or `..` part is refused, because WinHTTP would ask for another path and libcurl would not.
 - A body is given as the server sent it. Compression is not asked for and not undone.
 - A request can have been done by the server also when the answer is an error, or after `Cancel`. The client never sends one again by itself. Libraries do that when a connection that was used before turns out to be closed, so each request has a connection of its own. That costs a TLS handshake for each, which is fine for the few requests of a game.
 - The timeout is for the whole request, by `PlatformTime`, and it also runs while the request waits for its turn.

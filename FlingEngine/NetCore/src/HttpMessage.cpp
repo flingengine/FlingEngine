@@ -71,6 +71,29 @@ namespace Fling
             return Result;
         }
 
+        /** True when a part of the path is "." or "..", also when it is escaped. */
+        bool HasDotSegment(const StringView t_Target)
+        {
+            StringView Path = t_Target.substr(0, t_Target.find('?'));
+            while (!Path.empty())
+            {
+                Path.remove_prefix(1);
+                StringView Segment = Path.substr(0, Path.find('/'));
+                Path.remove_prefix(Segment.size());
+                uint32 Dots = 0;
+                while (!Segment.empty() && (Segment.front() == '.' || IsSameHttpName(Segment.substr(0, 3), "%2e")))
+                {
+                    Segment.remove_prefix(Segment.front() == '.' ? 1 : 3);
+                    ++Dots;
+                }
+                if (Segment.empty() && (Dots == 1 || Dots == 2))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /** All of t_Text must be digits. */
         template <typename T>
         std::optional<T> ParseNumber(const StringView t_Text)
@@ -119,7 +142,8 @@ namespace Fling
         {
             return Refuse("the URL is too long");
         }
-        if (!std::ranges::all_of(t_Url, [](const char t_Char) { return t_Char > ' ' && t_Char <= '~'; }))
+        if (!std::ranges::all_of(t_Url,
+                                 [](const char t_Char) { return t_Char > ' ' && t_Char <= '~' && t_Char != '\\'; }))
         {
             return Refuse("the URL has a character that must be escaped");
         }
@@ -150,6 +174,11 @@ namespace Fling
             Url.Target = "/";
         }
         Url.Target += Target;
+        // WinHTTP asks for another path then, and libcurl does not
+        if (HasDotSegment(Url.Target))
+        {
+            return Refuse("the path of the URL has a \".\" or \"..\"");
+        }
 
         StringView Host;
         StringView AfterHost;

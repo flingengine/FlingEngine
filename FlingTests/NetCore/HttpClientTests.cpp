@@ -146,7 +146,7 @@ TEST_CASE("HTTP: a request and its answer", "[NetCore][Http]")
     SECTION("Get")
     {
         HttpRequest Request;
-        Request.Url = Test.Server.Url("/a/../b%20c?d=1&e=%2F");
+        Request.Url = Test.Server.Url("/a/b%20c?d=1&e=%2F");
         Request.Headers = {{"X-Token", "a: b;c"}, {"Accept", "text/plain"}};
         const HttpResponse Response = Ask(Client, Request);
         CHECK(Response.Error == HttpError::None);
@@ -161,7 +161,7 @@ TEST_CASE("HTTP: a request and its answer", "[NetCore][Http]")
 
         // Not changed on the way, and nothing that we did not ask for
         const std::multiset<String> Lines = LinesOf(Test.Request);
-        CHECK(Lines.contains("GET /a/../b%20c?d=1&e=%2F HTTP/1.1"));
+        CHECK(Lines.contains("GET /a/b%20c?d=1&e=%2F HTTP/1.1"));
         CHECK(Lines.contains("Host: 127.0.0.1:" + std::to_string(Test.Server.Port())));
         CHECK(Lines.contains("X-Token: a: b;c"));
         CHECK(Lines.contains("Accept: text/plain"));
@@ -253,8 +253,8 @@ TEST_CASE("HTTP: answers of each kind", "[NetCore][Http]")
              200,
              "abc"},
         Case{"head", "HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n", HttpError::None, 200, "", HttpMethod::Head},
-        Case{"a status line after the body is not the status",
-             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nHTTP/1.1 404 x: y\r\n\r\n",
+        Case{"a header after the body is not the status",
+             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nX-Status: HTTP/1.1 404 x\r\n\r\n",
              HttpError::None,
              200,
              ""},
@@ -276,6 +276,49 @@ TEST_CASE("HTTP: answers of each kind", "[NetCore][Http]")
         REQUIRE(Response.FindHeader("Location") != nullptr);
         CHECK(*Response.FindHeader("Location") == "http://127.0.0.1:1/");
     }
+}
+
+TEST_CASE("HTTP: a status line after the body is not the status", "[NetCore][Http]")
+{
+    // That line is not a valid header. WinHTTP refuses the answer, and libcurl ignores the line
+    FixedServer Test("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nHTTP/1.1 404 x: y\r\n\r\n");
+    HttpClient Client;
+    HttpRequest Request;
+    Request.Url = Test.Server.Url("/");
+    const HttpResponse Response = Ask(Client, Request);
+    INFO(Response.ErrorText);
+    if (Response.Error == HttpError::None)
+    {
+        CHECK(Response.Status == 200);
+        CHECK(Response.Body.empty());
+    }
+    else
+    {
+        CHECK(Response.Error == HttpError::Failed);
+    }
+}
+
+TEST_CASE("HTTP: the server gets the path as it was given", "[NetCore][Http]")
+{
+    const String Target = GENERATE(as<String>{},
+                                   "/a//b",
+                                   "//a",
+                                   "/a/",
+                                   "/a%2Fb%2fc",
+                                   "/%41",
+                                   "/a%2e",
+                                   "/.a/..b/c../...",
+                                   "/a;b=c,d:e@f!$&'()*+~",
+                                   "/a?",
+                                   "/a??b",
+                                   "/a?b=/../c/./d",
+                                   "/a?b=%2e%2E%20+");
+    FixedServer Test("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+    HttpClient Client;
+    HttpRequest Request;
+    Request.Url = Test.Server.Url(Target);
+    CHECK(Ask(Client, Request).Status == 200);
+    CHECK(Test.Request.substr(0, Test.Request.find("\r\n")) == "GET " + Target + " HTTP/1.1");
 }
 
 // WinHTTP of Wine gives error 12152: it reads the first answer while it still sends
@@ -670,6 +713,14 @@ TEST_CASE("HTTP: a request that breaks a rule is not sent", "[NetCore][Http]")
                                          "http://[127.0.0.1]:" + Port + "/",
                                          Local + String("/#part"),
                                          Local + String("/a b"),
+                                         Local + String("/a\\b"),
+                                         // Libraries do not agree on what to ask for here
+                                         Local + String("/a/../b"),
+                                         Local + String("/a/./b"),
+                                         Local + String("/.."),
+                                         Local + String("/a/."),
+                                         Local + String("/a/%2e%2E/b"),
+                                         Local + String("/a/.%2e?b"),
                                          Local + String("/a\r\nX-Bad: 1"),
                                          Local + String("/\xC3\xA4"),
                                          Local + String(StringView("/\0", 2)),

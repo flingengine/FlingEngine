@@ -32,7 +32,8 @@ namespace Fling
 
         /**
          * "https://host:port/path?query", already escaped. "http" is only for this machine: localhost or a loopback
-         * address. No user name, no password and no fragment.
+         * address. No user name, no password, no fragment, and no "." or ".." in the path. The server gets the path and
+         * the query as they are here.
          */
         String Url;
 
