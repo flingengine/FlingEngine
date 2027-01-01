@@ -106,6 +106,7 @@ the product of two parts:
 | --- | --- | --- |
 | The user, Master | `RunControls::SetMasterVolume(0.5f)`, from the main thread | At run time |
 | | The "Master volume" slider in the editor's GPU Options window | At run time |
+| | `fling volume 0.5` ([`remote-control.md`](remote-control.md)) | At run time |
 | | `--volume 0.5`, or `[Audio] MasterVolume` | At start |
 | The user, the other buses | `[Audio] MusicVolume`, `EffectsVolume`, `UiVolume` | At start |
 | Gameplay, each bus | The singleton `AudioVolume` (`Write<AudioVolume>`) | At run time, from a fixed system |

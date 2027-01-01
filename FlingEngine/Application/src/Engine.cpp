@@ -1,4 +1,5 @@
 #include "AudioComponents.h"
+#include "AudioDevTool.h"
 #include "DefaultPhysicsProvider.h"
 #include "Ecs/RegisterEngine.h"
 #include "Engine.h"
@@ -434,6 +435,10 @@ namespace Fling
         RegisterGraphics(m_World->GetModules());
         RegisterPhysics(m_World->GetModules());
         RegisterAudioGame(m_World->GetModules());
+#if WITH_DEV_TOOLS
+        m_World->GetModules().DevTool(
+            [this]() { return std::make_unique<AudioDevTool>([this]() { return m_Controls.get(); }); });
+#endif
 
         // The game can bring its own physics provider. If it does not, use the one
         // that this build compiled (FLING_PHYSICS_PROVIDER).

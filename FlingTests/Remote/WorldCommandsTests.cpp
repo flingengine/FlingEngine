@@ -407,7 +407,8 @@ TEST_CASE("Remote world: the lists of the assets and of the log", "[remote]")
     REQUIRE(Levels.Value.GetInt("total") == 1);
     REQUIRE(Levels.Value.Get("assets").At(0).GetString("path") == "Levels/EmptyLevel.json");
     REQUIRE(Remote.Call("assets", R"({"type":"mesh","limit":1})").Value.Get("assets").Size() == 1);
-    REQUIRE_THAT(Remote.ErrorOf("assets", R"({"type":"sound"})"), ContainsSubstring("mesh, material"));
+    REQUIRE(Remote.Call("assets", R"({"type":"sound","name":"DemoPing"})").Value.GetUInt64("total", 0) == 1);
+    REQUIRE_THAT(Remote.ErrorOf("assets", R"({"type":"shader"})"), ContainsSubstring("mesh, material"));
 
     const uint64 Last = Remote.Call("log").Value.GetUInt64("next");
     Logger::GetCurrentConsole()->set_level(spdlog::level::info);
