@@ -4,6 +4,7 @@
 #include "NetDriverTestUtils.h"
 #include "NetPacket.h"
 #include "NetSendBudget.h"
+#include "Platform.h"
 #include "SimulatedTransport.h"
 #include "UdpTransport.h"
 
@@ -13,6 +14,7 @@
 #include <deque>
 #include <limits>
 #include <thread>
+#include <vector>
 
 // What an adversarial review of the module found: each test failed before the fix.
 
@@ -665,7 +667,12 @@ TEST_CASE("The goodbye goes through the simulated network", "[NetCore][NetRobust
 TEST_CASE("A server answers from the address that the client asked", "[NetCore][NetRobustness]")
 {
     // The server listens on all addresses. All of 127.0.0.0/8 is this machine, so this is a machine with two addresses
-    for (const IpAddress& Address : {IpAddress::FromV4(127, 0, 0, 1), IpAddress::FromV4(127, 0, 0, 2)})
+    std::vector<IpAddress> Addresses = {IpAddress::FromV4(127, 0, 0, 1)};
+#if !FLING_WINDOWS
+    // Windows sends only from an address that an adapter has, and this is none
+    Addresses.push_back(IpAddress::FromV4(127, 0, 0, 2));
+#endif
+    for (const IpAddress& Address : Addresses)
     {
         CAPTURE(Address.ToString());
         String Error;

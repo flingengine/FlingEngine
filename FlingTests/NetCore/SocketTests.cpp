@@ -772,11 +772,22 @@ TEST_CASE("A datagram knows the address of this machine that it came to", "[NetC
     REQUIRE(Everywhere->Receive({&Arrived, 1}, Result) == 1);
     CHECK(Arrived.Local == Second);
 
-    // The other way, from an address that the OS would not pick
-    const Datagram Answer{Client->LocalEndpoint(), Bytes, Second};
+#if FLING_WINDOWS
+    // Windows receives on all of 127.0.0.0/8, but sends only from an address that an adapter has. That it refuses this
+    // one shows that it gets the address. Wine ignores the address, so this fails there
+    const Datagram Refused{Client->LocalEndpoint(), Bytes, Second};
+    CHECK(Everywhere->Send({&Refused, 1}, Result) == 0);
+    CHECK(Result == SocketResult::Unreachable);
+    const IpAddress From = IpAddress::FromV4(127, 0, 0, 1);
+#else
+    // An address that the OS would not pick
+    const IpAddress From = Second;
+#endif
+    // The other way
+    const Datagram Answer{Client->LocalEndpoint(), Bytes, From};
     REQUIRE(Everywhere->Send({&Answer, 1}, Result) == 1);
     REQUIRE(Client->Wait(Patience));
     Datagram Back{{}, Buffer};
     REQUIRE(Client->Receive({&Back, 1}, Result) == 1);
-    CHECK(Back.Remote == Question.Remote);
+    CHECK(Back.Remote == NetEndpoint{From, Everywhere->LocalEndpoint().Port});
 }
