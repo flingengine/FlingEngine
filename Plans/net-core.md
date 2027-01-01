@@ -1,6 +1,6 @@
 # NetCore plan: sockets, packets, streams, serializer
 
-Status: C1 (sockets and transports) and C2 (bits and the serializer) are done. C3 and C4 are not. Overview, module graph and order of work: [`networking.md`](networking.md). The gameplay side:
+Status: C1 (sockets and transports), C2 (bits and the serializer) and C3 (the protocol and streams) are done. C4 is not. Overview, module graph and order of work: [`networking.md`](networking.md). The gameplay side:
 [`net-game.md`](net-game.md).
 
 `NetCore` moves bytes between machines. It depends on Core only. It does not know what an entity, a
@@ -24,10 +24,11 @@ Files, as in the other modules:
 FlingEngine/NetCore/
   CMakeLists.txt        fling_add_module(NetCore PUBLIC_DEPS Core)
   inc/                  IpAddress.h, NetEndpoint.h, UdpSocket.h, TcpSocket.h, TcpListener.h,
-                        NetTransport.h, NetDriver.h, NetConnection.h,
-                        NetStream.h, BitWriter.h, BitReader.h, Quantize.h, NetNameTable.h, NetSerializer.h,
+                        NetTransport.h, NetDriver.h, NetConnection.h, NetSettings.h, NetPacket.h, NetAcks.h,
+                        NetSendBudget.h, NetStream.h, MessageStream.h, BulkStream.h, BitWriter.h, BitReader.h, Quantize.h, NetNameTable.h, NetSerializer.h,
                         HttpClient.h, ...
-  src/Platform/         SocketWindows.cpp, SocketPosix.cpp, HttpWinHttp.cpp, HttpCurl.cpp
+  src/                  NetHost (the part of NetDriver on the net thread)
+  src/Platform/         OsRandomWindows.cpp, OsRandomPosix.cpp, SocketWindows.cpp, SocketPosix.cpp, HttpWinHttp.cpp, HttpCurl.cpp
 ```
 
 ## 2. Platform layer
@@ -142,8 +143,8 @@ asks.
  send <- packet  <- write requests             <---- NetSession fills the streams
 ```
 
-- The two directions are `ThreadQueue`s. Packet memory comes from a fixed pool per connection, so a flood cannot use
-  more than its share, and a steady run does not allocate.
+- The two directions are `ThreadQueue`s. Packet memory comes from a pool per connection, of at most 256 packets each way, so a flood cannot use
+  more than its share. The buffers go back and forth, so a steady run does not allocate packet memory.
 - **A packet is acked only after it is in the queue to the tick thread.** If the pool is full, because the tick thread
   hangs, the net thread drops the packet **before** it records the sequence. The sender then sees a loss, which is true. An ack for data that
   nobody read would lose it for good.
@@ -152,13 +153,15 @@ asks.
   see `PacketId`. Heartbeats have a sequence and no `PacketId`. A packet that was filled and then never sent is reported as `OnLost`, or its
   streams would wait for it forever.
 - The net thread owns the send budget. It tells the tick thread how many bytes it may fill, and the tick thread
-  fills no more than that.
+  fills no more than that. This number, the stats and two flags are not events: both threads see them in one small struct per connection, because only the newest value counts.
 - `NetConnection` on the tick thread is a copy that is updated when the events are taken. No lock, and it does not change in the
   middle of a sim frame.
 - Stream `Write`, `Read` and delivery calls run on the **tick thread**, so gameplay streams need no lock. The net thread hands
   over packets that are already checked, and lists of delivered and lost packets.
-- **Tests and `--exec direct` have no net thread.** They call `NetDriver::Pump(nowNs)`, which does the same work on the
-  caller's thread. All time comes from `PlatformTime`, never from the OS directly.
+- **Tests and `--exec direct` have no net thread.** They call `NetDriver::Pump()`, which does the same work on the
+  caller's thread. All time comes from `PlatformTime`, never from the OS directly. `Pump` takes no time of its own, because
+  `SimulatedTransport` reads the same clock, and two times could disagree.
+- The tick thread calls `NetDriver::Receive` before a sim frame, and `NetDriver::Send` after it.
 
 ## 4. The packet protocol
 
@@ -206,12 +209,17 @@ its sizes then.
                                                <---  Accepted: connectionId, session facts
 ```
 
-- **The cookie** is a keyed hash (SipHash) of the client's address and the time, with a key that the server makes at
-  start. So the server can check it without keeping it.
+- **The nonce.** The client puts a random number of 64 bits in its request, and each answer has it. So nobody who does not see the packets can
+  answer for the server, and the server knows a repeated answer from a new try.
+- **The cookie** is a keyed hash (SipHash) of the client's address, its nonce and the time, with a key that the server makes at
+  start. So the server can check it without keeping it. It is good for 10 s. The nonce of a connection that ended is kept for as long, so a late copy
+  does not open a new one.
 - **The server keeps no memory** for a client until the cookie comes back. So a flood of requests with false
   addresses cannot fill the table.
-- **No amplification.** `ConnectRequest` must be padded to the full 1200 bytes, and every answer is smaller.
-- Requests are rate limited per address prefix, and one address can have only so many connections (a setting).
+- **No amplification.** `ConnectRequest` and `ChallengeResponse` must be padded to the full 1200 bytes, and every answer is smaller.
+- Requests are rate limited per address prefix (20 per second, in a table of fixed size), and one address can have only so many connections (a setting).
+- **A client that starts again** on the same address and port makes its old connection end on the server. So one driver has at most one connection to one server.
+- A host name can have several addresses. The requests go to them in turn, and the first one that answers is taken.
 - **`Accepted` can be lost.** The client then sends `ChallengeResponse` again, and the server answers with the same `Accepted`. It does not
   make a second connection.
 - The **schema hash** covers the protocol version, the registered streams, and whatever the user of NetCore adds
@@ -266,8 +274,9 @@ public:
 };
 ```
 
-- A change of status is also a `NetEvent` in the queue to the tick thread, so nothing is missed between two looks.
-- `Disconnect` is sent three times, because nobody answers it. If all are lost, the other side times out.
+- A change of status is also a `NetEvent`, so nothing is missed between two looks.
+- `Disconnect` changes nothing until the next `NetDriver::Receive`, like every other change.
+- `Disconnect` is sent three times, 50 ms apart, because nobody answers it. When the program ends, all three go at once. If all are lost, the other side times out.
 
 ### Heartbeat and timeouts
 
@@ -287,8 +296,11 @@ public:
 | `TimeoutMs` | 10000 | Nothing arrived for this long: `Disconnected`, `TimedOut` |
 | `ConnectRetryMs` | 250 | The handshake packet is sent again |
 | `ConnectTimeoutMs` | 5000 | `Disconnected`, `NoAnswer` |
+| `StartBytesPerSecond`, `MinBytesPerSecond`, `MaxBytesPerSecond` | 32768, 8192, 262144 | The send budget (section 6) |
 
-`--net-timeout 0` turns the timeouts off, so a breakpoint does not end the connection.
+NetCore cannot see the config file, which is in Resources. So these are the struct `NetSettings`, and the code that makes the driver (NetGame) reads the file.
+
+`--net-timeout 0` turns both timeouts off, so a breakpoint does not end the connection. Another number sets `TimeoutMs`.
 
 ### Ping
 
@@ -303,7 +315,7 @@ Ping is the round trip time. It needs no packet of its own: each ack gives a sam
 - A sample is taken only when the packet named by `ack` itself is acked for the first time, because `ackDelay` is about that
   packet. One that is only in `ackBits` gives no sample. Times are from `PlatformTime`, taken on the net thread. So the rate of the sim
   frames and the rendered frames is not in the number.
-- `NetStats` has `PingMs`, `JitterMs`, the lowest ping of the last 10 s, the loss in percent, and the bytes and packets
+- `NetStats` has `PingMs`, `JitterMs`, the lowest ping of the last 10 to 15 s, the loss in percent, and the bytes and packets
   per second each way.
 - The server measures its own ping to each client. `ackDelay` is the one number in it that the client says. A client that says too much
   gets a ping that is too low. A client that holds its acks back and says too little gets one that is too **high**. So a rule of the game that trusts the ping
@@ -320,7 +332,8 @@ enum class StreamWriteResult : uint8
 {
     NoData,     // Nothing written. The other side does not hear of this stream
     Done,       // Wrote all it wants to in this packet
-    HasMore,    // Has more, if the budget allows another packet
+    HasMore,    // Has more, if the budget allows another packet. Also when nothing fitted into this one
+    Failed,     // The other side takes nothing. The connection ends with TimedOut
 };
 
 /** One kind of data on a connection. All calls are on the tick thread. */
@@ -329,11 +342,11 @@ class NetStream
 public:
     virtual ~NetStream() = default;
 
-    /** Write into the space that is left. Remember under t_Packet what was written. */
-    virtual StreamWriteResult Write(BitWriter& t_Out, PacketId t_Packet) = 0;
+    /** Write into the space that is left. Remember under t_Info.Packet what was written. t_Info also has the time and the ping. */
+    virtual StreamWriteResult Write(BitWriter& t_Out, const NetWriteInfo& t_Info) = 0;
 
-    /** Read what the other side's Write made. False: the data is bad, and the connection closes. */
-    virtual bool Read(BitReader& t_In, PacketId t_Packet) = 0;
+    /** Read what the other side's Write made. False: the data is bad, and the connection closes. A newer packet has a higher sequence. */
+    virtual bool Read(BitReader& t_In, uint64 t_Sequence) = 0;
 
     /** Exactly one of these comes for each packet that Write put data in, as soon as it is known. Not in packet order. */
     virtual void OnDelivered(PacketId t_Packet) = 0;
@@ -341,11 +354,19 @@ public:
 };
 ```
 
-Each section in a packet is `streamId` (u8), `bitCount`, then the bits. The reader gives a stream only its own bits. A
-stream that reads past them fails and cannot damage another stream.
+Each section in a packet is `streamId` (u8), `bitCount` (14 bits), then the bits. The reader gives a stream only its own bits. A
+stream that reads past them, or leaves some, fails and cannot damage another stream. A stream writes into a buffer of its own, which is
+then copied into the packet. So it cannot touch or rewind the part of another one, and the count is known before the bits.
+
+A stream gets the plain `BitWriter`. One that sends names makes its own `NetWriter` with its own name table, because only the stream
+knows whether the other side reads everything in a packet (section 7).
 
 Streams write in the order that they are registered, so the first one never starves. The list is fixed before the
-handshake and is part of the schema hash.
+handshake and is part of the schema hash. Each has a budget class:
+
+- `Always`: one packet in each `Send`, also with no budget. Commands.
+- `Normal`: while there is budget.
+- `Spare`: only while more than half of the saved budget is left, so that a large payload takes nothing from the next sim frame.
 
 | Stream | Module | When a packet is lost |
 | --- | --- | --- |
@@ -369,11 +390,15 @@ same. We do not copy its RPCs: a request is a queue component, or a message.
 | `ReliableUnordered` | Independent events |
 | `Unreliable` | Cosmetic events. Newest wins, old ones are dropped |
 
-- Each message has a 16-bit id. The sender keeps a message until a packet that had it is acked, and puts it in a new
-  packet after about 1.25 round trips.
-- At most 256 unacked messages per channel. The receiver holds the same number, so the sender can never send one
-  that the receiver has no place for. A full channel that stays full closes the connection.
-- A message that does not fit in one packet is split. The limit is 16 KiB. Larger data uses `BulkStream`.
+- Each message has a 16-bit id. The sender keeps a message until a packet that had it is acked. It goes again at once when its packet is reported as lost, or
+  after 1.25 round trips and 100 ms. The 100 ms are for the ack, which waits for the next packet of the other side: without them, every message would go twice on a fast network.
+- At most 256 unacked messages per channel, and 256 KiB. The receiver holds the same, so the sender can never send one
+  that the receiver has no place for. When a channel is full, `MessageStream::Send` returns false. One that stays full for `TimeoutMs`, with nothing of it arriving, closes the connection (`TimedOut`).
+- A message of more than 256 bytes is split into pieces of 256 bytes. So it also goes on when the streams before it leave only a small space. The limit is 16 KiB. Larger data uses `BulkStream`.
+- Names in a message are sent as their hash, because a message can wait behind a lost one (section 7).
+
+`BulkStream` sends one payload after the other, in blocks of 512 bytes, with at most 1024 blocks on their way. The receiver allocates for the blocks that arrive, not for the
+size that the packet says. The largest payload is 16 MiB, or what the game sets.
 
 So we have ordering in three places, and only where it is needed: packets by sequence, messages by channel, and game
 data by sim frame number.
@@ -381,11 +406,11 @@ data by sim frame number.
 ## 6. Send rate and congestion
 
 - Each connection has a budget in bytes per second (a token bucket). Streams stop when it is empty.
-- It starts at 32 KiB/s, grows slowly while packets arrive, and drops by a third when loss goes over a limit or the round
-  trip time rises well over its minimum. Limits are set per server.
-- Commands and acks are always sent. If a connection gets nothing through for a second, it sends only those (a circuit
+- It starts at 32 KiB/s, grows slowly while packets arrive, and drops by a third when loss goes over 10% or the round
+  trip time is twice its minimum and 50 ms more. It changes at most once per round trip, grows by one packet, and only while it is used. Limits are set per driver.
+- Commands and acks are always sent. If a connection gets nothing through for a second, or three round trips, it sends only those (a circuit
   breaker, as RFC 8085 asks of UDP applications).
-- `NetStats` (section 4) also has the bytes per stream. The numbers go to `FLING_PROFILE_COUNTER` and later to an editor window.
+- `NetConnection::StreamStats` has the bits of each stream. The sums of all connections go to `FLING_PROFILE_COUNTER` (its names are fixed in the code, so there is none per stream), and later to an editor window.
 
 ## 7. Bits and the serializer
 

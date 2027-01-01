@@ -41,6 +41,21 @@ namespace Fling
         }
     }
 
+    void BitWriter::Append(const BitWriter& t_Other)
+    {
+        if (t_Other.HasOverflowed() || t_Other.BitCount() > BitsLeft())
+        {
+            m_Overflowed = true;
+            return;
+        }
+        const std::size_t WholeBytes = t_Other.BitCount() / 8;
+        Bytes(t_Other.m_Buffer.first(WholeBytes));
+        if (const uint32 Rest = static_cast<uint32>(t_Other.BitCount() % 8); Rest != 0)
+        {
+            Bits(t_Other.m_Buffer[WholeBytes], Rest);
+        }
+    }
+
     void BitWriter::Rewind(const std::size_t t_BitCount)
     {
         if (t_BitCount > m_Position)

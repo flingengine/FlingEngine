@@ -24,7 +24,7 @@ touching CMake targets or cross-folder includes.
   `WITH_IMGUI`, `WITH_EDITOR`, `WITH_CRASH_HANDLER`, and `FLING_SHIPPING` are PUBLIC definitions on
   Core, so every target sees them.
 - `FlingEngine/NetCore`: the `NetCore` module (depends on Core only): IP addresses,
-  UDP and TCP sockets, host lookup, transports and the serializer. It does not know what an entity, a component
+  UDP and TCP sockets, host lookup, transports, the serializer, connections (`NetDriver`) and streams. It does not know what an entity, a component
   or a sim frame is. Only `.cpp` files in `src/Platform/` include OS headers. It is built only with
   `FLING_WITH_NETWORKING=ON`, and it is not in `Fling::GameStack`. See
   [`Plans/net-core.md`](../Plans/net-core.md).

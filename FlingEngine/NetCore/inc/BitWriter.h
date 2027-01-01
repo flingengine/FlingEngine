@@ -24,6 +24,9 @@ namespace Fling
         /** Writes whole bytes. They do not have to start at a byte of the buffer. */
         void Bytes(std::span<const uint8> t_Bytes);
 
+        /** Copies all that another writer has written. It must have no error. */
+        void Append(const BitWriter& t_Other);
+
         /**
          * Goes back to an earlier BitCount. What was written after it is gone, and so is the error. Use it to take out
          * something that did not fit. After a NetWriter wrote here, use NetWriter::Rewind: it also takes back the ids
