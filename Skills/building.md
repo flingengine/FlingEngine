@@ -114,6 +114,7 @@ link errors before CI does:
 ./scripts/build-windows-local.sh --accept-license   # first run: builds the image
 ./scripts/build-windows-local.sh                    # Debug, MSVC 2026
 ./scripts/build-windows-local.sh --toolset 2022 --config Release --test
+./scripts/build-windows-local.sh --networking       # with FLING_WITH_NETWORKING=ON, so NetCore is compiled
 ```
 
 It needs Docker on an x86_64 machine, and says so if Docker is missing or not
@@ -228,6 +229,21 @@ Providers are found in the folders of `FLING_PHYSICS_PROVIDER_PATHS` (and always
 `fling_add_physics_provider(<Name>)`. A game adds its own provider by adding its
 folder to that list. No engine change is needed. See "How to add a provider" in
 [`Plans/physics.md`](../Plans/physics.md).
+
+## `FLING_WITH_NETWORKING`
+
+OFF by default. ON adds the `NetCore` module (`Fling::NetCore`: sockets, transports, and later the packet protocol) and
+its tests:
+
+```bash
+cmake -B build -DFLING_WITH_NETWORKING=ON
+```
+
+With it OFF there is no `NetCore` target, so a single player game compiles and links no network code. `Fling::GameStack`
+never contains it: a multiplayer game sets the option and links the module itself. CI builds both ways. A change in
+`FlingEngine/NetCore` must be built with the option ON, on Linux and on Windows
+(`./scripts/build-windows-local.sh --networking`), because the default build does not see it. The design is in
+[`Plans/net-core.md`](../Plans/net-core.md).
 
 ## `WITH_CRASH_HANDLER_FLAG`
 
