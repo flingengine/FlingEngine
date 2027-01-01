@@ -27,8 +27,8 @@ namespace Fling
         constexpr std::size_t MaxCandidates = 8;
 
         /**
-         * After so long with no budget, all streams may write one packet. Else the streams that always write could use
-         * up a small budget, and a reliable message would never leave.
+         * A stream that could write nothing for so long gets a packet of its own, also with no budget. Else the streams
+         * before it could use up a small budget, and a reliable message would never leave. At most one in this time.
          */
         constexpr int64 MaxStarvedNs = 250'000'000;
 
@@ -459,95 +459,135 @@ namespace Fling
         for (bool IsFirst = true;; IsFirst = false)
         {
             const int64 Credit = Shared.CreditBytes.load(std::memory_order_relaxed);
-            const bool IsStarved = IsFirst && t_NowNs - t_Connection.m_LastBudgetNs >= MaxStarvedNs;
-            const bool HasBudget = (Credit > 0 || IsStarved) && !IsBlocked;
-            const bool HasSpare =
-                HasBudget && (IsStarved || Credit > Shared.ReserveBytes.load(std::memory_order_relaxed));
+            const bool HasBudget = Credit > 0 && !IsBlocked;
+            const bool HasSpare = HasBudget && Credit > Shared.ReserveBytes.load(std::memory_order_relaxed);
             if (!HasBudget && !IsFirst)
             {
-                return;
+                break;
             }
-            std::unique_ptr<NetPacketBuffer> Buffer;
-            if (!t_Connection.m_FreeBuffers.empty())
-            {
-                Buffer = std::move(t_Connection.m_FreeBuffers.back());
-                t_Connection.m_FreeBuffers.pop_back();
-            }
-            else if (t_Connection.m_BufferCount < MaxSendBuffers)
-            {
-                Buffer = std::make_unique<NetPacketBuffer>();
-                ++t_Connection.m_BufferCount;
-            }
-            else
-            {
-                return;
-            }
-
-            if (HasBudget)
-            {
-                t_Connection.m_LastBudgetNs = t_NowNs;
-            }
-
-            NetWriteInfo Info;
-            Info.Packet = ++t_Connection.m_LastPacket;
-            Info.NowNs = t_NowNs;
-            Info.PingNs = static_cast<int64>(static_cast<double>(t_Connection.m_Stats.PingMs) * 1'000'000.0);
-            Info.HeartbeatNs = static_cast<int64>(m_Desc.Settings.HeartbeatMs) * 1'000'000;
-            Info.TimeoutNs = static_cast<int64>(m_Desc.Settings.TimeoutMs) * 1'000'000;
-            NetConnection::FilledPacket Filled{Info.Packet, 0};
-            BitWriter Out(std::span(Buffer->Bytes).subspan(PacketHeaderBytes, MaxPacketDataBytes));
+            uint64 MayWrite = 0;
             for (std::size_t Index = 0; Index < t_Connection.m_Streams.size(); ++Index)
             {
-                NetConnection::StreamSlot& Slot = t_Connection.m_Streams[Index];
-                const bool MayWrite = Slot.Budget == NetStreamBudget::Always ||
-                                      (Slot.Budget == NetStreamBudget::Normal ? HasBudget : HasSpare);
-                if (!Slot.WantsMore || !MayWrite || Out.BitsLeft() < StreamIndexBits + BitCountBits + 8)
+                const NetStreamBudget Budget = t_Connection.m_Streams[Index].Budget;
+                const bool IsAllowed =
+                    Budget == NetStreamBudget::Always || (Budget == NetStreamBudget::Normal ? HasBudget : HasSpare);
+                MayWrite |= uint64{IsAllowed} << Index;
+            }
+            if (!FillPacket(t_Connection, MayWrite, t_NowNs))
+            {
+                break;
+            }
+        }
+
+        // The one that waited longest, so that each of them gets its turn. When nothing comes through, a turn is no use
+        while (!IsBlocked && !t_Connection.m_IsEnding && t_NowNs - t_Connection.m_LastTurnNs >= MaxStarvedNs)
+        {
+            std::size_t Longest = t_Connection.m_Streams.size();
+            int64 Since = t_NowNs - MaxStarvedNs;
+            for (std::size_t Index = 0; Index < t_Connection.m_Streams.size(); ++Index)
+            {
+                const NetConnection::StreamSlot& Slot = t_Connection.m_Streams[Index];
+                if (Slot.WantsMore && Slot.LastServedNs <= Since)
                 {
-                    continue;
-                }
-                // Into memory of its own, so a stream cannot touch the part of another
-                const std::size_t Space = (Out.BitsLeft() - StreamIndexBits - BitCountBits) / 8;
-                BitWriter Part(std::span<uint8>(m_Scratch).first(Space));
-                const StreamWriteResult Result = Slot.Stream->Write(Part, Info);
-                Slot.WantsMore = Result == StreamWriteResult::HasMore;
-                if (Part.HasOverflowed())
-                {
-                    F_LOG_ERROR("The stream {} wrote more than fits into a packet", m_Desc.Streams[Index].Name);
-                    Slot.Stream->OnLost(Info.Packet);
-                }
-                else if (Part.BitCount() > 0)
-                {
-                    Out.Bits(Index, StreamIndexBits);
-                    Out.Bits(Part.BitCount(), BitCountBits);
-                    Out.Append(Part);
-                    Slot.Stats.SentBits += Part.BitCount();
-                    Filled.Streams |= uint64{1} << Index;
-                }
-                if (Result == StreamWriteResult::Failed)
-                {
-                    Disconnect(t_Connection, NetDisconnectReason::TimedOut, m_Desc.Streams[Index].Name);
+                    Longest = Index;
+                    Since = Slot.LastServedNs - 1;
                 }
             }
-            if (Filled.Streams != 0)
+            if (Longest == t_Connection.m_Streams.size())
             {
-                t_Connection.m_Filled.push_back(Filled);
-            }
-            if (Filled.Streams == 0 || t_Connection.m_IsEnding)
-            {
-                // What it has is reported as lost when the connection ends
-                t_Connection.m_FreeBuffers.push_back(std::move(Buffer));
                 return;
             }
-
-            Buffer->Size = PacketHeaderBytes + static_cast<uint32>(Out.Written().size());
-            Shared.CreditBytes.fetch_sub(Buffer->Size + NetSendBudget::HeaderBytes, std::memory_order_relaxed);
-            NetCommand Command;
-            Command.What = NetCommand::Kind::Send;
-            Command.Handle = t_Connection.m_Handle;
-            Command.Packet = Info.Packet;
-            Command.Buffer = std::move(Buffer);
-            m_Host->Push(std::move(Command));
+            if (FillPacket(t_Connection, uint64{1} << Longest, t_NowNs))
+            {
+                t_Connection.m_LastTurnNs = t_NowNs;
+            }
+            // Also when it had nothing to write. Then the next one is asked
+            t_Connection.m_Streams[Longest].LastServedNs = t_NowNs;
         }
+    }
+
+    bool NetDriver::FillPacket(NetConnection& t_Connection, const uint64 t_MayWrite, const int64 t_NowNs)
+    {
+        std::unique_ptr<NetPacketBuffer> Buffer;
+        if (!t_Connection.m_FreeBuffers.empty())
+        {
+            Buffer = std::move(t_Connection.m_FreeBuffers.back());
+            t_Connection.m_FreeBuffers.pop_back();
+        }
+        else if (t_Connection.m_BufferCount < MaxSendBuffers)
+        {
+            Buffer = std::make_unique<NetPacketBuffer>();
+            ++t_Connection.m_BufferCount;
+        }
+        else
+        {
+            return false;
+        }
+
+        NetWriteInfo Info;
+        Info.Packet = ++t_Connection.m_LastPacket;
+        Info.NowNs = t_NowNs;
+        Info.PingNs = static_cast<int64>(static_cast<double>(t_Connection.m_Stats.PingMs) * 1'000'000.0);
+        Info.HeartbeatNs = static_cast<int64>(m_Desc.Settings.HeartbeatMs) * 1'000'000;
+        Info.TimeoutNs = static_cast<int64>(m_Desc.Settings.TimeoutMs) * 1'000'000;
+        NetConnection::FilledPacket Filled{Info.Packet, 0};
+        BitWriter Out(std::span(Buffer->Bytes).subspan(PacketHeaderBytes, MaxPacketDataBytes));
+        for (std::size_t Index = 0; Index < t_Connection.m_Streams.size(); ++Index)
+        {
+            NetConnection::StreamSlot& Slot = t_Connection.m_Streams[Index];
+            const bool MayWrite = (t_MayWrite >> Index & 1) != 0;
+            if (!Slot.WantsMore || !MayWrite || Out.BitsLeft() < StreamIndexBits + BitCountBits + 8)
+            {
+                continue;
+            }
+            // Into memory of its own, so a stream cannot touch the part of another
+            const std::size_t Space = (Out.BitsLeft() - StreamIndexBits - BitCountBits) / 8;
+            BitWriter Part(std::span<uint8>(m_Scratch).first(Space));
+            const StreamWriteResult Result = Slot.Stream->Write(Part, Info);
+            Slot.WantsMore = Result == StreamWriteResult::HasMore;
+            if (!Slot.WantsMore || Part.BitCount() > 0)
+            {
+                Slot.LastServedNs = t_NowNs;
+            }
+            if (Part.HasOverflowed())
+            {
+                F_LOG_ERROR("The stream {} wrote more than fits into a packet", m_Desc.Streams[Index].Name);
+                Slot.Stream->OnLost(Info.Packet);
+            }
+            else if (Part.BitCount() > 0)
+            {
+                Out.Bits(Index, StreamIndexBits);
+                Out.Bits(Part.BitCount(), BitCountBits);
+                Out.Append(Part);
+                Slot.Stats.SentBits += Part.BitCount();
+                Filled.Streams |= uint64{1} << Index;
+            }
+            if (Result == StreamWriteResult::Failed)
+            {
+                Disconnect(t_Connection, NetDisconnectReason::TimedOut, m_Desc.Streams[Index].Name);
+            }
+        }
+        if (Filled.Streams != 0)
+        {
+            t_Connection.m_Filled.push_back(Filled);
+        }
+        if (Filled.Streams == 0 || t_Connection.m_IsEnding)
+        {
+            // What it has is reported as lost when the connection ends
+            t_Connection.m_FreeBuffers.push_back(std::move(Buffer));
+            return false;
+        }
+
+        Buffer->Size = PacketHeaderBytes + static_cast<uint32>(Out.Written().size());
+        t_Connection.m_Shared->CreditBytes.fetch_sub(Buffer->Size + NetSendBudget::HeaderBytes,
+                                                     std::memory_order_relaxed);
+        NetCommand Command;
+        Command.What = NetCommand::Kind::Send;
+        Command.Handle = t_Connection.m_Handle;
+        Command.Packet = Info.Packet;
+        Command.Buffer = std::move(Buffer);
+        m_Host->Push(std::move(Command));
+        return true;
     }
 
     std::vector<std::shared_ptr<NetConnection>> NetDriver::Connections() const

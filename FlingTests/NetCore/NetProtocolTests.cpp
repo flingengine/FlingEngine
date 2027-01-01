@@ -339,7 +339,7 @@ TEST_CASE("A packet that is very late brings no old message back", "[NetCore][Ne
     };
     World.Run(500);
 
-    const uint32 Late = GENERATE(60, 100, 126, 130, 200, 250);
+    const uint32 Late = GENERATE(60, 126, 127, 128, 129, 200, 250);
     CAPTURE(Late);
     std::vector<uint8> Held;
     uint32 Since = 0;
@@ -441,10 +441,13 @@ TEST_CASE("A stream that always writes does not starve the others", "[NetCore][N
     NetSimSettings Sim;
     Sim.LagMs = 80;
     Sim.LossPercent = 30;
-    const auto MakeDesc = [](const std::shared_ptr<Record>& t_Record)
+    // As the commands of a player. At 60 sim frames per second they need more than the smallest budget. The large ones
+    // leave no place for a block or a piece in their own packet
+    const uint32 Padding = GENERATE(120, 650, 1000, 1130);
+    CAPTURE(Padding);
+    const auto MakeDesc = [Padding](const std::shared_ptr<Record>& t_Record)
     {
-        // As the commands of a player. At 60 sim frames per second they need more than the smallest budget
-        t_Record->Padding = 120;
+        t_Record->Padding = Padding;
         NetDriverDesc Desc;
         Desc.Streams.push_back(RecorderStream::Describe(t_Record, NetStreamBudget::Always));
         Desc.Streams.push_back(MessageStream::Describe("Messages", {NetChannelMode::ReliableOrdered}));
@@ -462,18 +465,19 @@ TEST_CASE("A stream that always writes does not starve the others", "[NetCore][N
 
     auto& Messages = static_cast<MessageStream&>(Connection->Stream(1));
     auto& Bulk = static_cast<BulkStream&>(Connection->Stream(2));
-    for (uint32 Count = 0; Count < 20; ++Count)
+    // The channel is full
+    while (Messages.Send(0, std::vector<uint8>(200)))
     {
-        REQUIRE(Messages.Send(0, std::vector<uint8>(200)));
     }
     REQUIRE(Bulk.Send(std::vector<uint8>(20'000)));
     const uint64 Before = Connection->StreamStats(1).SentBits + Connection->StreamStats(2).SentBits;
-    World.Run(30'000);
+    World.Run(120'000);
+    CHECK(Connection->IsOpen());
     CHECK(Messages.WaitingCount(0) == 0);
     CHECK(Bulk.WaitingCount() == 0);
     // But no more than one packet in each quarter of a second
     CHECK(Connection->StreamStats(1).SentBits + Connection->StreamStats(2).SentBits - Before <
-          uint64{30 * 4 + 2} * MaxPacketBytes * 8);
+          uint64{120 * 4 + 2} * MaxPacketBytes * 8);
 }
 
 TEST_CASE("A late answer from the old address does not move a connection back", "[NetCore][NetProtocol]")
@@ -512,4 +516,75 @@ TEST_CASE("A late answer from the old address does not move a connection back", 
     World.Run(200);
     CHECK(IsSent);
     CHECK(OnServer->Remote() == NewEndpoint);
+}
+
+TEST_CASE("A payload arrives also when the messages never end", "[NetCore][NetProtocol]")
+{
+    NetWorld World;
+    NetDriverDesc Desc;
+    Desc.Streams.push_back(MessageStream::Describe("Messages", {NetChannelMode::ReliableOrdered}));
+    Desc.Streams.push_back(BulkStream::Describe("Bulk", BulkDirection::ToServer));
+    Desc.Settings.MaxBytesPerSecond = Desc.Settings.StartBytesPerSecond;
+    World.AddServer(Desc);
+    Node& Client = World.Add(Desc);
+    const auto Connection = Client.Driver->Connect(World.ServerEndpoint());
+    Client.OnStep = [&]()
+    {
+        while (Connection->IsOpen() &&
+               static_cast<MessageStream&>(Connection->Stream(0)).Send(0, std::vector<uint8>(1000)))
+        {
+        }
+    };
+    World.Run(1000);
+    auto& Bulk = static_cast<BulkStream&>(Connection->Stream(1));
+    REQUIRE(Bulk.Send(std::vector<uint8>(20'000)));
+    World.Run(15'000);
+    CHECK(Connection->IsOpen());
+    CHECK(Bulk.WaitingCount() == 0);
+}
+
+TEST_CASE("A connection of any age can change its address", "[NetCore][NetProtocol]")
+{
+    NetWorld World;
+    NetDriverDesc Desc;
+    Desc.Settings.TimeoutMs = 0;
+    Node& Server = World.AddServer(Desc);
+    Node& Client = World.Add(Desc);
+    const auto Connection = Client.Driver->Connect(World.ServerEndpoint());
+    World.Run(500);
+    REQUIRE(Connection->IsOpen());
+
+    // The clock of the cookies has 32 bits, which go round after 49.7 days
+    constexpr int64 DayMs = 24 * 60 * 60 * 1000;
+    const int64 Days = GENERATE(1, 25, 40, 50, 75);
+    CAPTURE(Days);
+    World.PumpNs = DayMs / 4 * NsPerMs;
+    World.Run(Days * DayMs);
+    World.PumpNs = NsPerMs;
+    const NetEndpoint NewEndpoint{IpAddress::FromV4(10, 0, 0, 7), 4000};
+    Client.Cable->NewPath = World.Open(NewEndpoint);
+    World.Run(1000);
+    REQUIRE(Server.Driver->Connections().size() == 1);
+    CHECK(Server.Driver->Connections().front()->Remote() == NewEndpoint);
+}
+
+TEST_CASE("Of two tries to reach one server, the newer one stays", "[NetCore][NetProtocol]")
+{
+    NetWorld World;
+    Node& Server = World.AddServer({});
+    Node& Client = World.Add({});
+    // The older try gets no answer through before the newer one is there
+    uint32 Dropped = 0;
+    Client.Cable->OnSend = [&Dropped](const std::vector<uint8>& t_Bytes)
+    {
+        return !IsType(t_Bytes, NetPacketType::ChallengeResponse) || ++Dropped > 1;
+    };
+    const auto First = Client.Driver->Connect(World.ServerEndpoint());
+    World.Run(GENERATE(0, 20));
+    const auto Second = Client.Driver->Connect(World.ServerEndpoint());
+    World.Run(15'000);
+    CHECK(First->DisconnectReason() == Reason::LocalRequest);
+    CHECK(Second->Status() == Status::Connected);
+    REQUIRE(Server.Driver->Connections().size() == 1);
+    CHECK(Server.Driver->Connections().front()->Status() == Status::Connected);
 }

@@ -376,20 +376,23 @@ namespace Fling
             return;
         }
 
-        const auto IsOlderThan = [Time](const Peer& t_Peer)
-        {
-            return static_cast<int32>(Time - t_Peer.CookieTime) < 0;
-        };
+        // The cookie is younger than 10 s, so its full time is known, also when the 32 bits have gone round
+        const int64 AnswerMs = (t_NowNs - m_StartNs) / NsPerMs - (CookieClock(t_NowNs) - Time);
         if (Peer* Known = FindByNonce(Nonce); Known != nullptr && Known->IsIncoming)
         {
-            if (IsOlderThan(*Known))
+            if (AnswerMs < Known->AnswerMs)
             {
                 return;
             }
-            Known->CookieTime = Time;
+            Known->AnswerMs = AnswerMs;
             // The Accepted was lost, or the client has a new address
             if (Known->Remote != t_From)
             {
+                if (t_NowNs < Known->NextMoveNs)
+                {
+                    return;
+                }
+                Known->NextMoveNs = t_NowNs + ChallengeStepNs;
                 if (!IsSameSite(Known->Remote.Address, t_From.Address) &&
                     CountFrom(t_From.Address) >= m_Desc.MaxConnectionsPerAddress)
                 {
@@ -415,11 +418,12 @@ namespace Fling
                                                 {
                                                     const Peer& Item = *t_Item.second;
                                                     return Item.IsIncoming && Item.Now == Phase::Open &&
-                                                           Item.Remote == t_From && IsOlderThan(Item);
+                                                           Item.Remote == t_From && AnswerMs <= Item.AnswerMs;
                                                 });
         if (IsLate)
         {
-            // From a try that the client gave up before it made the connection that is open now
+            // From a try that the client gave up before it made the connection that is open now. Or from the same
+            // millisecond: then nobody knows, and a client that still wants to connect soon has a newer cookie
             return;
         }
 
@@ -456,7 +460,7 @@ namespace Fling
         New->Shared = std::make_shared<NetPeerShared>();
         New->Remote = t_From;
         New->Nonce = Nonce;
-        New->CookieTime = Time;
+        New->AnswerMs = AnswerMs;
         NetNotice Notice;
         Notice.What = NetNotice::Kind::Accepted;
         Notice.Handle = New->Handle;
@@ -550,6 +554,18 @@ namespace Fling
             m_ById.contains(ConnectionId))
         {
             return;
+        }
+        // The server keeps one connection for this address. An older one is dead there, and an older try would end this
+        // one
+        for (auto& [Handle, Item] : m_Peers)
+        {
+            const bool IsSameServer = Item->Now == Phase::Open
+                                          ? Item->Remote == t_From
+                                          : std::ranges::find(Item->Candidates, t_From) != Item->Candidates.end();
+            if (!Item->IsIncoming && Handle < Found->Handle && IsSameServer)
+            {
+                Close(*Item, NetDisconnectReason::LocalRequest, {}, false, t_NowNs);
+            }
         }
         NetNotice Notice;
         Notice.What = NetNotice::Kind::Status;
