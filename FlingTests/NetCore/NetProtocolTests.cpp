@@ -3,11 +3,14 @@
 #include "NetDriverTestUtils.h"
 #include "NetPacket.h"
 #include "SimRandom.h"
+#include "UdpTransport.h"
 
 #include <algorithm>
 #include <array>
 #include <catch2/catch_all.hpp>
+#include <chrono>
 #include <deque>
+#include <thread>
 #include <utility>
 
 using namespace Fling;
@@ -137,6 +140,15 @@ namespace
         }
     };
 
+    /** Everything reliable that this side sent has arrived. */
+    bool IsEmpty(const NetConnection& t_Connection)
+    {
+        const auto& Messages = static_cast<const MessageStream&>(t_Connection.Stream(1));
+        return Messages.WaitingCount(0) + Messages.WaitingCount(1) + Messages.WaitingCount(3) +
+                   static_cast<const BulkStream&>(t_Connection.Stream(2)).WaitingCount() ==
+               0;
+    }
+
     /**
      * A server and a client on a network that is bad in a way that comes from the seed, with outages, games that hang
      * and a client that changes its address. Then a good network, on which everything must arrive.
@@ -155,8 +167,13 @@ namespace
         Sim.LossPercent = static_cast<float>(Pick(0, 1) * Pick(0, 35));
         Sim.DuplicatePercent = static_cast<float>(Pick(0, 1) * Pick(0, 50));
         Sim.ReorderPercent = static_cast<float>(Pick(0, 1) * Pick(0, 50));
-        Sim.BytesPerSecond = Pick(0, 2) == 0 ? Pick(20'000, 200'000) : 0;
         Sim.Seed = t_Seed;
+        const int64 ServerStepMs = Pick(2, 34);
+        const int64 ClientStepMs = Pick(2, 34);
+        // The commands must fit into the pipe. Else its queue only grows, and nothing can arrive in time
+        const uint32 CommandBytes = static_cast<uint32>(64'000 / Math::Min(ServerStepMs, ClientStepMs));
+        Sim.BytesPerSecond = Pick(0, 2) == 0 ? CommandBytes + Pick(16'000, 200'000) : 0;
+        CAPTURE(ServerStepMs, ClientStepMs);
         CAPTURE(Sim.LagMs, Sim.JitterMs, Sim.LossPercent, Sim.DuplicatePercent, Sim.ReorderPercent, Sim.BytesPerSecond);
 
         NetWorld World;
@@ -167,8 +184,8 @@ namespace
         NetDriverDesc ClientDesc = SoakDesc(FromClient);
         ClientDesc.Settings.ConnectTimeoutMs = 60'000;
         Node& Client = World.Add(std::move(ClientDesc), {}, &Sim);
-        Server.StepNs = Pick(2, 34) * NsPerMs;
-        Client.StepNs = Pick(2, 34) * NsPerMs;
+        Server.StepNs = ServerStepMs * NsPerMs;
+        Client.StepNs = ClientStepMs * NsPerMs;
 
         Flow ToServer;
         Flow ToClient;
@@ -234,14 +251,7 @@ namespace
         for (uint32 Count = 0; Count < 600; ++Count)
         {
             World.Run(1000);
-            const auto IsEmpty = [](const std::shared_ptr<NetConnection>& t_Item)
-            {
-                const auto& Messages = static_cast<const MessageStream&>(t_Item->Stream(1));
-                return Messages.WaitingCount(0) + Messages.WaitingCount(1) + Messages.WaitingCount(3) +
-                           static_cast<const BulkStream&>(t_Item->Stream(2)).WaitingCount() ==
-                       0;
-            };
-            if (OnServer != nullptr && IsEmpty(Connection) && IsEmpty(OnServer))
+            if (OnServer != nullptr && IsEmpty(*Connection) && IsEmpty(*OnServer))
             {
                 break;
             }
@@ -587,4 +597,81 @@ TEST_CASE("Of two tries to reach one server, the newer one stays", "[NetCore][Ne
     CHECK(Second->Status() == Status::Connected);
     REQUIRE(Server.Driver->Connections().size() == 1);
     CHECK(Server.Driver->Connections().front()->Status() == Status::Connected);
+}
+
+// Not in CTest, because it uses the network of the OS and takes some minutes: NetCoreTests "[NetSoakUdp]"
+TEST_CASE("Everything arrives once over real sockets, with real threads", "[.][NetSoakUdp]")
+{
+    NetSimSettings Sim;
+    Sim.LagMs = 60;
+    Sim.JitterMs = 30;
+    Sim.LossPercent = 10;
+    Sim.DuplicatePercent = 10;
+    Sim.ReorderPercent = 10;
+    Sim.Seed = Catch::getSeed();
+    const auto Open = [&Sim](NetDriverDesc t_Desc, const bool t_IsServer)
+    {
+        UdpSocketDesc Socket;
+        Socket.Local.Address = IpAddress::Loopback();
+        String Error;
+        std::unique_ptr<NetTransport> Transport = UdpTransport::Open(Socket, Error);
+        INFO(Error);
+        REQUIRE(Transport != nullptr);
+        if (!t_IsServer)
+        {
+            Transport = std::make_unique<SimulatedTransport>(std::move(Transport), Sim);
+        }
+        t_Desc.AcceptsConnections = t_IsServer;
+        std::unique_ptr<NetDriver> Result = NetDriver::Create(std::move(Transport), std::move(t_Desc), Error);
+        REQUIRE(Result != nullptr);
+        REQUIRE(Result->Start());
+        return Result;
+    };
+    const auto FromServer = std::make_shared<Record>();
+    const auto FromClient = std::make_shared<Record>();
+    const auto Server = Open(SoakDesc(FromServer), true);
+    const auto Client = Open(SoakDesc(FromClient), false);
+    const auto Connection = Client->Connect(Server->LocalEndpoint());
+    std::shared_ptr<NetConnection> OnServer;
+    SimRandom Random(Catch::getSeed(), 0);
+    Flow ToServer;
+    Flow ToClient;
+    ToServer.Seed = 1;
+    ToClient.Seed = 2;
+    bool IsDone = false;
+    for (uint32 Step = 0; Step < 60'000 && !IsDone; ++Step)
+    {
+        Server->Receive();
+        Client->Receive();
+        if (OnServer == nullptr && !Server->Connections().empty())
+        {
+            OnServer = Server->Connections().front();
+        }
+        if (OnServer != nullptr && OnServer->IsOpen() && Connection->IsOpen())
+        {
+            ToServer.Receive(*OnServer);
+            ToClient.Receive(*Connection);
+            if (Step < 1000)
+            {
+                ToServer.Send(*Connection, Random);
+                ToClient.Send(*OnServer, Random);
+            }
+            IsDone = Step >= 1000 && IsEmpty(*Connection) && IsEmpty(*OnServer);
+        }
+        Server->Send();
+        Client->Send();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    REQUIRE(OnServer != nullptr);
+    CHECK(IsDone);
+    CHECK(Connection->IsOpen());
+    CHECK(OnServer->IsOpen());
+    // An ack can be here before the other side has read the packet
+    Server->Receive();
+    Client->Receive();
+    ToServer.Receive(*OnServer);
+    ToClient.Receive(*Connection);
+    CHECK(ToServer.Sent[0] > 100);
+    ToServer.Check();
+    ToClient.Check();
 }
