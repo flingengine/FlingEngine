@@ -23,9 +23,9 @@ namespace Fling
         /** A client whose cookie gets no answer for this long asks for a new one. */
         constexpr int64 CookieRetryNs = 3 * NsPerSecond;
 
-        /** The requests of one network: 20 per second, and 40 at once. */
-        constexpr int64 RequestStepNs = NsPerSecond / 20;
-        constexpr int64 RequestBurstNs = 40 * RequestStepNs;
+        /** The new connections of one network: 20 per second, and 40 at once. */
+        constexpr int64 ConnectStepNs = NsPerSecond / 20;
+        constexpr int64 ConnectBurstNs = 40 * ConnectStepNs;
 
         constexpr uint32 FarewellCount = 3;
         constexpr int64 FarewellStepNs = 50 * NsPerMs;
@@ -53,6 +53,17 @@ namespace Fling
         float ToMs(const int64 t_Ns)
         {
             return static_cast<float>(static_cast<double>(t_Ns) / static_cast<double>(NsPerMs));
+        }
+
+        /** One site usually has a /56 of IPv6, and can use each address in it. */
+        constexpr std::size_t SiteBytesV6 = 7;
+
+        /** IPv4: the same address. IPv6: the same site. */
+        bool IsSameSite(const IpAddress& t_A, const IpAddress& t_B)
+        {
+            return t_A.IsV4() || t_B.IsV4()
+                       ? t_A == t_B
+                       : std::equal(t_A.Bytes.begin(), t_A.Bytes.begin() + SiteBytesV6, t_B.Bytes.begin());
         }
 
         /** What the other side sees. */
@@ -257,18 +268,18 @@ namespace Fling
 
     // The handshake, server
 
-    bool NetHost::AllowRequest(const IpAddress& t_Address, const int64 t_NowNs)
+    bool NetHost::AllowConnection(const IpAddress& t_Address, const int64 t_NowNs)
     {
-        // One site usually has a /24 of IPv4, or a /56 of IPv6. Two of them can share a place: then they share the rate
-        const std::size_t PrefixBytes = t_Address.IsV4() ? 15 : 7;
+        // A /24 of IPv4. Two networks can share a place: then they share the rate
+        const std::size_t PrefixBytes = t_Address.IsV4() ? 15 : SiteBytesV6;
         const uint64 Hash = SipHash(m_Desc.CookieKey, std::span(t_Address.Bytes).first(PrefixBytes));
-        int64& Next = m_RequestTimes[Hash % m_RequestTimes.size()];
+        int64& Next = m_ConnectTimes[Hash % m_ConnectTimes.size()];
         const int64 Time = Math::Max(Next, t_NowNs);
-        if (Time - t_NowNs >= RequestBurstNs)
+        if (Time - t_NowNs >= ConnectBurstNs)
         {
             return false;
         }
-        Next = Time + RequestStepNs;
+        Next = Time + ConnectStepNs;
         return true;
     }
 
@@ -290,8 +301,9 @@ namespace Fling
 
     void NetHost::OnConnectRequest(const NetEndpoint& t_From, const std::span<const uint8> t_Bytes, const int64 t_NowNs)
     {
-        // A request has the full size, so an answer to a false address is always smaller than what it cost to send
-        if (!m_Desc.AcceptsConnections || t_Bytes.size() != MaxPacketBytes || !AllowRequest(t_From.Address, t_NowNs))
+        // A request has the full size, so an answer to a false address is always smaller than what it cost to send.
+        // There is no limit to the rate here: false requests could use it up, and lock a real player out
+        if (!m_Desc.AcceptsConnections || t_Bytes.size() != MaxPacketBytes)
         {
             return;
         }
@@ -369,6 +381,11 @@ namespace Fling
             // The Accepted was lost, or the client has a new address
             if (Known->Remote != t_From)
             {
+                if (!IsSameSite(Known->Remote.Address, t_From.Address) &&
+                    CountFrom(t_From.Address) >= m_Desc.MaxConnectionsPerAddress)
+                {
+                    return;
+                }
                 Known->Remote = t_From;
                 NetNotice Notice;
                 Notice.What = NetNotice::Kind::Moved;
@@ -379,13 +396,12 @@ namespace Fling
             SendAccepted(*Known);
             return;
         }
-        if (std::ranges::any_of(m_ClosedNonces, [Nonce](const ClosedNonce& t_Item) { return t_Item.Nonce == Nonce; }))
+        if (std::ranges::find(m_ClosedNonces, Nonce, &ClosedNonce::Nonce) != m_ClosedNonces.end())
         {
             return;
         }
 
         uint32 Count = 0;
-        uint32 SameAddress = 0;
         for (auto& [Handle, Item] : m_Peers)
         {
             if (!Item->IsIncoming || Item->Now != Phase::Open)
@@ -399,11 +415,16 @@ namespace Fling
                 continue;
             }
             ++Count;
-            SameAddress += Item->Remote.Address == t_From.Address ? 1 : 0;
         }
-        if (Count >= m_Desc.MaxConnections || SameAddress >= m_Desc.MaxConnectionsPerAddress)
+        if (Count >= m_Desc.MaxConnections || CountFrom(t_From.Address) >= m_Desc.MaxConnectionsPerAddress)
         {
             SendDenied(t_From, Nonce, NetDisconnectReason::ServerFull);
+            return;
+        }
+
+        if (!AllowConnection(t_From.Address, t_NowNs))
+        {
+            // The client asks again soon
             return;
         }
 
@@ -489,6 +510,18 @@ namespace Fling
         const uint64 ConnectionId = In.Bits(64);
         const std::size_t FactsSize = In.Bits(16);
         Peer* Found = FindByNonce(Nonce);
+        const auto Cancelled = std::ranges::find(m_ClosedNonces, Nonce, &ClosedNonce::Nonce);
+        if (!In.HasFailed() && Cancelled != m_ClosedNonces.end() && Cancelled->IsCancelled &&
+            Cancelled->Remote == t_From)
+        {
+            // This side gave up before it knew that the server had a connection for it
+            NetPacketHeader Header;
+            Header.ConnectionId = ConnectionId;
+            Header.Sequence = 1;
+            AddFarewell(t_From, Header, NetDisconnectReason::LocalRequest, {}, t_NowNs);
+            m_ClosedNonces.erase(Cancelled);
+            return;
+        }
         if (In.HasFailed() || FactsSize > MaxPacketBytes || In.BitsLeft() != FactsSize * 8 || Found == nullptr ||
             Found->Now != Phase::Responding || Found->Remote != t_From || ConnectionId == 0 ||
             m_ById.contains(ConnectionId))
@@ -798,10 +831,12 @@ namespace Fling
             t_Peer.Budget.Reset();
         }
         Shared.IsBlocked.store(IsBlocked, std::memory_order_relaxed);
-        // Only this thread adds, so the sum never goes over the limit
-        const int64 Room = t_Peer.Budget.BurstBytes() - Shared.CreditBytes.load(std::memory_order_relaxed);
-        Shared.CreditBytes.fetch_add(Math::Min(t_Peer.Budget.Earn(t_NowNs), Math::Max<int64>(Room, 0)),
-                                     std::memory_order_relaxed);
+        // Only this thread adds, so the sum never goes over the limit. The streams that always write can spend more
+        // than there is. That debt has a limit too, or the others would wait for a long time after a bad network
+        const int64 Burst = t_Peer.Budget.BurstBytes();
+        const int64 Credit = Shared.CreditBytes.load(std::memory_order_relaxed);
+        const int64 NewCredit = Math::Clamp(Credit + t_Peer.Budget.Earn(t_NowNs), -Burst, Burst);
+        Shared.CreditBytes.fetch_add(Math::Max<int64>(NewCredit - Credit, 0), std::memory_order_relaxed);
         Shared.ReserveBytes.store(t_Peer.Budget.BurstBytes() / 2, std::memory_order_relaxed);
         UpdateStats(t_Peer, t_NowNs);
     }
@@ -873,28 +908,20 @@ namespace Fling
             m_ById.erase(t_Peer.ConnectionId);
             if (t_Peer.IsIncoming)
             {
-                m_ClosedNonces.push_back({t_Peer.Nonce, t_NowNs + CookieLifeMs * NsPerMs});
+                m_ClosedNonces.push_back({t_Peer.Nonce, t_NowNs + CookieLifeMs * NsPerMs, t_Peer.Remote, false});
             }
             if (t_TellRemote)
             {
-                Farewell Item;
-                Item.Remote = t_Peer.Remote;
-                Item.Bytes.resize(MaxPacketBytes);
                 NetPacketHeader Header;
-                Header.Type = NetPacketType::Disconnect;
                 Header.ConnectionId = t_Peer.ConnectionId;
                 Header.Sequence = static_cast<uint16>(t_Peer.Sent.NextSequence());
                 t_Peer.Received.FillAcks(Header, t_NowNs);
-                BitWriter Out(Item.Bytes);
-                Header.Write(Out);
-                NetWriter Writer(Out);
-                Writer.Enum(ReasonForRemote(t_Reason), NetDisconnectReason::BadData);
-                Writer.Text(CutText(t_Text, MaxDisconnectTextBytes), MaxDisconnectTextBytes);
-                Item.Bytes.resize(Out.Written().size());
-                Item.Left = FarewellCount;
-                Item.NextNs = t_NowNs;
-                m_Farewells.push_back(std::move(Item));
+                AddFarewell(t_Peer.Remote, Header, t_Reason, t_Text, t_NowNs);
             }
+        }
+        else if (t_Peer.Now == Phase::Responding)
+        {
+            m_ClosedNonces.push_back({t_Peer.Nonce, t_NowNs + CookieLifeMs * NsPerMs, t_Peer.Remote, true});
         }
         t_Peer.Now = Phase::Ended;
         NetNotice Notice;
@@ -904,6 +931,38 @@ namespace Fling
         Notice.Reason = t_Reason;
         Notice.Text = String(t_Text);
         m_Notices.Push(std::move(Notice));
+    }
+
+    void NetHost::AddFarewell(const NetEndpoint& t_To,
+                              NetPacketHeader t_Header,
+                              const NetDisconnectReason t_Reason,
+                              const StringView t_Text,
+                              const int64 t_NowNs)
+    {
+        Farewell Item;
+        Item.Remote = t_To;
+        Item.Bytes.resize(MaxPacketBytes);
+        t_Header.Type = NetPacketType::Disconnect;
+        BitWriter Out(Item.Bytes);
+        t_Header.Write(Out);
+        NetWriter Writer(Out);
+        Writer.Enum(ReasonForRemote(t_Reason), NetDisconnectReason::BadData);
+        Writer.Text(CutText(t_Text, MaxDisconnectTextBytes), MaxDisconnectTextBytes);
+        Item.Bytes.resize(Out.Written().size());
+        Item.Left = FarewellCount;
+        Item.NextNs = t_NowNs;
+        m_Farewells.push_back(std::move(Item));
+    }
+
+    uint32 NetHost::CountFrom(const IpAddress& t_Address) const
+    {
+        uint32 Count = 0;
+        for (const auto& [Handle, Item] : m_Peers)
+        {
+            const bool IsOpen = Item->IsIncoming && Item->Now == Phase::Open;
+            Count += IsOpen && IsSameSite(Item->Remote.Address, t_Address) ? 1 : 0;
+        }
+        return Count;
     }
 
     void NetHost::UpdateFarewells(const int64 t_NowNs)

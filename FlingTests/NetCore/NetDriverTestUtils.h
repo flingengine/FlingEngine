@@ -106,7 +106,7 @@ namespace Fling::NetTest
             return {"Recorder",
                     0,
                     t_Budget,
-                    [t_Record]()
+                    [t_Record](bool)
                     {
                         return std::make_unique<RecorderStream>(t_Record);
                     }};

@@ -32,6 +32,9 @@ namespace Fling
         /** The smoothed round trip. 0 when it is not known yet. */
         int64 PingNs = 0;
 
+        /** The time between two heartbeats, which is also how long an ack can wait at the other side. */
+        int64 HeartbeatNs = 100'000'000;
+
         /** NetSettings::TimeoutMs: when to return Failed. 0: never. */
         int64 TimeoutNs = 0;
     };
@@ -97,6 +100,7 @@ namespace Fling
 
         NetStreamBudget Budget = NetStreamBudget::Normal;
 
-        std::function<std::unique_ptr<NetStream>()> Create;
+        /** t_IsIncoming: on the side that accepted the connection, which is the server. */
+        std::function<std::unique_ptr<NetStream>(bool t_IsIncoming)> Create;
     };
 } // namespace Fling

@@ -14,6 +14,12 @@ namespace Fling
         constexpr uint32 IdBits = 16;
         constexpr uint32 PieceBits = 6;
         constexpr uint32 SizeBits = 9;
+
+        /** Empty messages need memory too. */
+        constexpr uint64 MessageOverhead = 64;
+
+        /** A longer time between two writes is one in which the stream had to wait for budget. */
+        constexpr int64 MaxWriteStepNs = 250'000'000;
         static_assert(MessageStream::MaxPieces == 1u << PieceBits);
         static_assert(MessageStream::PieceBytes < 1u << SizeBits);
 
@@ -37,7 +43,7 @@ namespace Fling
         // With too many channels there is no Create, and NetDriver::Create fails
         if (!t_Channels.empty() && t_Channels.size() <= MaxChannels)
         {
-            Desc.Create = [Channels = std::move(t_Channels)]()
+            Desc.Create = [Channels = std::move(t_Channels)](bool)
             {
                 return std::make_unique<MessageStream>(Channels);
             };
@@ -107,6 +113,7 @@ namespace Fling
             return false;
         }
         t_Out = std::move(m_Arrived.front());
+        m_ArrivedBytes -= t_Out.Bytes.size() + MessageOverhead;
         m_Arrived.pop_front();
         return true;
     }
@@ -151,22 +158,17 @@ namespace Fling
 
     StreamWriteResult MessageStream::Write(BitWriter& t_Out, const NetWriteInfo& t_Info)
     {
-        const int64 ResendNs = NetPiece::ResendNs(t_Info.PingNs);
+        const int64 ResendNs = NetPiece::ResendNs(t_Info.PingNs, t_Info.HeartbeatNs);
+        const int64 StepNs = Math::Min(t_Info.NowNs - m_LastWriteNs, MaxWriteStepNs);
+        m_LastWriteNs = t_Info.NowNs;
         std::vector<SentPiece> Sent;
         bool HasMore = false;
         for (uint32 Index = 0; Index < m_Channels.size(); ++Index)
         {
             Channel& Item = m_Channels[Index];
             const bool IsReliable = Item.Mode != NetChannelMode::Unreliable;
-            if (!Item.IsStuck)
-            {
-                Item.StuckSinceNs = 0;
-            }
-            else if (Item.StuckSinceNs == 0)
-            {
-                Item.StuckSinceNs = t_Info.NowNs;
-            }
-            else if (t_Info.TimeoutNs != 0 && t_Info.NowNs - Item.StuckSinceNs >= t_Info.TimeoutNs)
+            Item.StuckNs = Item.IsStuck ? Item.StuckNs + StepNs : 0;
+            if (t_Info.TimeoutNs != 0 && Item.StuckNs >= t_Info.TimeoutNs)
             {
                 return StreamWriteResult::Failed;
             }
@@ -176,8 +178,9 @@ namespace Fling
                 OutgoingMessage& Message = Item.Outgoing[Place];
                 for (uint32 Piece = 0; Piece < Message.Pieces.size(); ++Piece)
                 {
-                    // One of an unreliable channel is due only once: when it was lost, it is not here any more
-                    if (!Message.Pieces[Piece].IsDue(t_Info.NowNs, ResendNs))
+                    // One of an unreliable channel goes once, also when the rest of its message has to wait
+                    const NetPiece& State = Message.Pieces[Piece];
+                    if (IsReliable ? !State.IsDue(t_Info.NowNs, ResendNs) : !State.IsNew())
                     {
                         continue;
                     }
@@ -193,8 +196,7 @@ namespace Fling
                     }
                 }
             }
-            while (!IsReliable && !Item.Outgoing.empty() &&
-                   !Item.Outgoing.front().Pieces.back().IsDue(t_Info.NowNs, ResendNs))
+            while (!IsReliable && !Item.Outgoing.empty() && !Item.Outgoing.front().Pieces.back().IsNew())
             {
                 Item.OutgoingBytes -= static_cast<uint32>(Item.Outgoing.front().Pieces.size()) * PieceBytes;
                 Item.Outgoing.pop_front();
@@ -234,6 +236,7 @@ namespace Fling
                 Piece.OnDelivered();
                 ++Message.DeliveredPieces;
                 Item.IsStuck = false;
+                Item.StuckNs = 0;
             }
             while (!Item.Outgoing.empty() &&
                    Item.Outgoing.front().DeliveredPieces == Item.Outgoing.front().Pieces.size())
@@ -264,11 +267,11 @@ namespace Fling
         m_Sent.erase(Found);
     }
 
-    bool MessageStream::Read(BitReader& t_In, uint64)
+    bool MessageStream::Read(BitReader& t_In, const uint64 t_Sequence)
     {
         while (t_In.BitsLeft() > 0)
         {
-            if (!ReadPiece(t_In))
+            if (!ReadPiece(t_In, t_Sequence) || m_ArrivedBytes > MaxUnreadBytes)
             {
                 return false;
             }
@@ -276,7 +279,7 @@ namespace Fling
         return !t_In.HasFailed();
     }
 
-    bool MessageStream::ReadPiece(BitReader& t_In)
+    bool MessageStream::ReadPiece(BitReader& t_In, const uint64 t_Sequence)
     {
         const uint32 Index = static_cast<uint32>(t_In.Bits(m_ChannelBits));
         const uint16 WireId = static_cast<uint16>(t_In.Bits(IdBits));
@@ -305,6 +308,11 @@ namespace Fling
         }
 
         Channel& Item = m_Channels[Index];
+        if (Item.Mode == NetChannelMode::Unreliable)
+        {
+            ReadUnreliable(Index, WireId, Count, Piece, Bytes, t_Sequence);
+            return true;
+        }
         const uint64 Id = ExpandSequence(WireId, Item.NextId);
         if (Id == 0)
         {
@@ -312,29 +320,7 @@ namespace Fling
         }
         if (Id < Item.NextId)
         {
-            // Here already, or too late
-            return true;
-        }
-
-        if (Item.Mode == NetChannelMode::Unreliable)
-        {
-            if (Id > Item.NextId || Item.Incoming.empty())
-            {
-                Item.Incoming.clear();
-                Item.Incoming.emplace_back();
-                Item.NextId = Id;
-            }
-            IncomingMessage& Message = Item.Incoming.front();
-            if (!TakePiece(Message, Count, Piece, Bytes))
-            {
-                return false;
-            }
-            if (Message.IsComplete())
-            {
-                Give(Index, Message);
-                Item.Incoming.clear();
-                ++Item.NextId;
-            }
+            // Here already
             return true;
         }
 
@@ -382,6 +368,43 @@ namespace Fling
         return true;
     }
 
+    void MessageStream::ReadUnreliable(const uint32 t_Channel,
+                                       const uint16 t_Id,
+                                       const uint32 t_Count,
+                                       const uint32 t_Piece,
+                                       const std::span<const uint8> t_Bytes,
+                                       const uint64 t_Sequence)
+    {
+        // Each piece goes once, in order. So a newer packet never has an older message, and the id can only have gone
+        // up, by any amount: many can be lost in one long silence. An older packet is of use for the current one only
+        Channel& Item = m_Channels[t_Channel];
+        const uint64 Last = Item.NextId - 1;
+        const uint64 Id = Last + static_cast<uint16>(t_Id - static_cast<uint16>(Last));
+        const bool IsCurrent = Id == Item.NextId && !Item.Incoming.empty();
+        if (Id == Last || (t_Sequence < Item.NewestSequence && !IsCurrent))
+        {
+            return;
+        }
+        Item.NewestSequence = Math::Max(Item.NewestSequence, t_Sequence);
+        if (!IsCurrent)
+        {
+            Item.Incoming.clear();
+            Item.Incoming.emplace_back();
+            Item.NextId = Id;
+        }
+        IncomingMessage& Message = Item.Incoming.front();
+        if (!TakePiece(Message, t_Count, t_Piece, t_Bytes))
+        {
+            return;
+        }
+        if (Message.IsComplete())
+        {
+            Give(t_Channel, Message);
+            Item.Incoming.clear();
+            ++Item.NextId;
+        }
+    }
+
     bool MessageStream::TakePiece(IncomingMessage& t_Message,
                                   const uint32 t_Count,
                                   const uint32 t_Piece,
@@ -410,6 +433,7 @@ namespace Fling
     void MessageStream::Give(const uint32 t_Channel, IncomingMessage& t_Message)
     {
         t_Message.IsGiven = true;
+        m_ArrivedBytes += t_Message.Bytes.size() + MessageOverhead;
         m_Arrived.push_back({t_Channel, std::move(t_Message.Bytes)});
     }
 } // namespace Fling

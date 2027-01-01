@@ -12,6 +12,14 @@
 
 namespace Fling
 {
+    /** Who may send. The other side ends the connection when it gets a payload all the same. */
+    enum class BulkDirection : uint8
+    {
+        ToClient,
+        ToServer,
+        Both,
+    };
+
     /**
      * Large payloads, such as all of the state for a player who joins late. One after the other, each arrives once and
      * whole. It uses only budget that the other streams leave.
@@ -31,16 +39,20 @@ namespace Fling
         /**
          * For NetDriverDesc::Streams. Put it last.
          *
-         * @param t_MaxBytes  The largest payload, at most LargestMaxBytes. Both sides must have the same
+         * @param t_MaxBytes  The largest payload, at most LargestMaxBytes. Both sides must have the same. A receiver
+         * can need twice as much memory for each connection
          */
-        static NetStreamDesc Describe(String t_Name, uint32 t_MaxBytes = DefaultMaxBytes);
+        static NetStreamDesc Describe(String t_Name, BulkDirection t_Direction, uint32 t_MaxBytes = DefaultMaxBytes);
 
-        explicit BulkStream(uint32 t_MaxBytes = DefaultMaxBytes);
+        explicit BulkStream(uint32 t_MaxBytes = DefaultMaxBytes, bool t_MaySend = true, bool t_MayReceive = true);
 
-        /** Puts a payload in the queue. False when it is too large. */
+        /** Puts a payload in the queue. False when it is too large, or when this side may not send. */
         [[nodiscard]] bool Send(std::vector<uint8> t_Bytes);
 
-        /** Takes the next payload that has arrived. */
+        /**
+         * Takes the next payload that has arrived. Take all of them after each NetDriver::Receive. With more bytes
+         * waiting than the largest payload has, the connection ends.
+         */
         bool Poll(std::vector<uint8>& t_Out);
 
         /** The payloads that have not arrived in full. */
@@ -69,6 +81,8 @@ namespace Fling
         NetPiece* FindPiece(const SentBlock& t_Sent);
 
         const uint32 m_MaxBytes;
+        const bool m_MaySend;
+        const bool m_MayReceive;
         uint32 m_SizeBits = 0;
 
         /** The first one is on its way, and has the number m_OutgoingId. */
@@ -89,5 +103,6 @@ namespace Fling
         std::deque<bool> m_Received;
         std::vector<uint8> m_IncomingBytes;
         std::deque<std::vector<uint8>> m_Arrived;
+        uint64 m_ArrivedBytes = 0;
     };
 } // namespace Fling

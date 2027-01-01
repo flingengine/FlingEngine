@@ -208,9 +208,10 @@ TEST_CASE("Why a connection is refused", "[NetCore][NetDriver]")
     {
         Node& Server = World.AddServer(RecorderDesc(SilentRecord()));
         NetDriverDesc Desc;
+        bool IsOldVersion = false;
         SECTION("with another stream")
         {
-            Desc.Streams.push_back(BulkStream::Describe("Recorder"));
+            Desc.Streams.push_back(BulkStream::Describe("Recorder", BulkDirection::Both));
         }
         SECTION("with another schema")
         {
@@ -220,7 +221,18 @@ TEST_CASE("Why a connection is refused", "[NetCore][NetDriver]")
         SECTION("with no stream")
         {
         }
+        SECTION("with another version of the protocol")
+        {
+            Desc = RecorderDesc(SilentRecord());
+            IsOldVersion = true;
+        }
         Node& Client = World.Add(Desc);
+        Client.Cable->OnSend = [IsOldVersion](std::vector<uint8>& t_Bytes)
+        {
+            // After the type and the magic number
+            t_Bytes[5] = static_cast<uint8>(t_Bytes[5] + (IsOldVersion ? 1 : 0));
+            return true;
+        };
         const auto Connection = Client.Driver->Connect(World.ServerEndpoint());
         World.Run(50);
         CHECK(Connection->DisconnectReason() == Reason::VersionMismatch);
@@ -479,13 +491,13 @@ TEST_CASE("The handshake makes one connection, whatever is lost or repeated", "[
             World.Run(1000);
         }
         CHECK(Connected >= 19);
-        uint32 Made = 0;
+        std::set<const NetConnection*> Made;
         for (const NetEvent& Event : Server.Events)
         {
-            Made += Event.Status == Status::Connected && Event.Connection->IsIncoming() ? 1 : 0;
+            Made.insert(Event.Connection.get());
         }
-        // An unstable one that recovers would also count
-        CHECK(Made <= 20 + std::ranges::count(Server.StatusList(), Status::Unstable));
+        CHECK(Made.size() >= Connected);
+        CHECK(Made.size() <= 20);
     }
 }
 
@@ -562,24 +574,105 @@ TEST_CASE("False requests make no connection and get small answers", "[NetCore][
     CHECK(Server.Events.empty());
     CHECK(Server.Driver->Connections().empty());
 
-    // One network can ask only so often, and a short request gets no answer
+    // A short request gets no answer, because that could be larger
     Answers = 0;
-    const auto From = World.Open({IpAddress::FromV4(30, 0, 0, 1), 99});
     Request.pop_back();
-    for (uint32 Index = 0; Index < 1000; ++Index)
+    const auto From = World.Open({IpAddress::FromV4(30, 0, 0, 1), 99});
+    const Datagram Item{World.ServerEndpoint(), Request};
+    SocketResult Result = SocketResult::Ok;
+    From->Send({&Item, 1}, Result);
+    World.Run(10);
+    CHECK(Answers == 0);
+}
+
+TEST_CASE("False requests do not lock out the players of a network", "[NetCore][NetDriver]")
+{
+    NetWorld World;
+    World.AddServer({});
+    Node& Client = World.Add({}, {IpAddress::FromV4(50, 1, 1, 77), 5000});
+    std::vector<uint8> Request;
+    Client.Cable->OnSend = [&Request](const std::span<const uint8> t_Bytes)
     {
-        if (Index == 500)
+        Request.assign(t_Bytes.begin(), t_Bytes.end());
+        return false;
+    };
+    const auto First = Client.Driver->Connect(World.ServerEndpoint());
+    World.Run(20);
+    First->Disconnect();
+    Client.Cable->OnSend = {};
+    const auto Liar = World.Open({IpAddress::FromV4(50, 1, 1, 1), 1});
+    std::shared_ptr<NetConnection> Connection;
+    for (uint32 Count = 0; Count < 3000; ++Count)
+    {
+        if (Count == 2000)
         {
-            CHECK(Answers == 0);
-            Request.push_back(0);
+            Connection = Client.Driver->Connect(World.ServerEndpoint());
         }
         const Datagram Item{World.ServerEndpoint(), Request};
         SocketResult Result = SocketResult::Ok;
-        From->Send({&Item, 1}, Result);
+        Liar->Send({&Item, 1}, Result);
         World.Run(1);
     }
-    CHECK(Answers >= 40);
-    CHECK(Answers <= 52);
+    CHECK(Connection->Status() == Status::Connected);
+}
+
+TEST_CASE("New connections from one network are limited", "[NetCore][NetDriver]")
+{
+    NetWorld World;
+    NetDriverDesc Desc;
+    SECTION("in their rate, and all get in at the end")
+    {
+        Desc.MaxConnections = 100;
+        Desc.MaxConnectionsPerAddress = 100;
+        Node& Server = World.AddServer(Desc);
+        for (uint8 Index = 1; Index <= 60; ++Index)
+        {
+            World.Add({}, {IpAddress::FromV4(40, 0, 0, Index), 5000}).Driver->Connect(World.ServerEndpoint());
+        }
+        World.Run(100);
+        CHECK(Server.Driver->Connections().size() >= 40);
+        CHECK(Server.Driver->Connections().size() <= 43);
+        World.Run(2500);
+        CHECK(Server.Driver->Connections().size() == 60);
+    }
+    SECTION("and one site with IPv6 counts as one address")
+    {
+        Desc.MaxConnectionsPerAddress = 2;
+        Node& Server = World.AddServer(Desc);
+        std::vector<std::shared_ptr<NetConnection>> All;
+        for (const char* Address :
+             {"2001:db8:0:1100::1", "2001:db8:0:1100::2", "2001:db8:0:11ff::3", "2001:db8:0:1200::1"})
+        {
+            Node& Client = World.Add({}, {*IpAddress::Parse(Address), 5000});
+            All.push_back(Client.Driver->Connect(World.ServerEndpoint()));
+            World.Run(50);
+        }
+        CHECK(All[1]->Status() == Status::Connected);
+        CHECK(All[2]->DisconnectReason() == Reason::ServerFull);
+        CHECK(All[3]->Status() == Status::Connected);
+        CHECK(Server.Driver->Connections().size() == 3);
+    }
+}
+
+TEST_CASE("A client that gives up during the handshake leaves nobody on the server", "[NetCore][NetDriver]")
+{
+    NetWorld World;
+    Node& Server = World.AddServer({});
+    NetSimSettings Sim;
+    Sim.LagMs = 100;
+    Node& Client = World.Add({}, {}, &Sim);
+    const auto Connection = Client.Driver->Connect(World.ServerEndpoint());
+    for (uint32 Count = 0; Count < 1000 && Server.Events.empty(); ++Count)
+    {
+        World.Run(1);
+    }
+    REQUIRE(Server.StatusList() == std::vector{Status::Connected});
+    REQUIRE(Connection->Status() == Status::Connecting);
+    Connection->Disconnect();
+    World.Run(300);
+    CHECK(Connection->DisconnectReason() == Reason::LocalRequest);
+    CHECK(Server.LastReason() == Reason::RemoteRequest);
+    CHECK(Server.Driver->Connections().empty());
 }
 
 TEST_CASE("A client keeps its connection when its address changes", "[NetCore][NetDriver]")
@@ -768,7 +861,7 @@ TEST_CASE("Messages and payloads on a bad network", "[NetCore][NetDriver]")
         Desc.Streams.push_back(MessageStream::Describe(
             "Messages",
             {NetChannelMode::ReliableOrdered, NetChannelMode::ReliableUnordered, NetChannelMode::Unreliable}));
-        Desc.Streams.push_back(BulkStream::Describe("Bulk"));
+        Desc.Streams.push_back(BulkStream::Describe("Bulk", BulkDirection::ToServer));
         return Desc;
     };
     NetSimSettings Sim;
@@ -939,7 +1032,7 @@ TEST_CASE("The send budget holds back what can wait", "[NetCore][NetDriver]")
         NetDriverDesc Desc;
         Desc.Streams.push_back(RecorderStream::Describe(t_Records[0], NetStreamBudget::Always));
         Desc.Streams.push_back(RecorderStream::Describe(t_Records[1]));
-        Desc.Streams.push_back(BulkStream::Describe("Bulk"));
+        Desc.Streams.push_back(BulkStream::Describe("Bulk", BulkDirection::ToServer));
         Desc.Settings.MinBytesPerSecond = 32 * 1024;
         Desc.Settings.MaxBytesPerSecond = 32 * 1024;
         return Desc;
@@ -1001,6 +1094,89 @@ TEST_CASE("The send budget holds back what can wait", "[NetCore][NetDriver]")
     }
 }
 
+TEST_CASE("A large unreliable message does not stop a reliable channel", "[NetCore][NetDriver]")
+{
+    NetWorld World;
+    NetDriverDesc Desc;
+    Desc.Streams.push_back(
+        MessageStream::Describe("Messages", {NetChannelMode::Unreliable, NetChannelMode::ReliableOrdered}));
+    // The message needs two seconds, which is much more than the time after which a reliable one goes again
+    Desc.Settings.StartBytesPerSecond = Desc.Settings.MinBytesPerSecond;
+    Desc.Settings.MaxBytesPerSecond = Desc.Settings.MinBytesPerSecond;
+    Node& Server = World.AddServer(Desc);
+    NetSimSettings Sim;
+    Sim.LagMs = 30;
+    Node& Client = World.Add(Desc, {}, &Sim);
+    const auto Connection = Client.Driver->Connect(World.ServerEndpoint());
+    auto& Messages = static_cast<MessageStream&>(Connection->Stream(0));
+    REQUIRE(Messages.Send(0, NumberMessage(1, MessageStream::MaxMessageBytes)));
+    REQUIRE(Messages.Send(1, NumberMessage(2, 10)));
+    std::vector<uint32> Arrived;
+    Server.OnStep = [&]()
+    {
+        NetMessage Message;
+        while (!Server.Driver->Connections().empty() &&
+               static_cast<MessageStream&>(Server.Driver->Connections().front()->Stream(0)).Poll(Message))
+        {
+            Arrived.push_back(NumberOf(Message));
+        }
+    };
+    World.Run(4000);
+    CHECK(Arrived == std::vector<uint32>{1, 2});
+    CHECK(Connection->StreamStats(0).SentBits < 18 * 1024 * 8);
+}
+
+TEST_CASE("After a bad network the other streams go on soon", "[NetCore][NetDriver]")
+{
+    NetWorld World;
+    const auto Commands = std::make_shared<Record>();
+    Commands->Padding = 300;
+    const auto MakeDesc = [](const std::shared_ptr<Record>& t_Record)
+    {
+        NetDriverDesc Desc;
+        Desc.Streams.push_back(RecorderStream::Describe(t_Record, NetStreamBudget::Always));
+        Desc.Streams.push_back(MessageStream::Describe("Messages", {NetChannelMode::ReliableOrdered}));
+        return Desc;
+    };
+    Node& Server = World.AddServer(MakeDesc(SilentRecord()));
+    Node& Client = World.Add(MakeDesc(Commands));
+    Client.StepNs = 16 * NsPerMs;
+    const auto Connection = Client.Driver->Connect(World.ServerEndpoint());
+    SimRandom Random(4, SimRandom::StreamOf("NetDriverTests.Debt"));
+    bool IsBad = true;
+    Client.Cable->OnSend = [&](std::span<const uint8>)
+    {
+        return !IsBad || Random.RangeInclusive(1, 4) != 1;
+    };
+    uint32 Next = 0;
+    Client.OnStep = [&]()
+    {
+        while (static_cast<MessageStream&>(Connection->Stream(1)).Send(0, NumberMessage(Next, 100)))
+        {
+            ++Next;
+        }
+    };
+    uint32 Arrived = 0;
+    Server.OnStep = [&]()
+    {
+        NetMessage Message;
+        while (!Server.Driver->Connections().empty() &&
+               static_cast<MessageStream&>(Server.Driver->Connections().front()->Stream(1)).Poll(Message))
+        {
+            ++Arrived;
+        }
+    };
+    World.Run(30'000);
+    REQUIRE(Connection->IsOpen());
+    CHECK(Connection->Stats().BudgetBytesPerSecond < 12 * 1024);
+    IsBad = false;
+    const uint32 Before = Arrived;
+    World.Run(4000);
+    CHECK(Arrived > Before + 20);
+    World.Run(30'000);
+    CHECK(Connection->Status() == Status::Connected);
+}
+
 TEST_CASE("A reliable channel that stays full ends the connection", "[NetCore][NetDriver]")
 {
     NetWorld World;
@@ -1039,7 +1215,7 @@ TEST_CASE("Random packets do no harm", "[NetCore][NetDriver]")
     NetDriverDesc Desc;
     Desc.Streams.push_back(MessageStream::Describe(
         "Messages", {NetChannelMode::ReliableOrdered, NetChannelMode::ReliableUnordered, NetChannelMode::Unreliable}));
-    Desc.Streams.push_back(BulkStream::Describe("Bulk"));
+    Desc.Streams.push_back(BulkStream::Describe("Bulk", BulkDirection::ToServer));
     Desc.Settings.HeartbeatMs = 20;
     SimRandom Random(11, SimRandom::StreamOf("NetDriverTests.Fuzz"));
     const auto Damage = [&Random](std::vector<uint8>& t_Bytes)
@@ -1203,7 +1379,7 @@ TEST_CASE("A driver refuses a description that it cannot use", "[NetCore][NetDri
     }
     SECTION("payloads that are too large")
     {
-        Desc.Streams.push_back(BulkStream::Describe("Bulk", BulkStream::LargestMaxBytes + 1));
+        Desc.Streams.push_back(BulkStream::Describe("Bulk", BulkDirection::Both, BulkStream::LargestMaxBytes + 1));
     }
     String Error;
     CHECK(NetDriver::Create(LoopbackTransport::Open(Network), Desc, Error) == nullptr);

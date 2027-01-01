@@ -217,7 +217,10 @@ its sizes then.
 - **The server keeps no memory** for a client until the cookie comes back. So a flood of requests with false
   addresses cannot fill the table.
 - **No amplification.** `ConnectRequest` and `ChallengeResponse` must be padded to the full 1200 bytes, and every answer is smaller.
-- Requests are rate limited per address prefix (20 per second, in a table of fixed size), and one address can have only so many connections (a setting).
+- **New connections** are rate limited per network (a /24 or a /56: 20 per second, in a table of fixed size). That check comes after the cookie. A limit on the
+  requests would let anyone use up the rate of a network with false addresses, and lock its players out. A challenge is cheap and small, so the requests need none.
+- One address can have only so many connections (a setting). For IPv6 it is one /56, because one site has all of its addresses.
+- **A client that gives up** during the handshake answers a late `Accepted` with a `Disconnect`, so the server does not keep a player who is not there.
 - **A client that starts again** on the same address and port makes its old connection end on the server. So one driver has at most one connection to one server.
 - A host name can have several addresses. The requests go to them in turn, and the first one that answers is taken.
 - **`Accepted` can be lost.** The client then sends `ChallengeResponse` again, and the server answers with the same `Accepted`. It does not
@@ -364,7 +367,7 @@ knows whether the other side reads everything in a packet (section 7).
 Streams write in the order that they are registered, so the first one never starves. The list is fixed before the
 handshake and is part of the schema hash. Each has a budget class:
 
-- `Always`: one packet in each `Send`, also with no budget. Commands.
+- `Always`: one packet in each `Send`, also with no budget. Commands. What it spends too much is a debt, of at most one burst (a quarter of a second), so the others do not wait long when the network is good again.
 - `Normal`: while there is budget.
 - `Spare`: only while more than half of the saved budget is left, so that a large payload takes nothing from the next sim frame.
 
@@ -390,15 +393,17 @@ same. We do not copy its RPCs: a request is a queue component, or a message.
 | `ReliableUnordered` | Independent events |
 | `Unreliable` | Cosmetic events. Newest wins, old ones are dropped |
 
-- Each message has a 16-bit id. The sender keeps a message until a packet that had it is acked. It goes again at once when its packet is reported as lost, or
-  after 1.25 round trips and 100 ms. The 100 ms are for the ack, which waits for the next packet of the other side: without them, every message would go twice on a fast network.
+- Each message has a 16-bit id. The sender keeps a message until a packet that had it is acked. It goes again at once when its packet is reported as lost, or after 1.25 round trips and the time of one heartbeat. That time is for the ack, which waits for the next packet of the other side: without them, every message would go twice on a fast network.
 - At most 256 unacked messages per channel, and 256 KiB. The receiver holds the same, so the sender can never send one
-  that the receiver has no place for. When a channel is full, `MessageStream::Send` returns false. One that stays full for `TimeoutMs`, with nothing of it arriving, closes the connection (`TimedOut`).
+  that the receiver has no place for. When a channel is full, `MessageStream::Send` returns false. One that stays full for `TimeoutMs`, with nothing of it arriving, closes the connection (`TimedOut`). Time in which the stream had no budget does not count.
 - A message of more than 256 bytes is split into pieces of 256 bytes. So it also goes on when the streams before it leave only a small space. The limit is 16 KiB. Larger data uses `BulkStream`.
+- A piece of an unreliable message goes once. A long silence can lose more than 32768 of them, so the receiver uses the packet sequence to know that an id is newer.
+- Channels write in the order of the list, as the streams do.
+- **What nobody takes has a limit**, because the other side can send what it wants: 16 MiB for messages, and the size of the largest payload for `BulkStream`. More ends the connection.
 - Names in a message are sent as their hash, because a message can wait behind a lost one (section 7).
 
 `BulkStream` sends one payload after the other, in blocks of 512 bytes, with at most 1024 blocks on their way. The receiver allocates for the blocks that arrive, not for the
-size that the packet says. The largest payload is 16 MiB, or what the game sets.
+size that the packet says. The largest payload is 16 MiB, or what the game sets. It has a direction (to the client, to the server, or both), so a server that only sends does not take payloads from clients.
 
 So we have ordering in three places, and only where it is needed: packets by sequence, messages by channel, and game
 data by sim frame number.

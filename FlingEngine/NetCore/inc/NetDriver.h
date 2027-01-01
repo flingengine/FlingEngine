@@ -38,6 +38,7 @@ namespace Fling
 
         /** More clients get ServerFull. */
         uint32 MaxConnections = 64;
+        /** An IPv6 address counts with all others of its /56, because one site has that many. */
         uint32 MaxConnectionsPerAddress = 16;
 
         /** Each client gets these bytes when it connects. At most MaxSessionFactsBytes. */
@@ -116,7 +117,7 @@ namespace Fling
 
         NetDriver(NetDriverDesc t_Desc, std::unique_ptr<NetHost> t_Host);
 
-        std::shared_ptr<NetConnection> Add(uint32 t_Handle, std::shared_ptr<NetPeerShared> t_Shared);
+        std::shared_ptr<NetConnection> Add(uint32 t_Handle, std::shared_ptr<NetPeerShared> t_Shared, bool t_IsIncoming);
         void SetStatus(const std::shared_ptr<NetConnection>& t_Connection,
                        NetConnectionStatus t_Status,
                        NetDisconnectReason t_Reason = NetDisconnectReason::None);

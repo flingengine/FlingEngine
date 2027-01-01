@@ -52,7 +52,13 @@ namespace Fling
         static constexpr uint32 MaxWaiting = 256;
         static constexpr uint32 MaxWaitingBytes = 256 * 1024;
 
-        /** For NetDriverDesc::Streams. At most MaxChannels. Both sides must have the same channels. */
+        /** With more than this in messages that nobody takes, the connection ends. One Receive never brings as much. */
+        static constexpr uint32 MaxUnreadBytes = 16 * 1024 * 1024;
+
+        /**
+         * For NetDriverDesc::Streams. At most MaxChannels. Both sides must have the same channels. They write in this
+         * order, so put the ones that matter most first.
+         */
         static NetStreamDesc Describe(String t_Name,
                                       std::vector<NetChannelMode> t_Channels,
                                       NetStreamBudget t_Budget = NetStreamBudget::Normal);
@@ -68,7 +74,8 @@ namespace Fling
          */
         [[nodiscard]] bool Send(uint32 t_Channel, std::span<const uint8> t_Bytes);
 
-        /** Takes the next message that has arrived. Take all of them after each NetDriver::Receive. */
+        /** Takes the next message that has arrived. Take all of them after each NetDriver::Receive, also on a side that
+         * expects none: the other side can send what it wants. */
         bool Poll(NetMessage& t_Out);
 
         /** The reliable messages that may not have arrived yet. */
@@ -109,13 +116,15 @@ namespace Fling
             uint32 OutgoingBytes = 0;
             /** It was full for a message, and no piece has arrived since. */
             bool IsStuck = false;
-            /** When Write first saw that. 0: not yet. */
-            int64 StuckSinceNs = 0;
+            /** For how long, without the time in which the stream was not allowed to write. */
+            int64 StuckNs = 0;
 
             /** Reliable: the first one has the id NextId. Unreliable: only that one, which is the newest. */
             std::deque<IncomingMessage> Incoming;
             uint64 NextId = 1;
             uint32 IncomingBytes = 0;
+            /** Unreliable: of the newest packet that had a piece. */
+            uint64 NewestSequence = 0;
         };
 
         struct SentPiece
@@ -131,7 +140,13 @@ namespace Fling
         bool
         WritePiece(BitWriter& t_Out, uint32 t_Channel, uint64 t_Id, const OutgoingMessage& t_Message, uint32 t_Piece);
 
-        bool ReadPiece(BitReader& t_In);
+        bool ReadPiece(BitReader& t_In, uint64 t_Sequence);
+        void ReadUnreliable(uint32 t_Channel,
+                            uint16 t_Id,
+                            uint32 t_Count,
+                            uint32 t_Piece,
+                            std::span<const uint8> t_Bytes,
+                            uint64 t_Sequence);
         bool TakePiece(IncomingMessage& t_Message, uint32 t_Count, uint32 t_Piece, std::span<const uint8> t_Bytes);
         void Give(uint32 t_Channel, IncomingMessage& t_Message);
 
@@ -139,5 +154,7 @@ namespace Fling
         uint32 m_ChannelBits = 0;
         std::unordered_map<PacketId, std::vector<SentPiece>> m_Sent;
         std::deque<NetMessage> m_Arrived;
+        uint64 m_ArrivedBytes = 0;
+        int64 m_LastWriteNs = 0;
     };
 } // namespace Fling

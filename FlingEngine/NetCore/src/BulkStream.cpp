@@ -12,27 +12,36 @@ namespace Fling
     namespace
     {
         constexpr uint32 IdBits = 16;
+
+        /** Empty payloads need memory too. */
+        constexpr uint64 PayloadOverhead = 64;
     } // namespace
 
-    NetStreamDesc BulkStream::Describe(String t_Name, const uint32 t_MaxBytes)
+    NetStreamDesc BulkStream::Describe(String t_Name, const BulkDirection t_Direction, const uint32 t_MaxBytes)
     {
         NetStreamDesc Desc;
         Desc.Name = std::move(t_Name);
-        Desc.Schema = t_MaxBytes;
+        Desc.Schema = uint64{t_MaxBytes} << 8 | static_cast<uint64>(t_Direction);
         Desc.Budget = NetStreamBudget::Spare;
         // With a limit that is too large there is no Create, and NetDriver::Create fails
         if (t_MaxBytes <= LargestMaxBytes)
         {
-            Desc.Create = [t_MaxBytes]()
+            Desc.Create = [t_Direction, t_MaxBytes](const bool t_IsIncoming)
             {
-                return std::make_unique<BulkStream>(t_MaxBytes);
+                const BulkDirection FromHere = t_IsIncoming ? BulkDirection::ToClient : BulkDirection::ToServer;
+                const bool IsBoth = t_Direction == BulkDirection::Both;
+                return std::make_unique<BulkStream>(
+                    t_MaxBytes, IsBoth || t_Direction == FromHere, IsBoth || t_Direction != FromHere);
             };
         }
         return Desc;
     }
 
-    BulkStream::BulkStream(const uint32 t_MaxBytes)
-        : m_MaxBytes(t_MaxBytes), m_SizeBits(static_cast<uint32>(std::bit_width(t_MaxBytes)))
+    BulkStream::BulkStream(const uint32 t_MaxBytes, const bool t_MaySend, const bool t_MayReceive)
+        : m_MaxBytes(t_MaxBytes),
+          m_MaySend(t_MaySend),
+          m_MayReceive(t_MayReceive),
+          m_SizeBits(static_cast<uint32>(std::bit_width(t_MaxBytes)))
     {
     }
 
@@ -48,7 +57,7 @@ namespace Fling
 
     bool BulkStream::Send(std::vector<uint8> t_Bytes)
     {
-        if (t_Bytes.size() > m_MaxBytes)
+        if (!m_MaySend || t_Bytes.size() > m_MaxBytes)
         {
             return false;
         }
@@ -63,6 +72,7 @@ namespace Fling
             return false;
         }
         t_Out = std::move(m_Arrived.front());
+        m_ArrivedBytes -= t_Out.size() + PayloadOverhead;
         m_Arrived.pop_front();
         return true;
     }
@@ -83,7 +93,7 @@ namespace Fling
         const uint32 Count = BlockCount(Size);
         m_Window.resize(Math::Min(Count - m_WindowStart, WindowBlocks));
 
-        const int64 ResendNs = NetPiece::ResendNs(t_Info.PingNs);
+        const int64 ResendNs = NetPiece::ResendNs(t_Info.PingNs, t_Info.HeartbeatNs);
         const uint32 IndexBits = static_cast<uint32>(std::bit_width(Count - 1));
         std::vector<SentBlock> Sent;
         bool HasMore = false;
@@ -169,6 +179,10 @@ namespace Fling
 
     bool BulkStream::Read(BitReader& t_In, uint64)
     {
+        if (!m_MayReceive)
+        {
+            return false;
+        }
         while (t_In.BitsLeft() > 0)
         {
             const uint64 Id = ExpandSequence(static_cast<uint16>(t_In.Bits(IdBits)), m_IncomingId);
@@ -198,6 +212,11 @@ namespace Fling
 
             if (!m_HasIncoming)
             {
+                // The ones before it must have been taken
+                if (m_ArrivedBytes > m_MaxBytes + PayloadOverhead * 1024)
+                {
+                    return false;
+                }
                 m_HasIncoming = true;
                 m_IncomingSize = Size;
             }
@@ -233,6 +252,7 @@ namespace Fling
             }
             if (m_IncomingStart == Count)
             {
+                m_ArrivedBytes += m_IncomingBytes.size() + PayloadOverhead;
                 m_Arrived.push_back(std::move(m_IncomingBytes));
                 m_IncomingBytes = {};
                 m_HasIncoming = false;

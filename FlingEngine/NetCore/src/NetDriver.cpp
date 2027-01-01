@@ -162,16 +162,18 @@ namespace Fling
         m_Host->Pump();
     }
 
-    std::shared_ptr<NetConnection> NetDriver::Add(const uint32 t_Handle, std::shared_ptr<NetPeerShared> t_Shared)
+    std::shared_ptr<NetConnection>
+    NetDriver::Add(const uint32 t_Handle, std::shared_ptr<NetPeerShared> t_Shared, const bool t_IsIncoming)
     {
         std::shared_ptr<NetConnection> New(new NetConnection());
         New->m_Driver = this;
+        New->m_IsIncoming = t_IsIncoming;
         New->m_Handle = t_Handle;
         New->m_Shared = std::move(t_Shared);
         for (const NetStreamDesc& Item : m_Desc.Streams)
         {
             NetConnection::StreamSlot& Slot = New->m_Streams.emplace_back();
-            Slot.Stream = Item.Create();
+            Slot.Stream = Item.Create(t_IsIncoming);
             Slot.Budget = Item.Budget;
         }
         m_Connections.emplace(t_Handle, New);
@@ -180,7 +182,7 @@ namespace Fling
 
     std::shared_ptr<NetConnection> NetDriver::Connect(const NetEndpoint& t_Server)
     {
-        std::shared_ptr<NetConnection> New = Add(m_Host->NextHandle(), std::make_shared<NetPeerShared>());
+        std::shared_ptr<NetConnection> New = Add(m_Host->NextHandle(), std::make_shared<NetPeerShared>(), false);
         New->m_Remote = t_Server;
         SetStatus(New, NetConnectionStatus::Connecting);
         NetCommand Command;
@@ -200,7 +202,7 @@ namespace Fling
             m_Resolver = m_Desc.LookupHost ? std::make_unique<HostResolver>(m_Desc.LookupHost)
                                            : std::make_unique<HostResolver>();
         }
-        std::shared_ptr<NetConnection> New = Add(m_Host->NextHandle(), std::make_shared<NetPeerShared>());
+        std::shared_ptr<NetConnection> New = Add(m_Host->NextHandle(), std::make_shared<NetPeerShared>(), false);
         New->m_Remote.Port = t_Port;
         New->m_Lookup = m_Resolver->Resolve(t_Host, t_Port);
         SetStatus(New, NetConnectionStatus::Resolving);
@@ -310,8 +312,7 @@ namespace Fling
             {
                 if (t_Notice.What == NetNotice::Kind::Accepted)
                 {
-                    const std::shared_ptr<NetConnection> New = Add(t_Notice.Handle, std::move(t_Notice.Shared));
-                    New->m_IsIncoming = true;
+                    const std::shared_ptr<NetConnection> New = Add(t_Notice.Handle, std::move(t_Notice.Shared), true);
                     New->m_Remote = t_Notice.Remote;
                     SetStatus(New, NetConnectionStatus::Connected);
                     return;
@@ -478,6 +479,7 @@ namespace Fling
             Info.Packet = ++t_Connection.m_LastPacket;
             Info.NowNs = t_NowNs;
             Info.PingNs = static_cast<int64>(static_cast<double>(t_Connection.m_Stats.PingMs) * 1'000'000.0);
+            Info.HeartbeatNs = static_cast<int64>(m_Desc.Settings.HeartbeatMs) * 1'000'000;
             Info.TimeoutNs = static_cast<int64>(m_Desc.Settings.TimeoutMs) * 1'000'000;
             NetConnection::FilledPacket Filled{Info.Packet, 0};
             BitWriter Out(std::span(Buffer->Bytes).subspan(PacketHeaderBytes, MaxPacketDataBytes));

@@ -7,10 +7,12 @@
 #include "SimRandom.h"
 #include "SipHash.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <catch2/catch_all.hpp>
 #include <map>
+#include <memory>
 #include <numeric>
 #include <vector>
 
@@ -40,10 +42,13 @@ namespace
         return Bytes;
     }
 
-    bool ReadAll(NetStream& t_Stream, const std::span<const uint8> t_Bytes, const std::size_t t_Bits)
+    bool ReadAll(NetStream& t_Stream,
+                 const std::span<const uint8> t_Bytes,
+                 const std::size_t t_Bits,
+                 const uint64 t_Sequence = 1)
     {
         BitReader In(t_Bytes, t_Bits);
-        return t_Stream.Read(In, 1) && !In.HasFailed() && In.BitsLeft() == 0;
+        return t_Stream.Read(In, t_Sequence) && !In.HasFailed() && In.BitsLeft() == 0;
     }
 
     /** One piece of a split message, as MessageStream writes it for one channel. */
@@ -252,7 +257,7 @@ TEST_CASE("A reliable message goes again when it must", "[NetCore][NetStream]")
     std::size_t Bits = 0;
     WriteOnce(Sender, 1, 0, Bits);
     CHECK(Bits > 0);
-    const int64 Resend = NetPiece::ResendNs(50 * Ms);
+    const int64 Resend = NetPiece::ResendNs(50 * Ms, 100 * Ms);
     WriteOnce(Sender, 2, Resend - 1, Bits);
     CHECK(Bits == 0);
     WriteOnce(Sender, 3, Resend, Bits);
@@ -383,6 +388,151 @@ TEST_CASE("A bulk stream sends a lost block again at once", "[NetCore][NetStream
     CHECK(Sender.WaitingCount() == 1);
     Sender.OnDelivered(5);
     CHECK(Sender.WaitingCount() == 0);
+}
+
+TEST_CASE("The ids of messages and payloads go over the end of 16 bits", "[NetCore][NetStream]")
+{
+    MessageStream Sender(
+        {NetChannelMode::ReliableOrdered, NetChannelMode::ReliableUnordered, NetChannelMode::Unreliable});
+    MessageStream Receiver(
+        {NetChannelMode::ReliableOrdered, NetChannelMode::ReliableUnordered, NetChannelMode::Unreliable});
+    BulkStream BulkSender;
+    BulkStream BulkReceiver;
+    uint32 Wrong = 0;
+    for (uint32 Number = 1; Number <= 140'000; ++Number)
+    {
+        const std::array<uint8, 3> Bytes = {
+            static_cast<uint8>(Number), static_cast<uint8>(Number >> 8), static_cast<uint8>(Number >> 16)};
+        for (uint32 Channel = 0; Channel < 3; ++Channel)
+        {
+            Wrong += Sender.Send(Channel, Bytes) ? 0 : 1;
+        }
+        Wrong += BulkSender.Send({Bytes.begin(), Bytes.end()}) ? 0 : 1;
+        std::size_t Bits = 0;
+        const std::vector<uint8> Part = WriteOnce(Sender, Number, Number, Bits, 64);
+        Wrong += ReadAll(Receiver, Part, Bits, Number) ? 0 : 1;
+        const std::vector<uint8> BulkPart = WriteOnce(BulkSender, Number, Number, Bits, 64);
+        Wrong += ReadAll(BulkReceiver, BulkPart, Bits, Number) ? 0 : 1;
+        Sender.OnDelivered(Number);
+        BulkSender.OnDelivered(Number);
+        NetMessage Message;
+        for (uint32 Channel = 0; Channel < 3; ++Channel)
+        {
+            Wrong += Receiver.Poll(Message) && Message.Channel == Channel && std::ranges::equal(Message.Bytes, Bytes)
+                         ? 0
+                         : 1;
+        }
+        std::vector<uint8> Payload;
+        Wrong += BulkReceiver.Poll(Payload) && std::ranges::equal(Payload, Bytes) ? 0 : 1;
+    }
+    CHECK(Wrong == 0);
+}
+
+TEST_CASE("An unreliable channel goes on after any number of lost messages", "[NetCore][NetStream]")
+{
+    MessageStream Sender({NetChannelMode::Unreliable});
+    MessageStream Receiver({NetChannelMode::Unreliable});
+    PacketId Packet = 0;
+    for (const uint32 Lost : {0u, 1u, 32'760u, 33'000u, 40'000u, 65'000u, 70'000u, 200'000u})
+    {
+        std::size_t Bits = 0;
+        for (uint32 Count = 0; Count < Lost; ++Count)
+        {
+            REQUIRE(Sender.Send(0, {}));
+            WriteOnce(Sender, ++Packet, 0, Bits, 16);
+        }
+        const std::array<uint8, 1> Bytes = {static_cast<uint8>(Lost)};
+        REQUIRE(Sender.Send(0, Bytes));
+        const std::vector<uint8> Old = WriteOnce(Sender, ++Packet, 0, Bits, 16);
+        const uint64 OldSequence = Packet;
+        REQUIRE(Sender.Send(0, {}));
+        const std::vector<uint8> New = WriteOnce(Sender, ++Packet, 0, Bits, 16);
+        NetMessage Message;
+        if (Lost % 2 == 0)
+        {
+            REQUIRE(ReadAll(Receiver, Old, Bits + 8, OldSequence));
+            REQUIRE(Receiver.Poll(Message));
+            CHECK(Message.Bytes.size() == 1);
+        }
+        REQUIRE(ReadAll(Receiver, New, Bits, Packet));
+        REQUIRE(Receiver.Poll(Message));
+        CHECK(Message.Bytes.empty());
+        // An older one that comes now is dropped
+        REQUIRE(ReadAll(Receiver, Old, Bits + 8, OldSequence));
+        CHECK_FALSE(Receiver.Poll(Message));
+    }
+}
+
+TEST_CASE("What nobody takes has a limit", "[NetCore][NetStream]")
+{
+    SECTION("messages")
+    {
+        MessageStream Receiver({NetChannelMode::ReliableOrdered});
+        uint32 Count = 0;
+        const auto ReadMessage = [&Receiver, &Count]()
+        {
+            ++Count;
+            return ReadPiece(Receiver, static_cast<uint16>(Count), 2, 0) &&
+                   ReadPiece(Receiver, static_cast<uint16>(Count), 2, 1, 256);
+        };
+        while (Count < 100'000 && ReadMessage())
+        {
+        }
+        CHECK(Count > 20'000);
+        CHECK(Count < MessageStream::MaxUnreadBytes / 512);
+    }
+    SECTION("payloads")
+    {
+        BulkStream Receiver;
+        uint16 Id = 0;
+        while (Id < 60'000 && ReadBlock(Receiver, static_cast<uint16>(Id + 1), 512, 0, 512))
+        {
+            ++Id;
+        }
+        CHECK(Id > BulkStream::DefaultMaxBytes / 600);
+        CHECK(Id < BulkStream::DefaultMaxBytes / 500);
+    }
+    SECTION("payloads in the wrong direction")
+    {
+        const NetStreamDesc Desc = BulkStream::Describe("Bulk", BulkDirection::ToClient);
+        const std::unique_ptr<NetStream> OnServer = Desc.Create(true);
+        const std::unique_ptr<NetStream> OnClient = Desc.Create(false);
+        CHECK(static_cast<BulkStream&>(*OnServer).Send({1}));
+        CHECK_FALSE(static_cast<BulkStream&>(*OnClient).Send({1}));
+        CHECK_FALSE(ReadBlock(static_cast<BulkStream&>(*OnServer), 1, 1, 0, 1));
+        CHECK(ReadBlock(static_cast<BulkStream&>(*OnClient), 1, 1, 0, 1));
+        CHECK(Desc.Schema != BulkStream::Describe("Bulk", BulkDirection::ToServer).Schema);
+    }
+}
+
+TEST_CASE("Only the time in which a full channel may write counts", "[NetCore][NetStream]")
+{
+    MessageStream Sender({NetChannelMode::ReliableOrdered});
+    while (Sender.Send(0, {}))
+    {
+    }
+    std::array<uint8, 1000> Bytes;
+    NetWriteInfo Info;
+    Info.TimeoutNs = 10'000 * Ms;
+    const auto Write = [&](const int64 t_StepMs)
+    {
+        BitWriter Out(Bytes);
+        ++Info.Packet;
+        Info.NowNs += t_StepMs * Ms;
+        return Sender.Write(Out, Info);
+    };
+    // Five minutes with no budget
+    for (uint32 Count = 0; Count < 5; ++Count)
+    {
+        CHECK(Write(60'000) != StreamWriteResult::Failed);
+    }
+    uint32 Steps = 0;
+    while (Steps < 1000 && Write(33) != StreamWriteResult::Failed)
+    {
+        ++Steps;
+    }
+    CHECK(Steps > 250);
+    CHECK(Steps < 303);
 }
 
 TEST_CASE("The streams survive random bits", "[NetCore][NetStream]")

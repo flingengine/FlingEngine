@@ -245,6 +245,9 @@ namespace Fling
         {
             uint64 Nonce = 0;
             int64 UntilNs = 0;
+            NetEndpoint Remote;
+            /** This side asked for a connection, and gave up. The server may have made it. */
+            bool IsCancelled = false;
         };
 
         void TakeCommand(NetCommand& t_Command, int64 t_NowNs);
@@ -259,8 +262,10 @@ namespace Fling
         void SendDenied(const NetEndpoint& t_To, uint64 t_Nonce, NetDisconnectReason t_Reason);
         uint64 MakeCookie(const NetEndpoint& t_Endpoint, uint64 t_Nonce, uint32 t_Time) const;
         uint32 CookieClock(int64 t_NowNs) const;
-        /** False when too many requests come from the network of this address. */
-        bool AllowRequest(const IpAddress& t_Address, int64 t_NowNs);
+        /** False when too many new connections come from the network of this address. */
+        bool AllowConnection(const IpAddress& t_Address, int64 t_NowNs);
+        /** The open connections of clients from the same address, or the same site with IPv6. */
+        uint32 CountFrom(const IpAddress& t_Address) const;
 
         // The client side
         void OnChallenge(const NetEndpoint& t_From, std::span<const uint8> t_Bytes, int64 t_NowNs);
@@ -282,6 +287,12 @@ namespace Fling
 
         void Open(Peer& t_Peer, uint64 t_ConnectionId, int64 t_NowNs);
         void Close(Peer& t_Peer, NetDisconnectReason t_Reason, StringView t_Text, bool t_TellRemote, int64 t_NowNs);
+        /** t_Header has all but the type. */
+        void AddFarewell(const NetEndpoint& t_To,
+                         NetPacketHeader t_Header,
+                         NetDisconnectReason t_Reason,
+                         StringView t_Text,
+                         int64 t_NowNs);
         void UpdateFarewells(int64 t_NowNs);
 
         Peer* FindByHandle(uint32 t_Handle);
@@ -304,8 +315,8 @@ namespace Fling
         std::vector<Farewell> m_Farewells;
         /** Connections that ended while their cookie is still good. A late copy of it must not open a new one. */
         std::vector<ClosedNonce> m_ClosedNonces;
-        /** For AllowRequest, at a hash of the network. When the next request comes at the allowed rate. */
-        std::array<int64, 1024> m_RequestTimes{};
+        /** For AllowConnection, at a hash of the network. When the next one comes at the allowed rate. */
+        std::array<int64, 1024> m_ConnectTimes{};
 
         NetSendWindow::Result m_AckResult;
         std::vector<uint8> m_ReceiveMemory;
