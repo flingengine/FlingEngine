@@ -20,6 +20,9 @@ namespace Fling
         /** How long a new request or a Cancel can wait while another request runs. */
         constexpr std::chrono::milliseconds RunTime{10};
 
+        /** How often to look at the rest of cancelled requests, when nothing else runs. */
+        constexpr std::chrono::milliseconds CleanUpTime{100};
+
         /** With no request, the thread sleeps until there is a command. */
         constexpr std::chrono::hours IdleTime{1};
 
@@ -69,7 +72,7 @@ namespace Fling
         std::vector<Running> Active;
         while (!IsStopping.load(std::memory_order_acquire))
         {
-            if (Active.empty() && Waiting.empty())
+            if (Active.empty() && Waiting.empty() && !Backend.HasWork())
             {
                 Commands.WaitForItems(IdleTime);
             }
@@ -120,6 +123,12 @@ namespace Fling
             }
             if (Active.empty())
             {
+                // Only what is left of cancelled requests, which is not urgent
+                if (Backend.HasWork())
+                {
+                    Backend.Run(std::chrono::milliseconds::zero());
+                    Commands.WaitForItems(CleanUpTime);
+                }
                 continue;
             }
 

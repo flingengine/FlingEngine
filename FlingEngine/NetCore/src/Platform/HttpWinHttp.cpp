@@ -184,6 +184,13 @@ namespace Fling
             Shared* Data = nullptr;
         };
 
+        /** WINHTTP_FAILED_CONNECTION_RETRIES, which older SDKs do not have. */
+        struct FailedConnectionRetries
+        {
+            DWORD MaxRetries = 0;
+            DWORD AllowedConditions = 0;
+        };
+
         /** As long as the longest HttpRequest::Timeout. The default is 90 s. */
         constexpr DWORD MaxResponseWaitMs = 60 * 60 * 1000;
 
@@ -265,6 +272,9 @@ namespace Fling
         {
             return false;
         }
+        // Never send a request again. Only newer versions of Windows know this, and it must come before all requests
+        FailedConnectionRetries NoRetries;
+        WinHttpSetOption(Session, WINHTTP_OPTION_FAILED_CONNECTION_RETRIES, &NoRetries, sizeof(NoRetries));
         // No TLS 1.3 before Windows 11
         const bool HasTls = SetOption(Session,
                                       WINHTTP_OPTION_SECURE_PROTOCOLS,
@@ -333,8 +343,7 @@ namespace Fling
         {
             return false;
         }
-        // Only Windows 10 and later know these two, and the defaults are close to what we want
-        SetOption(t_Transfer.Request, WINHTTP_OPTION_FAILED_CONNECTION_RETRIES, 0);
+        // So that the limit of the builder decides. If Windows refuses it, its own limit gives the same error
         SetOption(t_Transfer.Request, WINHTTP_OPTION_MAX_RESPONSE_HEADER_SIZE, 2 * HttpResponseBuilder::MaxHeaderBytes);
         if (t_Job.Url.IsSecure &&
             !WinHttpSetOption(
@@ -486,6 +495,11 @@ namespace Fling
                 m_State->Done.push_back({Item.Handle, std::move(Response)});
                 m_State->Transfers.erase(Found);
             });
+    }
+
+    bool HttpBackend::HasWork() const
+    {
+        return !m_State->Transfers.empty();
     }
 
     bool HttpBackend::Take(HttpHandle& t_OutHandle, HttpResponse& t_OutResponse)

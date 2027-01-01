@@ -357,6 +357,17 @@ TEST_CASE("HTTP: a request is never sent twice", "[NetCore][Http]")
     CHECK(Others == 1);
 }
 
+TEST_CASE("HTTP: a request is not sent again after a 408", "[NetCore][Http]")
+{
+    FixedServer Test("HTTP/1.1 408 Request Timeout\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+    HttpClient Client;
+    HttpRequest Request;
+    Request.Method = HttpMethod::Post;
+    Request.Url = Test.Server.Url("/buy");
+    CHECK(Ask(Client, Request).Status == 408);
+    CHECK(Test.Server.ConnectionCount() == 1);
+}
+
 TEST_CASE("HTTP: an IPv6 address", "[NetCore][Http]")
 {
     HttpTestServer Server(

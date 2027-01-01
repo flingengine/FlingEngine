@@ -39,6 +39,9 @@ namespace Fling
         /** Moves bytes. Sleeps until there is something to do, or the time is over. */
         void Run(std::chrono::milliseconds t_Timeout);
 
+        /** True while Run has something to do. That can also be the rest of a request that was cancelled. */
+        bool HasWork() const;
+
         /** Takes one request that is done. */
         bool Take(HttpHandle& t_OutHandle, HttpResponse& t_OutResponse);
 

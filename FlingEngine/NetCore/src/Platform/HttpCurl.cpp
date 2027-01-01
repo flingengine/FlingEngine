@@ -79,6 +79,9 @@ namespace Fling
 
         constexpr int CURL_SOCKET_BAD = -1;
 
+        /** So many cancelled requests can wait for their name lookup at the same time. */
+        constexpr std::ptrdiff_t MaxAbandoned = 64;
+
         /** The start of curl_sockaddr. An address of any size follows. */
         struct CurlSockaddr
         {
@@ -420,8 +423,11 @@ namespace Fling
         {
             return;
         }
-        // libcurl waits for the lookup when its transfer is removed, and all other requests would wait too
-        if (!(*Found)->HasSocket)
+        // libcurl waits for the lookup when its transfer is removed, and all other requests would wait too. Each one
+        // that is abandoned keeps a thread of libcurl, so there is a limit
+        const auto Abandoned =
+            std::ranges::count_if(m_State->Transfers, [](const auto& t_Item) { return t_Item->IsAbandoned; });
+        if (!(*Found)->HasSocket && Abandoned < MaxAbandoned)
         {
             (*Found)->IsAbandoned = true;
             (*Found)->Job.Handle = 0;
@@ -468,6 +474,11 @@ namespace Fling
             }
             m_State->Remove(Item);
         }
+    }
+
+    bool HttpBackend::HasWork() const
+    {
+        return !m_State->Transfers.empty();
     }
 
     bool HttpBackend::Take(HttpHandle& t_OutHandle, HttpResponse& t_OutResponse)
