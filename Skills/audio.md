@@ -27,10 +27,10 @@ The reasons for the design are in [`Plans/audio.md`](../Plans/audio.md).
 #include "AudioComponents.h"
 
 // A shot, at a place in the world
-ctx.Queue<AudioCues>().Push({.Clip = "Audio/Shot.wav", .Position = Muzzle});
+ctx.Queue<AudioCues>().Push(AudioCue{.Clip = "Audio/Shot.wav", .Position = Muzzle});
 
 // A menu click. With no Position it is not in the world, and on the Ui bus it is heard while the effects are paused
-ctx.Queue<AudioCues>().Push({.Clip = "Audio/Click.wav", .Bus = AudioBus::Ui});
+ctx.Queue<AudioCues>().Push(AudioCue{.Clip = "Audio/Click.wav", .Bus = AudioBus::Ui});
 
 // Other music, with a crossfade of two seconds. An empty Clip fades the music out
 BackgroundMusic& Music = ctx.Singleton<BackgroundMusic>();
@@ -62,7 +62,7 @@ plays, on the main thread, so a large one can make a frame slow. Load the clips 
 `Game::Init`:
 
 ```cpp
-AudioClip::Load("Audio/Shot.wav");
+AudioClip::Load(AssetPath("Audio/Shot.wav"));
 ```
 
 - A cue whose clip was not loaded still plays, and a warning is in the log.
@@ -168,6 +168,8 @@ A profile capture ([`profiling.md`](profiling.md)) has the cost of the sound, on
 The counters `Audio.VoicesPlaying` and `Audio.StreamsPlaying` have the sounds and the music in each block. A paused voice
 does not count.
 
+- For comparison: `Levels/AudioTest.json` in a headless optimized build has an `Audio.Block` of about 0.05 ms for each
+  33 ms of sound, so 0.2% of one core.
 - A block has 10 ms. `Audio.Block` at 0.5 ms uses 5% of one core, and a maximum near 10 ms makes gaps in the sound.
 - A headless run has no audio thread: `Audio.Block` is in `Frame.Audio`, and its length is the time of the frame, not
   10 ms. To see the audio thread, record a run with a window.
