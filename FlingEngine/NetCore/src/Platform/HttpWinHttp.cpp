@@ -240,7 +240,10 @@ namespace Fling
             HttpResponse Response;
         };
 
-        HINTERNET Session = nullptr;
+        /** With the proxy of the system, and with none, for this machine. Windows does not let a request of a session
+         * with an automatic proxy turn that off. */
+        HINTERNET ProxySession = nullptr;
+        HINTERNET LocalSession = nullptr;
         std::shared_ptr<Events> Target = std::make_shared<Events>();
         uint64 LastId = 0;
         std::vector<std::unique_ptr<Transfer>> Transfers;
@@ -249,32 +252,35 @@ namespace Fling
         /** What OpenSession or Prepare did last. When it fails, the text of the error has it. */
         StringView Doing;
 
-        bool OpenSession();
-        bool Prepare(Transfer& t_Transfer, HttpJob& t_Job);
+        /** The session for t_IsLocal, open. Null when that failed, with the reason from GetLastError. */
+        HINTERNET OpenSession(bool t_IsLocal);
+        bool Prepare(HINTERNET t_Session, Transfer& t_Transfer, HttpJob& t_Job);
 
         /** False when the request cannot go on, with the reason from GetLastError. */
         bool Advance(Transfer& t_Transfer, const Event& t_Event, bool& t_OutIsDone);
     };
 
-    bool HttpBackend::State::OpenSession()
+    HINTERNET HttpBackend::State::OpenSession(const bool t_IsLocal)
     {
+        HINTERNET& Session = t_IsLocal ? LocalSession : ProxySession;
         if (Session != nullptr)
         {
-            return true;
+            return Session;
         }
         Doing = "open a session";
-        for (const DWORD Access :
-             {DWORD(WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY), DWORD(WINHTTP_ACCESS_TYPE_DEFAULT_PROXY)})
+        const auto Open = [](const DWORD t_Access)
         {
-            Session = WinHttpOpen(nullptr, Access, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
-            if (Session != nullptr)
-            {
-                break;
-            }
+            return WinHttpOpen(nullptr, t_Access, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
+        };
+        Session = Open(t_IsLocal ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY);
+        if (Session == nullptr && !t_IsLocal)
+        {
+            // Before Windows 8.1
+            Session = Open(WINHTTP_ACCESS_TYPE_DEFAULT_PROXY);
         }
         if (Session == nullptr)
         {
-            return false;
+            return nullptr;
         }
         Doing = "set up the session";
         // Never send a request again. Only newer versions of Windows know this, and it must come before all requests
@@ -298,15 +304,15 @@ namespace Fling
             WinHttpCloseHandle(Session);
             Session = nullptr;
             SetLastError(Code);
-            return false;
+            return nullptr;
         }
-        return true;
+        return Session;
     }
 
-    bool HttpBackend::State::Prepare(Transfer& t_Transfer, HttpJob& t_Job)
+    bool HttpBackend::State::Prepare(HINTERNET t_Session, Transfer& t_Transfer, HttpJob& t_Job)
     {
         Doing = "WinHttpConnect";
-        t_Transfer.Connection = WinHttpConnect(Session, Widen(t_Job.Url.Host).c_str(), t_Job.Url.Port, 0);
+        t_Transfer.Connection = WinHttpConnect(t_Session, Widen(t_Job.Url.Host).c_str(), t_Job.Url.Port, 0);
         if (t_Transfer.Connection == nullptr)
         {
             return false;
@@ -365,17 +371,6 @@ namespace Fling
         {
             return false;
         }
-        if (t_Job.Url.IsLocal)
-        {
-            Doing = "set no proxy";
-            WINHTTP_PROXY_INFO NoProxy{};
-            NoProxy.dwAccessType = WINHTTP_ACCESS_TYPE_NO_PROXY;
-            if (!WinHttpSetOption(t_Transfer.Request, WINHTTP_OPTION_PROXY, &NoProxy, sizeof(NoProxy)))
-            {
-                return false;
-            }
-        }
-
         Doing = "add a header";
         for (const HttpHeader& Header : t_Job.Request.Headers)
         {
@@ -448,9 +443,12 @@ namespace Fling
         {
             Sleep(10);
         }
-        if (m_State->Session != nullptr)
+        for (HINTERNET Session : {m_State->ProxySession, m_State->LocalSession})
         {
-            WinHttpCloseHandle(m_State->Session);
+            if (Session != nullptr)
+            {
+                WinHttpCloseHandle(Session);
+            }
         }
     }
 
@@ -458,7 +456,8 @@ namespace Fling
     {
         auto Item = std::make_unique<Transfer>(t_Job.Handle, t_Job.Request);
         Item->Id = ++m_State->LastId;
-        if (!m_State->OpenSession())
+        HINTERNET Session = m_State->OpenSession(t_Job.Url.IsLocal);
+        if (Session == nullptr)
         {
             HttpResponse Response = ErrorOf(GetLastError());
             Response.Error = HttpError::NotAvailable;
@@ -466,7 +465,7 @@ namespace Fling
             m_State->Done.push_back({t_Job.Handle, std::move(Response)});
             return;
         }
-        if (!m_State->Prepare(*Item, t_Job))
+        if (!m_State->Prepare(Session, *Item, t_Job))
         {
             HttpResponse Response = ErrorOf(GetLastError());
             Response.ErrorText += " from: " + String(m_State->Doing);
