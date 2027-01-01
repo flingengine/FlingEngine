@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs inside the image from scripts/windows-build/Dockerfile.
 # The repo is mounted read only at /src and the build directory at /build.
-# Settings come from BUILD_TYPE, JOBS, RUN_TESTS and TARGET.
+# Settings come from BUILD_TYPE, JOBS, RUN_TESTS, TARGET and NETWORKING (ON or OFF).
 set -eu
 
 export HOME=/tmp/home
@@ -75,7 +75,8 @@ cmake -S /src -B /build/fling $common \
 	-DVulkan_INCLUDE_DIR=/opt/vulkan/include \
 	-DVulkan_LIBRARY=/opt/vulkan/lib/vulkan-1.lib \
 	-DFLING_GLSLANG_VALIDATOR=/usr/bin/glslangValidator \
-	-DENABLE_MULTICORE=OFF
+	-DENABLE_MULTICORE=OFF \
+	-DFLING_WITH_NETWORKING="$NETWORKING"
 
 echo "== Building"
 # Keep going after an error, to report as many as possible in one run

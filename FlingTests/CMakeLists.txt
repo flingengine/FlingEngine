@@ -57,6 +57,10 @@ target_compile_definitions( CoreTests PRIVATE "FLING_TEST_CMAKE=\"${CMAKE_COMMAN
 fling_add_module_tests( Resources )
 fling_add_module_tests( Engine )
 
+if( TARGET NetCore )
+	fling_add_module_tests( NetCore )
+endif()
+
 # FlingProf is a program, not a module: its tests run it on captures that they write.
 if( TARGET FlingProf )
 	add_executable( FlingProfTests "${CMAKE_CURRENT_SOURCE_DIR}/FlingProf/FlingProfTests.cpp" )
@@ -188,6 +192,13 @@ endfunction()
 
 fling_add_isolation_test( CoreHeaders              Fling::Core      "Logger.h"          VISIBLE )
 fling_add_isolation_test( CoreCannotSeeResources   Fling::Core      "ResourceManager.h" HIDDEN )
+if( TARGET NetCore )
+	fling_add_isolation_test( NetCoreHeaders           Fling::NetCore   "NetTransport.h"    VISIBLE )
+	fling_add_isolation_test( NetCoreCannotSeeEngine   Fling::NetCore   "World.h"           HIDDEN )
+	fling_add_isolation_test( NetCoreCannotSeeResources Fling::NetCore  "ResourceManager.h" HIDDEN )
+	fling_add_isolation_test( NetCoreCannotSeeGraphics Fling::NetCore   "VulkanApp.h"       HIDDEN )
+	fling_add_isolation_test( ApplicationCannotSeeNetCore Fling::Application "NetTransport.h" HIDDEN )
+endif()
 fling_add_isolation_test( ResourcesHeaders         Fling::Resources "ResourceManager.h" VISIBLE )
 fling_add_isolation_test( ResourcesCannotSeeEngine Fling::Resources "World.h"           HIDDEN )
 fling_add_isolation_test( EngineHeaders            Fling::Engine    "World.h"           VISIBLE )
@@ -226,6 +237,50 @@ fling_add_isolation_test( ApplicationCannotSeeEditor Fling::Application "BaseEdi
 if( WITH_EDITOR_FLAG )
 	fling_add_isolation_test( EditorHeaders        Fling::Editor    "BaseEditor.h"      VISIBLE )
 endif()
+
+# With FLING_WITH_NETWORKING OFF there is no NetCore target, and Fling::GameStack never links it.
+# In every build, so CI checks both values of the option.
+function( fling_collect_links TARGET OUTPUT )
+	set( _seen ${${OUTPUT}} )
+	get_target_property( _alias ${TARGET} ALIASED_TARGET )
+	if( _alias )
+		set( TARGET ${_alias} )
+	endif()
+	if( NOT "${TARGET}" IN_LIST _seen )
+		list( APPEND _seen ${TARGET} )
+		foreach( _property IN ITEMS LINK_LIBRARIES INTERFACE_LINK_LIBRARIES )
+			get_target_property( _libs ${TARGET} ${_property} )
+			foreach( _lib IN LISTS _libs )
+				# A private library of a static one is $<LINK_ONLY:...>
+				string( REGEX REPLACE "^\\$<LINK_ONLY:(.*)>$" "\\1" _lib "${_lib}" )
+				if( TARGET "${_lib}" )
+					fling_collect_links( ${_lib} _seen )
+				endif()
+			endforeach()
+		endforeach()
+	endif()
+	set( ${OUTPUT} ${_seen} PARENT_SCOPE )
+endfunction()
+set( _stack_links "" )
+fling_collect_links( FlingGameStack _stack_links )
+list( JOIN _stack_links "," _stack_links )
+add_test( NAME "Networking: only built when it is asked for"
+	COMMAND ${CMAKE_COMMAND}
+		-DWITH_NETWORKING=$<BOOL:${FLING_WITH_NETWORKING}>
+		-DHAS_NETCORE=$<TARGET_EXISTS:NetCore>
+		-DHAS_NETCORE_TESTS=$<TARGET_EXISTS:NetCoreTests>
+		-DGAME_STACK=${_stack_links}
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/NetCoreChecks/CheckNetworkingOption.cmake"
+)
+
+# The public headers of NetCore include no OS header. The isolation tests check the modules
+add_test( NAME "NetCore headers include no OS header"
+	COMMAND ${CMAKE_COMMAND} -DSOURCE_ROOT=${FLING_ROOT_DIR}
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/NetCoreChecks/CheckOsHeaders.cmake"
+)
+add_test( NAME "NetCore header check finds OS headers"
+	COMMAND ${CMAKE_COMMAND} -DSELF_TEST=ON -P "${CMAKE_CURRENT_SOURCE_DIR}/NetCoreChecks/CheckOsHeaders.cmake"
+)
 
 # ECS compile checks: the function and the list of cases, shared with every build of the tests
 include( EcsCompileFail/EcsCompileChecks.cmake )

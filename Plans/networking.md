@@ -1,6 +1,6 @@
 # Networking plan: overview
 
-Status: not started. Checked against `main` at `b5e8778` (2026-12-31).
+Status: `NetCore` is started ([`net-core.md`](net-core.md) has its status). The rest is not. Checked against `main` at `b5e8778` (2026-12-31).
 
 This page has the goals, the modules, the headless server, and the order of work. The design is in two
 pages:
