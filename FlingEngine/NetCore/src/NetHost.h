@@ -274,6 +274,8 @@ namespace Fling
         void SendHandshake(Peer& t_Peer, int64 t_NowNs);
 
         void OnConnectionPacket(const NetEndpoint& t_From, std::span<const uint8> t_Bytes, int64 t_NowNs);
+        /** The server has a connection for a try that this side gave up: tells it. */
+        void EndCancelled(const NetEndpoint& t_From, uint64 t_ConnectionId, int64 t_NowNs);
         void OnAcks(Peer& t_Peer, int64 t_NowNs);
 
         void UpdatePeer(Peer& t_Peer, int64 t_NowNs);

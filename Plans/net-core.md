@@ -220,7 +220,7 @@ its sizes then.
 - **New connections** are rate limited per network (a /24 or a /56: 20 per second, in a table of fixed size). That check comes after the cookie. A limit on the
   requests would let anyone use up the rate of a network with false addresses, and lock its players out. A challenge is cheap and small, so the requests need none.
 - One address can have only so many connections (a setting). For IPv6 it is one /56, because one site has all of its addresses.
-- **A client that gives up** during the handshake answers a late `Accepted` with a `Disconnect`, so the server does not keep a player who is not there.
+- **A client that gives up** during the handshake answers a late `Accepted`, or a heartbeat of the connection that it does not know, with a `Disconnect`. So the server does not keep a player who is not there. If the program of the client ended, only the timeout helps.
 - **A client that starts again** on the same address and port makes its old connection end on the server. So one driver has at most one connection to one server.
 - A host name can have several addresses. The requests go to them in turn, and the first one that answers is taken.
 - **`Accepted` can be lost.** The client then sends `ChallengeResponse` again, and the server answers with the same `Accepted`. It does not
@@ -399,7 +399,7 @@ same. We do not copy its RPCs: a request is a queue component, or a message.
 - A message of more than 256 bytes is split into pieces of 256 bytes. So it also goes on when the streams before it leave only a small space. The limit is 16 KiB. Larger data uses `BulkStream`.
 - A piece of an unreliable message goes once. A long silence can lose more than 32768 of them, so the receiver uses the packet sequence to know that an id is newer.
 - Channels write in the order of the list, as the streams do.
-- **What nobody takes has a limit**, because the other side can send what it wants: 16 MiB for messages, and the size of the largest payload for `BulkStream`. More ends the connection.
+- **What nobody takes has a limit**, because the other side can send what it wants: 16 MiB for messages, and the size of the largest payload and 512 KiB for `BulkStream`. Both are more than one `Receive` can bring after a long hitch. More ends the connection.
 - Names in a message are sent as their hash, because a message can wait behind a lost one (section 7).
 
 `BulkStream` sends one payload after the other, in blocks of 512 bytes, with at most 1024 blocks on their way. The receiver allocates for the blocks that arrive, not for the

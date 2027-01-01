@@ -15,6 +15,12 @@ namespace Fling
 
         /** Empty payloads need memory too. */
         constexpr uint64 PayloadOverhead = 64;
+
+        /**
+         * More than one NetDriver::Receive can bring: the 256 packets that wait at most, when the game was busy for a
+         * while. The game cannot take anything in between.
+         */
+        constexpr uint64 OneReceiveBytes = 512 * 1024;
     } // namespace
 
     NetStreamDesc BulkStream::Describe(String t_Name, const BulkDirection t_Direction, const uint32 t_MaxBytes)
@@ -213,7 +219,7 @@ namespace Fling
             if (!m_HasIncoming)
             {
                 // The ones before it must have been taken
-                if (m_ArrivedBytes > m_MaxBytes + PayloadOverhead * 1024)
+                if (m_ArrivedBytes > m_MaxBytes + OneReceiveBytes)
                 {
                     return false;
                 }

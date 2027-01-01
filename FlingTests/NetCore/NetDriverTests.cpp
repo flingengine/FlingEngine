@@ -669,10 +669,70 @@ TEST_CASE("A client that gives up during the handshake leaves nobody on the serv
     REQUIRE(Server.StatusList() == std::vector{Status::Connected});
     REQUIRE(Connection->Status() == Status::Connecting);
     Connection->Disconnect();
-    World.Run(300);
+    SECTION("when the Accepted arrives late")
+    {
+    }
+    SECTION("when the Accepted is lost")
+    {
+        Client.Cable->OnReceive = [](const std::span<const uint8> t_Bytes)
+        {
+            return !IsType(t_Bytes, NetPacketType::Accepted);
+        };
+    }
+    SECTION("and it can ask again at once")
+    {
+        uint32 Count = 0;
+        Client.Cable->OnReceive = [&Count](const std::span<const uint8> t_Bytes)
+        {
+            return !IsType(t_Bytes, NetPacketType::Accepted) || ++Count > 2;
+        };
+        const auto Second = Client.Driver->Connect(World.ServerEndpoint());
+        World.Run(3000);
+        CHECK(Second->Status() == Status::Connected);
+        CHECK(Server.Driver->Connections().size() == 1);
+        CHECK(Server.StatusList() == std::vector{Status::Connected, Status::Disconnected, Status::Connected});
+        return;
+    }
+    World.Run(400);
     CHECK(Connection->DisconnectReason() == Reason::LocalRequest);
     CHECK(Server.LastReason() == Reason::RemoteRequest);
     CHECK(Server.Driver->Connections().empty());
+}
+
+TEST_CASE("A client that gave up can connect when the server never heard of the first try", "[NetCore][NetDriver]")
+{
+    NetWorld World;
+    Node& Server = World.AddServer({});
+    Node& Client = World.Add({});
+    bool IsLost = true;
+    uint32 Lost = 0;
+    Client.Cable->OnSend = [&](std::vector<uint8>& t_Bytes)
+    {
+        const bool IsDropped = IsLost && IsType(t_Bytes, NetPacketType::ChallengeResponse);
+        Lost += IsDropped ? 1 : 0;
+        return !IsDropped;
+    };
+    // The heartbeats of the new connection come before its Accepted
+    uint32 Accepted = 0;
+    uint32 Heartbeats = 0;
+    Client.Cable->OnReceive = [&](const std::span<const uint8> t_Bytes)
+    {
+        Heartbeats += IsType(t_Bytes, NetPacketType::Heartbeat) && Accepted <= 2 ? 1 : 0;
+        return !IsType(t_Bytes, NetPacketType::Accepted) || ++Accepted > 2;
+    };
+    const auto First = Client.Driver->Connect(World.ServerEndpoint());
+    World.Run(100);
+    REQUIRE(Lost > 0);
+    First->Disconnect();
+    World.Run(10);
+    REQUIRE(Server.Events.empty());
+    IsLost = false;
+
+    const auto Second = Client.Driver->Connect(World.ServerEndpoint());
+    World.Run(3000);
+    CHECK(Heartbeats > 0);
+    CHECK(Second->Status() == Status::Connected);
+    CHECK(Server.StatusList() == std::vector{Status::Connected});
 }
 
 TEST_CASE("A client keeps its connection when its address changes", "[NetCore][NetDriver]")
@@ -1124,6 +1184,59 @@ TEST_CASE("A large unreliable message does not stop a reliable channel", "[NetCo
     World.Run(4000);
     CHECK(Arrived == std::vector<uint32>{1, 2});
     CHECK(Connection->StreamStats(0).SentBits < 18 * 1024 * 8);
+}
+
+TEST_CASE("Small payloads survive a game that hangs", "[NetCore][NetDriver]")
+{
+    NetWorld World;
+    constexpr uint32 MaxBytes = 16 * 1024;
+    NetDriverDesc Desc;
+    Desc.Streams.push_back(BulkStream::Describe("Bulk", BulkDirection::ToServer, MaxBytes));
+    Desc.Settings.StartBytesPerSecond = Desc.Settings.MaxBytesPerSecond;
+    Node& Server = World.AddServer(Desc);
+    Node& Client = World.Add(Desc);
+    const auto Connection = Client.Driver->Connect(World.ServerEndpoint());
+    uint32 Sent = 0;
+    bool IsSending = true;
+    Client.OnStep = [&]()
+    {
+        auto& Bulk = static_cast<BulkStream&>(Connection->Stream(0));
+        while (IsSending && Bulk.WaitingCount() < 4)
+        {
+            Sent += Bulk.Send(std::vector<uint8>(MaxBytes, static_cast<uint8>(Sent))) ? 1 : 0;
+        }
+    };
+    uint32 Arrived = 0;
+    uint32 Largest = 0;
+    Server.OnStep = [&]()
+    {
+        std::vector<uint8> Payload;
+        uint32 Count = 0;
+        while (!Server.Driver->Connections().empty() &&
+               static_cast<BulkStream&>(Server.Driver->Connections().front()->Stream(0)).Poll(Payload))
+        {
+            CHECK(Payload == std::vector<uint8>(MaxBytes, static_cast<uint8>(Arrived)));
+            ++Arrived;
+            ++Count;
+        }
+        Largest = Math::Max(Largest, Count);
+    };
+    World.Run(500);
+    REQUIRE(Connection->IsOpen());
+    Server.IsGameRunning = false;
+    World.Run(9000);
+    Server.IsGameRunning = true;
+    World.Run(2000);
+    IsSending = false;
+    // The hang looked like loss, so the send rate is low for a while
+    for (uint32 Second = 0; Second < 20 && Arrived != Sent; ++Second)
+    {
+        World.Run(1000);
+    }
+    CHECK(Connection->Status() == Status::Connected);
+    // The 256 packets that can wait were there, many times the largest payload
+    CHECK(Largest * MaxBytes > 200 * 1024);
+    CHECK(Arrived == Sent);
 }
 
 TEST_CASE("After a bad network the other streams go on soon", "[NetCore][NetDriver]")

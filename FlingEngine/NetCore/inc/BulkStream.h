@@ -51,7 +51,7 @@ namespace Fling
 
         /**
          * Takes the next payload that has arrived. Take all of them after each NetDriver::Receive. With more bytes
-         * waiting than the largest payload has, the connection ends.
+         * waiting than the largest payload has, and 512 KiB, the connection ends.
          */
         bool Poll(std::vector<uint8>& t_Out);
 

@@ -568,6 +568,7 @@ namespace Fling
         const auto Found = m_ById.find(Header->ConnectionId);
         if (Found == m_ById.end())
         {
+            EndCancelled(t_From, Header->ConnectionId, t_NowNs);
             return;
         }
         Peer& Item = *Found->second;
@@ -665,6 +666,31 @@ namespace Fling
                 SendHeartbeat(Item, t_NowNs);
             }
         }
+    }
+
+    void NetHost::EndCancelled(const NetEndpoint& t_From, const uint64 t_ConnectionId, const int64 t_NowNs)
+    {
+        const auto Cancelled = std::ranges::find_if(m_ClosedNonces,
+                                                    [&t_From](const ClosedNonce& t_Item)
+                                                    { return t_Item.IsCancelled && t_Item.Remote == t_From; });
+        // While this side asks again, it can also be the new connection, whose Accepted is late
+        const bool IsAsking =
+            std::ranges::any_of(m_Peers,
+                                [&t_From](const auto& t_Item)
+                                {
+                                    const Peer& Item = *t_Item.second;
+                                    return (Item.Now == Phase::Requesting || Item.Now == Phase::Responding) &&
+                                           std::ranges::find(Item.Candidates, t_From) != Item.Candidates.end();
+                                });
+        if (Cancelled == m_ClosedNonces.end() || IsAsking)
+        {
+            return;
+        }
+        NetPacketHeader Header;
+        Header.ConnectionId = t_ConnectionId;
+        Header.Sequence = 1;
+        AddFarewell(t_From, Header, NetDisconnectReason::LocalRequest, {}, t_NowNs);
+        m_ClosedNonces.erase(Cancelled);
     }
 
     void NetHost::OnAcks(Peer& t_Peer, const int64 t_NowNs)
@@ -919,7 +945,7 @@ namespace Fling
                 AddFarewell(t_Peer.Remote, Header, t_Reason, t_Text, t_NowNs);
             }
         }
-        else if (t_Peer.Now == Phase::Responding)
+        else if (!t_Peer.IsIncoming && t_Peer.CookieNs != 0)
         {
             m_ClosedNonces.push_back({t_Peer.Nonce, t_NowNs + CookieLifeMs * NsPerMs, t_Peer.Remote, true});
         }
