@@ -197,6 +197,21 @@ still loads, and its cuts are read as 60 Hz. Hand-written files usually have no
 cuts line; they get cuts from their message ticks at the run's rate, so they
 replay at any rate.
 
+### Edits
+
+A recording also keeps each edit of the world that came through
+[remote control](remote-control.md), one line for each, before the tick cuts:
+
+```json
+{"tick":20,"edit":{"op":"set","entity":"3:0","components":{"Transform":{"position":[4,5,6]}}}}
+```
+
+`tick` is the position in `counts`, so 0 is the first recorded tick. The replay makes the edit
+again right before that tick, in every exec mode. The numbers never decrease, and edits
+of the same tick run in the order of the file. `op` is one of `Ecs/WorldEdit.h` (`spawn`, `set`, `batch`, ...). An edit that
+the game refused is not in the file. If an edit does not work in the replay, the simulation is no longer
+the recording's: the replay goes on, and the process exits with code `1`.
+
 ### Devices
 
 ```json

@@ -49,6 +49,30 @@
 
 namespace
 {
+    /** Puts the camera back at the end of the scope, whatever moved it. */
+    class CameraPlaceScope
+    {
+    public:
+        explicit CameraPlaceScope(Fling::FirstPersonCamera& t_Camera)
+            : m_Camera(t_Camera), m_Position(t_Camera.GetPosition()), m_Rotation(t_Camera.GetRotation())
+        {
+        }
+
+        CameraPlaceScope(const CameraPlaceScope&) = delete;
+        CameraPlaceScope& operator=(const CameraPlaceScope&) = delete;
+
+        ~CameraPlaceScope()
+        {
+            m_Camera.SetPosition(m_Position);
+            m_Camera.SetLookRotation(m_Rotation.x, m_Rotation.y);
+        }
+
+    private:
+        Fling::FirstPersonCamera& m_Camera;
+        const glm::vec3 m_Position;
+        const glm::vec3 m_Rotation;
+    };
+
     [[noreturn]] void StopForMissingVulkan(const Fling::StringView t_Detail)
     {
         const bool Untrusted = t_Detail.find("not signed") != Fling::StringView::npos ||
@@ -947,13 +971,24 @@ namespace Fling
         m_Camera->Update(DeltaTime);
         // A game's view (CameraView, written by its frame system) turns the camera. The debug camera still moves it.
         const CameraView* View = t_Reg.TryGetSingleton<CameraView>();
-        if (View != nullptr && View->Active)
+        m_GameTurnsCamera = View != nullptr && View->Active;
+        if (m_GameTurnsCamera)
         {
             m_Camera->SetLookRotation(View->Yaw, View->Pitch);
         }
 
         // The screenshots that the writer thread finished: their callbacks (one atomic load when none)
         m_Capturer->DeliverResults();
+
+        // A screenshot can have its own view and no UI. That is for this frame only
+        const ScreenshotOptions* const Shot = m_Capturer->BeginFrame();
+        const bool bHideUi = Shot != nullptr && Shot->HideUi;
+        const CameraPlaceScope KeepCamera(*m_Camera);
+        if (Shot != nullptr && Shot->HasView)
+        {
+            m_Camera->SetPosition(Shot->ViewPosition);
+            m_Camera->LookAt(Shot->ViewTarget);
+        }
 
         // Offscreen there is no present engine: no semaphores between the acquire, the frame and the present
         const bool bPresentSync = !m_SwapChain->IsOffscreen();
@@ -1115,6 +1150,10 @@ namespace Fling
 
             for (RenderPipeline* Pipeline : m_RenderPipelines)
             {
+                if (bHideUi && Pipeline != m_ScenePipeline)
+                {
+                    continue;
+                }
                 Pipeline->Draw(RenderStage::Screen, *CmdBuf, ImageIndex, Snapshot, DeltaTime);
                 if (SmoothedFrameBuf != VK_NULL_HANDLE && Pipeline == m_ScenePipeline)
                 {

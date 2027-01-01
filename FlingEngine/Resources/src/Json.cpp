@@ -58,6 +58,20 @@ namespace Fling
         return result;
     }
 
+    bool Json::TryParse(const StringView text, Json& out, String& error)
+    {
+        try
+        {
+            out.m_Impl->data = nlohmann::json::parse(text.begin(), text.end());
+            return true;
+        }
+        catch (const std::exception& e)
+        {
+            error = e.what();
+            return false;
+        }
+    }
+
     Json Json::Object()
     {
         Json result;
@@ -72,9 +86,38 @@ namespace Fling
         return result;
     }
 
+    Json Json::Text(const StringView text)
+    {
+        Json result;
+        result.m_Impl->data = String(text);
+        return result;
+    }
+
     String Json::Dump(int indent /* = 4 */) const
     {
         return m_Impl->data.dump(indent);
+    }
+
+    String Json::DumpSafe() const
+    {
+        return m_Impl->data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+    }
+
+    String Json::DumpShort(const std::size_t t_MaxBytes /* = 100 */) const
+    {
+        String Text = DumpSafe();
+        if (Text.size() > t_MaxBytes)
+        {
+            std::size_t End = t_MaxBytes;
+            // Not in the middle of a letter: the bytes after the first one of a UTF-8 letter are 10xxxxxx
+            while (End > 0 && (static_cast<unsigned char>(Text[End]) & 0xC0) == 0x80)
+            {
+                --End;
+            }
+            Text.resize(End);
+            Text += "...";
+        }
+        return Text;
     }
 
     bool Json::LoadFromFile(StringView path)
@@ -199,6 +242,24 @@ namespace Fling
     {
         EnsureObject();
         m_Impl->data[String(key)] = value.m_Impl->data;
+    }
+
+    void Json::Set(StringView key, Json&& value)
+    {
+        EnsureObject();
+        m_Impl->data[String(key)] = std::move(value.m_Impl->data);
+    }
+
+    void Json::PushBack(Json&& value)
+    {
+        if (m_Impl->data.is_null() || m_Impl->data.is_array())
+        {
+            m_Impl->data.push_back(std::move(value.m_Impl->data));
+        }
+        else
+        {
+            PushBack(std::as_const(value));
+        }
     }
 
     void Json::PushBack(const Json& value)
@@ -517,6 +578,11 @@ namespace Fling
     bool Json::IsArray() const
     {
         return m_Impl->data.is_array();
+    }
+
+    bool Json::IsNumber() const
+    {
+        return m_Impl->data.is_number();
     }
 
     bool Json::IsBool() const

@@ -1,5 +1,6 @@
 #include "Components/EntityGuid.h"
 #include "Components/Name.hpp"
+#include "DevTools/DevTools.h"
 #include "Ecs/Schedule.h"
 #include "Ecs/SimTime.h"
 #include "Ecs/StateHash.h"
@@ -131,6 +132,20 @@ namespace Fling
 
     World::World(std::shared_ptr<Fling::Game> t_Game) : m_Game(std::move(t_Game))
     {
+#if WITH_DEV_TOOLS
+        m_DevTools = std::make_unique<DevTools>(
+            m_Types,
+            [this]()
+            {
+                // A game thread that sleeps in a pause wakes as for a clock
+                // command. The other drivers never sleep
+                if (GameLane* Lane = m_GameLane.load(std::memory_order_acquire))
+                {
+                    Lane->OnClockCommand();
+                }
+            },
+            this);
+#endif
     }
 
     World::~World()
@@ -166,6 +181,9 @@ namespace Fling
         }
         m_Types = TypeRegistry::Build(m_Modules);
         m_TypesBuilt = true;
+#if WITH_DEV_TOOLS
+        m_DevTools->CreateTools(m_Modules.DevTools());
+#endif
 
         m_Game->Init(m_Storage);
 
@@ -243,7 +261,25 @@ namespace Fling
         // Each system makes its singletons before the first level loads
         m_Runner = std::make_unique<SystemRunner>(m_Systems, std::move(Schedule.Value), m_Storage, m_RunnerConfig);
         m_SimHz.store(m_RunnerConfig.SimHz, std::memory_order_release);
+#if WITH_DEV_TOOLS
+        // Right after the tick got its input and before any system runs: the edits from outside. After the
+        // input, because a recording and a replay count ticks by their input cuts
+        m_Runner->SetTickInputSource(
+            [this](TickInput& t_Out, const TickWindow& t_Window)
+            {
+                if (m_TickInputSource)
+                {
+                    m_TickInputSource(t_Out, t_Window);
+                }
+                else
+                {
+                    t_Out.Clear();
+                }
+                m_DevTools->BeforeTick(m_Storage, m_Runner->TickCount(), m_TickRole == WorldRole::Play);
+            });
+#else
         m_Runner->SetTickInputSource(m_TickInputSource);
+#endif
         m_Runner->SetPendingInputSource(m_PendingInputSource);
         m_Runner->SetTickOutput([this](const uint64 t_Tick) { return OnTickDone(t_Tick); });
         // The ledger's state hash: the saved simulation components of this world's types
@@ -274,6 +310,11 @@ namespace Fling
                     m_Published.Blended.size(),
                     m_Published.Singletons.size());
 
+#if WITH_EDITOR
+        // No frame system reads the names, but the World Outline shows them in play too. Each tick copies
+        // 8 bytes for each entity that has one
+        m_Published.Add<NameComponent>();
+#endif
         m_Blend.SetTypes(m_Published.Blended);
 
         // Edit: the frame side reads the simulation storage (no blend), and the ticks run on this thread
@@ -307,6 +348,9 @@ namespace Fling
         }
 
         m_CurrentState = WorldState::ShuttingDown;
+#if WITH_DEV_TOOLS
+        m_DevTools->Close();
+#endif
 
         // Systems remove their singletons in reverse schedule order (the frame storage still
         // exists), then the game shuts down
@@ -459,6 +503,9 @@ namespace Fling
     {
         F_LOG_TRACE("World: stop play");
         UseEditDriver();
+#if WITH_DEV_TOOLS
+        m_DevTools->RefuseEdits("play stopped before the next tick");
+#endif
 
         // Systems and the game clean up their own state while the entities still exist
         m_Runner->PlayEnd(WorldRole::Play);
@@ -483,6 +530,7 @@ namespace Fling
         if (m_Runner->IsPaused())
         {
             m_Runner->SetPaused(false, m_TickClock());
+            m_Paused.store(false, std::memory_order_release);
         }
         m_CurrentState = WorldState::Initalized;
     }
@@ -503,6 +551,9 @@ namespace Fling
         {
             return;
         }
+#if WITH_DEV_TOOLS
+        m_DevTools->OnFrame();
+#endif
         m_Driver->OnFrame();
         ApplyTickOutbox();
         RunFrame(RealDelta);
@@ -512,15 +563,34 @@ namespace Fling
     {
         const int64 ClockNs = m_TickClock();
         ApplyClockCommands(WakeTimeFrom(ClockNs));
+#if WITH_DEV_TOOLS
+        m_DevTools->OnWake(MakeView());
+#endif
         // After the commands: a new rate changes the step and MaxTicksPerWake
         const uint32 Ticks = m_Runner->RunFixedAt(WakeTimeFrom(ClockNs), m_TickRole, TickLimit());
         m_TickCount.store(m_Runner->TickCount(), std::memory_order_release);
         if (m_Runner->TickCount() >= LastTickOfSession())
         {
             m_RanLastTick.store(true, std::memory_order_release);
+#if WITH_DEV_TOOLS
+            m_DevTools->RefuseEdits("the last tick of the run is done");
+#endif
         }
         return Ticks;
     }
+
+#if WITH_DEV_TOOLS
+    WorldView World::MakeView() const
+    {
+        return WorldView{.Storage = m_Storage,
+                         .Types = m_Types,
+                         .Tick = m_Runner->TickCount(),
+                         .SimHz = GetSimHz(),
+                         .Exec = m_ExecMode,
+                         .IsPlaying = m_TickRole == WorldRole::Play,
+                         .IsPaused = m_Runner->IsPaused()};
+    }
+#endif
 
     int64 World::WakeTimeFrom(const int64 t_ClockNs) const
     {
@@ -558,6 +628,7 @@ namespace Fling
                               if (bPause != m_Runner->IsPaused())
                               {
                                   m_Runner->SetPaused(bPause, t_NowNs);
+                                  m_Paused.store(bPause, std::memory_order_release);
                               }
                               break;
                           }
@@ -673,6 +744,9 @@ namespace Fling
 #endif
         // Published before its outbox entry: the frame that applies the entry can show the tick
         m_Link->Publish(m_Storage, *m_Runner);
+#if WITH_DEV_TOOLS
+        m_DevTools->AfterTick(MakeView());
+#endif
 
         if (m_KeepTickRecords)
         {

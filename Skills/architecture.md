@@ -24,9 +24,10 @@ touching CMake targets or cross-folder includes.
   `WITH_IMGUI`, `WITH_EDITOR`, `WITH_CRASH_HANDLER`, and `FLING_SHIPPING` are PUBLIC definitions on
   Core, so every target sees them.
 - `FlingEngine/NetCore`: the `NetCore` module (depends on Core only): IP addresses,
-  UDP and TCP sockets, host lookup, transports, the serializer, connections (`NetDriver`) and streams. It does not know what an entity, a component
-  or a sim frame is. Only `.cpp` files in `src/Platform/` include OS headers. It is built only with
-  `FLING_WITH_NETWORKING=ON`, and it is not in `Fling::GameStack`. See
+  UDP and TCP sockets, host lookup, transports, the serializer, connections (`NetDriver`) and
+  streams. It does not know what an entity, a component or a sim frame is. Only `.cpp` files in `src/Platform/` include OS headers. Shipping builds have it only
+  with `FLING_WITH_NETWORKING=ON`. Other builds always have it, because `Remote` uses its sockets.
+  A game that needs it links it: `Fling::GameStack` does not give it. See
   [`Plans/net-core.md`](../Plans/net-core.md).
 - `FlingEngine/Resources`: the `Resources` module (depends on Core): config
   files, JSON, file loading, `ResourceManager`. GPU resources (`Texture`,
@@ -63,6 +64,10 @@ touching CMake targets or cross-folder includes.
   files. The only code that includes SPIRV-Cross. `Tools/ShaderGen` (the build tool)
   uses it, and Graphics links it in development builds only, for live shader changes.
   See [`shaders.md`](shaders.md).
+- `FlingEngine/Remote`: the `Remote` module (depends on Engine, and PRIVATE on NetCore): the server of
+  `--remote`, its client, and the commands for the world. Graphics and Application link it
+  PRIVATE, and each module registers its own commands. `FlingEngine/FlingCli` is the `fling`
+  tool. Shipping builds have neither. See [`remote-control.md`](remote-control.md).
 - `FlingEngine/Application`: the `Application` module (depends on Engine and
   Graphics): the top-level startup layer. `Engine.h`/`Engine.cpp`
   (`Engine::Run`, the main loop) and `FlingEngine.h`. It boots a game client,
@@ -81,7 +86,7 @@ touching CMake targets or cross-folder includes.
   [`Plans/project-model.md`](../Plans/project-model.md).
 - `FlingTests/`: Catch2 tests, one executable per module that owns tests
   (`CoreTests`, `ResourcesTests`, `EngineTests`, `PhysicsTests`,
-  `GraphicsTests`, `ShaderReflectTests`, `ApplicationTests`). Each links only
+  `GraphicsTests`, `ShaderReflectTests`, `RemoteTests`, `ApplicationTests`). Each links only
   `Fling::<Module>`. Editor has none. See [`testing.md`](testing.md).
 - `external/`: vendored third-party dependencies (submodules). Never modified.
 - `scripts/`: repo tooling (`check_comment_style.py`, the one-time

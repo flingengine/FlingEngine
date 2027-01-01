@@ -30,8 +30,8 @@ platform setup (Vulkan SDK, GLFW, etc.).
   `cmake -B build -DCMAKE_BUILD_TYPE=Debug`, then build with your generator
   (e.g. `cmake --build build --parallel`).
 - `-DDEFINE_SHIPPING=ON` strips dev-only code gated behind `#ifdef FLING_SHIPPING`.
-- `-DFLING_WITH_NETWORKING=ON` adds the `NetCore` module and its tests (OFF by default). Use it for any change
-  in `FlingEngine/NetCore`: the default build does not compile that folder.
+- `-DFLING_WITH_NETWORKING=ON` (OFF by default) keeps the `NetCore` module in shipping builds. Other builds always
+  have it, because remote control uses its sockets.
 - The build compiles shaders to `build/Shaders` (`fling_add_shaders`). Do not
   commit `.spv` files. It also generates the C++ side of each shader program.
   Shaders, `.surface` files (the look of a material) and live changes to both:
@@ -42,7 +42,7 @@ platform setup (Vulkan SDK, GLFW, etc.).
 
 - Tests use Catch2 3. Each module that owns tests has an executable
   (`CoreTests`, `ResourcesTests`, `EngineTests`, `GraphicsTests`, `PhysicsTests`,
-  `ApplicationTests`, `EditorTests`, and `NetCoreTests` with `FLING_WITH_NETWORKING`) built from `FlingTests/<Module>/`. Each links only that module.
+  `NetCoreTests`, `RemoteTests`, `ApplicationTests`, `EditorTests`) built from `FlingTests/<Module>/`. Each links only that module.
   `SandboxExampleTests` (`FlingTests/SandboxExample/`) tests the Sandbox look
   camera and stasis; it links `Fling::Engine` and compiles those Sandbox systems.
 - Run them with CTest, e.g. `ctest --test-dir build` (add `-C <Debug|Release>` for
@@ -86,6 +86,11 @@ platform setup (Vulkan SDK, GLFW, etc.).
   is timed; add `FLING_PROFILE_SCOPE("Name")` and `FLING_PROFILE_COUNTER("Name", Value)` from
   `Profiler.h` (Core) to engine or game code. Shipping builds compile it all out. Measure
   a Release build. Detail: [`Skills/profiling.md`](Skills/profiling.md).
+- Look at and change a game while it runs: start it with `--remote`, then call the
+  `fling` CLI (`fling status`, `entities`, `get`, `spawn`, `move`, `set`, `destroy`, `camera`,
+  `screenshot`; `fling help` lists all). The game goes on in its window. A game
+  adds its own commands with a `DevTool`. Detail:
+  [`Skills/remote-control.md`](Skills/remote-control.md).
 - Drive a headless run with `--replay-input <file>`. Agents can write their own
   `.input.jsonl` files. Format and flags: [`Skills/input-playback.md`](Skills/input-playback.md).
 - Load a level other than `[Game] StartLevel` with `--level <file>` (relative
@@ -208,6 +213,12 @@ into `Skills/`.
 ## Contribution conventions
 
 - Branching: feature branches off `main`, PR back into `main` when done and tested.
+- **New capabilities are reachable from the `fling` CLI.** When you add an editor
+  capability or an engine API that a person or a tool can use at run time, also
+  register a command for it (in a `DevTool`) in the same pull request, so that agents and
+  scripts can call it. If a command does not make sense, say why in the pull
+  request. The rule and how to add a command:
+  [`Skills/remote-control.md`](Skills/remote-control.md).
 - Third-party code or data (a library in `external/`, a data file such as
   `Config/gamecontrollerdb.txt`): add it, with its license, to
   [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

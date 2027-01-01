@@ -40,11 +40,12 @@ simulate (AI, server-only rules) come as state.
 - **Engine never includes a network header.** What rollback needs in Engine (state history, a resimulation
   runner, command components) is about simulation, not networks. It is also useful with no network: a
   sync test, a killcam, a debugger that steps back.
-- **Nothing is compiled for a single player game.** A CMake option, `FLING_WITH_NETWORKING` (default OFF),
-  guards `add_subdirectory(NetCore)` and `add_subdirectory(NetGame)`. `Fling::GameStack` does not contain them. A
+- **Nothing is compiled for a single player game that ships.** A CMake option, `FLING_WITH_NETWORKING` (default OFF),
+  guards `add_subdirectory(NetCore)` and `add_subdirectory(NetGame)`. Builds that are not shipping always have `NetCore`,
+  because remote control, a dev tool, uses its sockets. `Fling::GameStack` does not contain them. A
   multiplayer game sets the option and links `Fling::NetGame`. CI builds both ways.
 - Tests: the usual two isolation tests for each module, and one that a build with the option OFF has no
-  `NetCore` or `NetGame` target.
+  `NetGame` target, and no `NetCore` target when it is a shipping build.
 - **Who starts it.** The game owns a `NetSession` object and makes it in `Game::Register`. The session
   registers its systems and sets function hooks on the world, the same way the input source is set today
   (`World::SetTickInputSource`). The list of hooks is in [`net-game.md`](net-game.md) section 10. So Application needs no `#if` and no knowledge of networking.

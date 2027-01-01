@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include <iterator>
 #include <utility>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -147,10 +148,46 @@ namespace Fling
         t_Requests.clear();
     }
 
-    void FrameCapturer::RecordCopy(const VkCommandBuffer t_Cmd, const Swapchain& t_SwapChain, const uint32 t_ImageIndex)
+    void FrameCapturer::SortPending()
     {
         // The common case, every frame: nobody asked, so no lock
-        std::vector<Screenshot::Pending> Requests = Screenshot::TakePending();
+        for (Screenshot::Pending& Each : Screenshot::TakePending())
+        {
+            if (Each.Options.NeedsOwnFrame())
+            {
+                m_Own.push_back(std::move(Each));
+            }
+            else
+            {
+                m_Plain.push_back(std::move(Each));
+            }
+        }
+    }
+
+    const ScreenshotOptions* FrameCapturer::BeginFrame()
+    {
+        SortPending();
+        m_IsOwnFrame = m_Plain.empty() && !m_Own.empty();
+        return m_IsOwnFrame ? &m_Own.front().Options : nullptr;
+    }
+
+    std::vector<Screenshot::Pending> FrameCapturer::TakeForThisFrame()
+    {
+        SortPending();
+        if (!m_IsOwnFrame)
+        {
+            return std::exchange(m_Plain, {});
+        }
+        std::vector<Screenshot::Pending> One;
+        One.push_back(std::move(m_Own.front()));
+        m_Own.pop_front();
+        m_IsOwnFrame = false;
+        return One;
+    }
+
+    void FrameCapturer::RecordCopy(const VkCommandBuffer t_Cmd, const Swapchain& t_SwapChain, const uint32 t_ImageIndex)
+    {
+        std::vector<Screenshot::Pending> Requests = TakeForThisFrame();
         if (Requests.empty())
         {
             return;
@@ -365,6 +402,11 @@ namespace Fling
 
     void FrameCapturer::Flush()
     {
+        // No frame comes that could be theirs
+        std::vector<Screenshot::Pending> Left(std::make_move_iterator(m_Own.begin()),
+                                              std::make_move_iterator(m_Own.end()));
+        m_Own.clear();
+        Fail(Left, "the run ended before a frame was drawn for it");
         // A copy that was recorded but whose frame never finished: nothing to write
         for (const std::shared_ptr<Recorded>& Copy : m_Recorded)
         {

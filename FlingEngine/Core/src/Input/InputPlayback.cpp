@@ -71,7 +71,8 @@ namespace Fling
             return false;
         }
 
-        if (!(t_Recording.GetLength() * static_cast<double>(m_TickRate) < static_cast<double>(MaxReplayTicks)))
+        if (!(t_Recording.GetLength() * static_cast<double>(m_TickRate) < static_cast<double>(MaxReplayTicks)) ||
+            (!t_Recording.Edits.empty() && t_Recording.Edits.back().Tick >= MaxReplayTicks))
         {
             t_OutError = "it is too long: more than " + std::to_string(MaxReplayTicks) + " ticks. Check its \"t\", " +
                          "\"tick\" and \"duration\" values";
@@ -93,6 +94,7 @@ namespace Fling
 
         m_Recording = std::move(t_Recording);
         m_TickOverran.store(false, std::memory_order_release);
+        m_EditFailed.store(false, std::memory_order_release);
         m_Path.clear();
         m_Time = 0.0;
         m_NextMessage = 0;
@@ -333,18 +335,37 @@ namespace Fling
         return Sequence;
     }
 
-    std::optional<InputPlaybackCut> InputPlayback::ClaimTickCut()
+    std::shared_ptr<Detail::PlaybackCutTable> InputPlayback::ShareCutTable()
     {
         if (!m_HasTickCutTable.load(std::memory_order_acquire))
         {
-            return std::nullopt;
+            return nullptr;
         }
-        std::shared_ptr<Detail::PlaybackCutTable> Cuts;
+        ScopedLock Lock(m_TickCutTableMutex);
+        g_CutTableLocks.fetch_add(1, std::memory_order_relaxed);
+        return m_TickCutTable;
+    }
+
+    std::vector<String> InputPlayback::TakeTickEdits()
+    {
+        std::vector<String> Edits;
+        const std::shared_ptr<Detail::PlaybackCutTable> Cuts = ShareCutTable();
+        if (!Cuts)
         {
-            ScopedLock Lock(m_TickCutTableMutex);
-            g_CutTableLocks.fetch_add(1, std::memory_order_relaxed);
-            Cuts = m_TickCutTable;
+            return Edits;
         }
+        const size_t Claimed = Cuts->Claimed.load(std::memory_order_relaxed);
+        for (; Cuts->EditsTaken < Cuts->Edits.size() && Cuts->Edits[Cuts->EditsTaken].Tick < Claimed;
+             ++Cuts->EditsTaken)
+        {
+            Edits.push_back(Cuts->Edits[Cuts->EditsTaken].Text);
+        }
+        return Edits;
+    }
+
+    std::optional<InputPlaybackCut> InputPlayback::ClaimTickCut()
+    {
+        const std::shared_ptr<Detail::PlaybackCutTable> Cuts = ShareCutTable();
         if (!Cuts)
         {
             return std::nullopt;
@@ -478,7 +499,10 @@ namespace Fling
             // (the tick that a replay by time sent them to with one frame per tick)
             const size_t LengthTick =
                 static_cast<size_t>((m_Recording.GetLength() + TimeEpsilon) * static_cast<double>(m_TickRate));
-            Table->Counts.resize(std::max(Table->Counts.size(), LengthTick + 1), Table->Counts.back());
+            // An edit can come after the last message of a hand-written file: its tick is in the replay too
+            Table->Edits = m_Recording.Edits;
+            const size_t EditTicks = Table->Edits.empty() ? 0 : static_cast<size_t>(Table->Edits.back().Tick) + 1;
+            Table->Counts.resize(std::max({Table->Counts.size(), LengthTick + 1, EditTicks}), Table->Counts.back());
             Table->Counts.push_back(m_Recording.Messages.size());
             Table->Sequences = std::make_unique<std::atomic<uint64>[]>(Table->Counts.size());
             for (size_t i = 0; i < Table->Counts.size(); ++i)

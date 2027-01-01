@@ -235,6 +235,8 @@ namespace Fling
         /** Fills a new object before it goes into the storage. Null leaves the default. */
         using FillFn = const std::function<void(void*)>*;
 
+        /** The id of the type in every storage, for a walk of the archetypes (FindEntities). Null for singletons. */
+        Detail::ComponentId (*StorageId)() = nullptr;
         bool (*Has)(const EntityStorage&, Entity) = nullptr;
         void* (*Get)(EntityStorage&, Entity) = nullptr;
         const void* (*GetConst)(const EntityStorage&, Entity) = nullptr;

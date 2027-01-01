@@ -13,9 +13,10 @@ Graphics relinks `ApplicationTests` and leaves `CoreTests` alone.
 | `EngineTests` | `Fling::Engine` | `FlingTests/Engine/`: reflection, the type registry, world save/load, `Transform`, ECS systems |
 | `PhysicsTests` | `Fling::Physics` + the selected provider | `FlingTests/Physics/`: `PhysicsCoreTests.cpp`: the clock, requests, and body bookkeeping, with a recording provider. `PhysicsProviderTests.cpp`: tests every provider must pass, including determinism, save/restore, and a golden hash that must match on every platform |
 | `ApplicationTests` | `Fling::Application` | `FlingTests/Application/`: `Fling::Engine` smoke test (`Engine.h` lives in Application) |
-| `NetCoreTests` | `Fling::NetCore` | `FlingTests/NetCore/`: addresses, sockets, transports, the simulated network, host lookup, bits, quantizers, the serializer, acks, the handshake, connections and streams on a bad simulated network, with pinned bytes and fuzz tests (`[FuzzLong]` is a longer one, hidden, for a build with ASan and UBSan). After a change to the packet protocol, also run `[NetSoak]` (hidden: 200 random bad networks, `--rng-seed` is the first seed) and `[NetSoakUdp]` (hidden: real sockets and threads, some minutes). Built only with `FLING_WITH_NETWORKING=ON`. One test, `Sockets on localhost` (UDP and TCP), uses real sockets. All others use the loopback or the simulated transport |
+| `NetCoreTests` | `Fling::NetCore` | `FlingTests/NetCore/`: addresses, sockets, transports, the simulated network, host lookup, bits, quantizers, the serializer, acks, the handshake, connections and streams on a bad simulated network, with pinned bytes and fuzz tests (`[FuzzLong]` is a longer one, hidden, for a build with ASan and UBSan). After a change to the packet protocol, also run `[NetSoak]` (hidden: 200 random bad networks, `--rng-seed` is the first seed) and `[NetSoakUdp]` (hidden: real sockets and threads, some minutes). A shipping build has it only with `FLING_WITH_NETWORKING=ON`. One test, `Sockets on localhost` (UDP and TCP), uses real sockets. All others use the loopback or the simulated transport |
 | `GraphicsTests` | `Fling::Graphics` | `FlingTests/Graphics/`: interpolation in every exec mode, the present mode choice, render proxies, culling, shader programs, surfaces and materials |
 | `ShaderReflectTests` | `Fling::ShaderReflect` | `FlingTests/ShaderReflect/`: reflection of SPIR-V, the generated C++ header (compared with `Golden/`), and `.surface` files. It runs `glslangValidator` |
+| `RemoteTests` | `Fling::Remote` | `FlingTests/Remote/`: the protocol and the token, the world commands in every exec mode, and the `fling` tool as a real process. Not in shipping builds |
 | `EditorTests` | `Fling::Editor` | `FlingTests/Editor/`: the editor panels with ImGui input, no window and no renderer. Built only with `WITH_EDITOR_FLAG` |
 | `SandboxExampleTests` | `Fling::Engine` plus four Sandbox system sources | `FlingTests/SandboxExample/`: the Sandbox look camera and stasis (`LookCameraTests.cpp`, `StasisTests.cpp`). It compiles `CameraStatusSystem.cpp`, `LookCameraSystem.cpp`, `LookCameraViewSystem.cpp` and `StasisSystem.cpp` from `Sandbox/Gameplay/src/Systems/`; no engine test target compiles Sandbox code |
 
@@ -57,6 +58,7 @@ root.
 ./build/FlingTests/bin/PhysicsTests
 ./build/FlingTests/bin/ApplicationTests
 ./build/FlingTests/bin/GraphicsTests
+./build/FlingTests/bin/RemoteTests
 ./build/FlingTests/bin/SandboxExampleTests
 ```
 

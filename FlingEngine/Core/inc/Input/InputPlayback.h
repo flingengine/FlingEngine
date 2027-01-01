@@ -41,6 +41,12 @@ namespace Fling
             /** How many cuts the ticks have claimed. */
             std::atomic<size_t> Claimed{0};
 
+            /** InputRecording::Edits. Never changes. The end cut has none. */
+            std::vector<InputRecordedEdit> Edits;
+
+            /** How many of Edits the ticks have taken. Only the tick lane uses it. */
+            size_t EditsTaken = 0;
+
             /** Set when playback stops: a claimed cut that was not sent will never be. */
             std::atomic<bool> Abandoned{false};
         };
@@ -164,6 +170,12 @@ namespace Fling
         std::optional<InputPlaybackCut> ClaimTickCut();
 
         /**
+         * Tick lane, thread safe: the recorded edits of the tick that claimed its cut last
+         * (ClaimTickCut), in order. Each edit is given one time. Empty when nothing plays.
+         */
+        std::vector<String> TakeTickEdits();
+
+        /**
          * Writer: send at once every file message that the claimed cuts need and the clock
          * has not sent yet (this run is slower than the recording). Update and UpdateLate
          * call it.
@@ -183,6 +195,15 @@ namespace Fling
 
         /** Any thread: true if a tick of the last playback overran the queue (NoteTickOverran). */
         bool HasOverrun() const { return m_TickOverran.load(std::memory_order_acquire); }
+
+        /**
+         * Tick lane, thread safe: an edit of the recording did not work, so the simulation is no
+         * longer the recording's. Playback goes on, and the process exits with an error at its end.
+         */
+        void NoteEditFailed() { m_EditFailed.store(true, std::memory_order_release); }
+
+        /** Any thread: true if an edit of the last playback failed (NoteEditFailed). */
+        bool HasFailedEdit() const { return m_EditFailed.load(std::memory_order_acquire); }
 
         InputPlaybackState GetState() const { return m_State; }
 
@@ -239,6 +260,9 @@ namespace Fling
          */
         void FinishAtEndCut();
 
+        /** The cut table, for the tick lane. Null when nothing plays. */
+        std::shared_ptr<Detail::PlaybackCutTable> ShareCutTable();
+
         /** Make the cut table of a new playback, or none, and abandon the old one. */
         void ResetCutTable(bool t_ForNewPlayback);
 
@@ -262,6 +286,9 @@ namespace Fling
 
         /** @see NoteTickOverran. Cleared by Start. */
         std::atomic<bool> m_TickOverran{false};
+
+        /** @see NoteEditFailed. Cleared by Start. */
+        std::atomic<bool> m_EditFailed{false};
 
         float m_CountdownRemaining = 0.0f;
 

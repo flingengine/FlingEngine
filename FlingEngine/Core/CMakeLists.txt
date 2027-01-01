@@ -28,6 +28,9 @@ target_compile_definitions(Core PUBLIC
 	# Input recording and playback (--record-input, --replay-input, the editor UI).
 	# Shipping builds do not have it, so a shipped game cannot be driven by an input file.
 	WITH_INPUT_RECORDING=$<NOT:$<BOOL:${DEFINE_SHIPPING}>>
+	# What an agent or a tool needs in the running game, with or without the editor: remote control (--remote) and
+	# the world edits behind it. A shipped game cannot be driven or changed from outside.
+	WITH_DEV_TOOLS=$<NOT:$<BOOL:${DEFINE_SHIPPING}>>
 	# The instrumented profiler (FLING_PROFILER in the root CMakeLists.txt): off in shipping builds unless asked for
 	WITH_PROFILER=$<BOOL:${FLING_PROFILER_ENABLED}>
 	$<$<BOOL:${DEFINE_SHIPPING}>:FLING_SHIPPING>

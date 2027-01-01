@@ -87,6 +87,20 @@ namespace Fling
                                            { t_Type.Field("contacts", &ContactEvents::m_Contacts); });
         t_Modules.Component<PhysicsWorld>();
 
+#if WITH_DEV_TOOLS
+        // A body takes its pose, shape and mass when it is made, and then moves the Transform. So after an
+        // edit the next tick makes a new body from the components (its velocity is in RigidBody)
+        t_Modules.OnEdited(
+            [](EntityStorage& t_Storage, const Entity t_Entity, const TypeDesc& t_Type)
+            {
+                if (t_Type.Hash == TypeHashOf<Transform> || t_Type.Hash == TypeHashOf<RigidBody> ||
+                    t_Type.Hash == TypeHashOf<Collider>)
+                {
+                    t_Storage.RemoveIfPresent<PhysicsBody>(t_Entity);
+                }
+            });
+#endif
+
         t_Modules.System<PhysicsStepSystem>();
 #if WITH_DEBUG_DRAW
         t_Modules.System<DrawCollidersSystem>();

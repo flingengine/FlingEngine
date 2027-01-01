@@ -40,15 +40,20 @@ namespace Fling
     class PresentationLink;
     class PublishChannel;
 
+#if WITH_DEV_TOOLS
+    class DevTools;
+    struct WorldView;
+#endif
+
     /**
      * The world holds all active levels in the game. There will only ever be exactly one World
      * instance at any given time.
      *
      * Threads: every public function is for the main thread (Lane::Frame), except
-     * GetTickCount, HasRunLastTick, GetSimHz and ShouldTickStopWaiting. In Threaded play
+     * GetTickCount, IsPaused, HasRunLastTick, GetSimHz and ShouldTickStopWaiting. In Threaded play
      * the game thread runs the ticks (RunWake). What the two threads share (the published
      * packets, the outbox, the clock commands, the input queue and its replay and recorder
-     * cuts, the tick clock, and the atomics behind those four functions) is listed in
+     * cuts, the tick clock, and the atomics behind those functions) is listed in
      * Docs/threading-model.md section 8.
      * @see Level
      */
@@ -238,6 +243,9 @@ namespace Fling
         /** Any thread: true after the last tick of this play session ran (SetLastTick, or a Quit). */
         bool HasRunLastTick() const override { return m_RanLastTick.load(std::memory_order_acquire); }
 
+        /** Any thread: the ticks are paused now (PauseTicks, after the wake that made the pause). */
+        bool IsPaused() const { return m_Paused.load(std::memory_order_acquire); }
+
         /** Pause the ticks at the next wake (a clock command), in every exec mode. */
         void PauseTicks() { SendClockCommand(ClockCommand{ClockCommandType::Pause}); }
 
@@ -262,6 +270,11 @@ namespace Fling
 
         /** Any thread: the rate the ticks run at now. SystemRunnerConfig::SimHz until a SetRate command ran. */
         uint32 GetSimHz() const { return m_SimHz.load(std::memory_order_acquire); }
+
+#if WITH_DEV_TOOLS
+        /** The tools for the people who make the game, and their way to the simulation (DevTools/DevTools.h). */
+        DevTools& GetDevTools() { return *m_DevTools; }
+#endif
 
         /**
          * Draw between the latest two published ticks (on, the default) or the latest tick only
@@ -527,6 +540,14 @@ namespace Fling
          */
         bool OnTickDone(uint64 t_Tick);
 
+#if WITH_DEV_TOOLS
+        /** Tick thread: what the dev tools see. */
+        WorldView MakeView() const;
+
+        /** @see GetDevTools. Never null. */
+        std::unique_ptr<DevTools> m_DevTools;
+#endif
+
 #if WITH_PROFILER
         /** Give the profiler the number of entities, of each component and of chunks. Tick thread, while a capture
          * runs. */
@@ -591,6 +612,9 @@ namespace Fling
 
         /** @see GetTickCount */
         std::atomic<uint64> m_TickCount{0};
+
+        /** @see IsPaused. Written by the tick thread. */
+        std::atomic<bool> m_Paused{false};
 
         /** @see HasRunLastTick */
         std::atomic<bool> m_RanLastTick{false};

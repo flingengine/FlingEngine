@@ -346,6 +346,9 @@ namespace Fling
         TypeRegistry registry;
         registry.m_Types = modules.Types();
         registry.m_Removed = modules.RemovedComponents();
+#if WITH_DEV_TOOLS
+        registry.m_OnEdited = modules.EditedFunctions();
+#endif
 
         for (size_t i = 0; i < registry.m_Types.size(); ++i)
         {

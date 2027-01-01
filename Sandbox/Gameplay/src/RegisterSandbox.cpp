@@ -5,6 +5,7 @@
 #include "Misc/CommandLine.h"
 #include "MotionProbe.h"
 #include "Mover.h"
+#include "SandboxDevTool.h"
 #include "SandboxGame.h"
 #include "SandboxToggles.h"
 #include "StasisType.h"
@@ -101,6 +102,10 @@ namespace Sandbox
         t_Modules.System<TogglesSystem>();
         t_Modules.System<RotatorSystem>();
         t_Modules.System<MoverSystem>();
+
+#if WITH_DEV_TOOLS
+        t_Modules.DevTool<SandboxDevTool>();
+#endif
 
         // Test instrumentation: only headless, where the rendered-motion CTests read its log line
         if (Fling::CommandLine::Get().GetValueAs<bool>("null-render", false))

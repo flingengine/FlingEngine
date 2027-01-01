@@ -34,8 +34,9 @@ else()
     set( _fling_tests_default OFF )
 endif()
 OPTION( FLING_BUILD_TESTS "Build the per-module Catch2 test executables (requires Catch2 3)" ${_fling_tests_default} )
-# A single player game does not compile or link any network code. A multiplayer game turns this on (Plans/networking.md)
-OPTION( FLING_WITH_NETWORKING "Builds the NetCore module: sockets, the packet protocol and the net serializer" OFF )
+# A shipped single player game does not compile or link any network code. A multiplayer game turns this on
+# (Plans/networking.md). Builds that are not shipping always have NetCore: remote control uses its sockets
+OPTION( FLING_WITH_NETWORKING "Builds the NetCore module in shipping builds too, for a multiplayer game" OFF )
 OPTION( WITH_IMGUI_FLAG "WITH_IMGUI_FLAG will enable or disable the addition of IMGUI to the rendering pipeline. " ON )
 OPTION( WITH_EDITOR_FLAG "Enables or disables the editor in the Fling Engine!" ON )
 OPTION( WITH_CRASH_HANDLER_FLAG "Builds CrashHandler: --unattended crash handling and stack traces. Turn OFF to compile it out, for example when a shipping title has its own crash reporter" ON )

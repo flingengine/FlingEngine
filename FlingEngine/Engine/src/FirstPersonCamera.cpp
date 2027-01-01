@@ -279,6 +279,17 @@ namespace Fling
         UpdateViewMatrix();
     }
 
+    void FirstPersonCamera::LookAt(const glm::vec3& t_Target)
+    {
+        const glm::vec3 Way = t_Target - m_position;
+        const float Length = glm::length(Way);
+        if (Length > 0.0f)
+        {
+            // With no rotation the camera looks along -Z (m_worldFront)
+            SetLookRotation(std::atan2(-Way.x, -Way.z), std::asin(glm::clamp(Way.y / Length, -1.0f, 1.0f)));
+        }
+    }
+
     void FirstPersonCamera::UpdateViewMatrix()
     {
         m_viewMatrix = glm::lookAt(m_position, m_position + m_front, m_up);

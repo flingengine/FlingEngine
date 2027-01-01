@@ -12,3 +12,8 @@ fling_add_module(Application
 
 # The physics provider that FLING_PHYSICS_PROVIDER picked (see FlingEngine/CMakeLists.txt)
 target_link_libraries(Application PRIVATE Fling::DefaultPhysicsProvider)
+
+# The server of --remote. Not in shipping builds
+if(TARGET Remote)
+	target_link_libraries(Application PRIVATE Fling::Remote)
+endif()

@@ -78,6 +78,17 @@ namespace Fling
          */
         const TypeDesc* RequiredBy(const EntityStorage& storage, Entity entity, const TypeDesc& type) const;
 
+#if WITH_DEV_TOOLS
+        /** Tell the modules that a component was changed from outside (ModuleRegistration::OnEdited). */
+        void NotifyEdited(EntityStorage& storage, const Entity entity, const TypeDesc& type) const
+        {
+            for (const ComponentEditedFn& fn : m_OnEdited)
+            {
+                fn(storage, entity, type);
+            }
+        }
+#endif
+
         bool Empty() const { return m_Types.empty(); }
 
     private:
@@ -86,6 +97,9 @@ namespace Fling
         std::unordered_map<String, size_t> m_ByName;
         std::unordered_map<TypeHash, size_t> m_ByHash;
         std::vector<String> m_Errors;
+#if WITH_DEV_TOOLS
+        std::vector<ComponentEditedFn> m_OnEdited;
+#endif
     };
 
     /** What a save needs beyond the object: how to name another entity in the file. */

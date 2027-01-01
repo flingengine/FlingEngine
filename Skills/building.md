@@ -114,7 +114,7 @@ link errors before CI does:
 ./scripts/build-windows-local.sh --accept-license   # first run: builds the image
 ./scripts/build-windows-local.sh                    # Debug, MSVC 2026
 ./scripts/build-windows-local.sh --toolset 2022 --config Release --test
-./scripts/build-windows-local.sh --networking       # with FLING_WITH_NETWORKING=ON, so NetCore is compiled
+./scripts/build-windows-local.sh --networking       # with FLING_WITH_NETWORKING=ON (other builds than shipping have NetCore anyway)
 ```
 
 It needs Docker on an x86_64 machine, and says so if Docker is missing or not
@@ -191,6 +191,11 @@ and `--record-input` / `--replay-input` exit with code 3. A shipped game cannot 
 driven by an input file. Guard code that uses them with `#if WITH_INPUT_RECORDING`.
 `VirtualInputDeviceInterface` stays, because only code can make one.
 
+It also turns off `WITH_DEV_TOOLS` (a PUBLIC definition on Core, 0 or 1): the
+functions that let a tool control a running game from outside. Shipping builds then have
+no `Remote` module, no `fling` tool and no world edits, and `--remote` exits with code 3.
+Guard such code with `#if WITH_DEV_TOOLS`. See [`remote-control.md`](remote-control.md).
+
 ## `WITH_DEBUG_DRAW`
 
 Debug shapes are compiled into Debug builds and not into Release builds. A project changes that with
@@ -232,17 +237,16 @@ folder to that list. No engine change is needed. See "How to add a provider" in
 
 ## `FLING_WITH_NETWORKING`
 
-OFF by default. ON adds the `NetCore` module (`Fling::NetCore`: sockets, transports, the serializer, connections and streams) and
-its tests:
+For a multiplayer game. OFF by default. ON puts the `NetCore` module (`Fling::NetCore`: sockets, transports, the
+serializer, connections and streams) in shipping builds too:
 
 ```bash
 cmake -B build -DFLING_WITH_NETWORKING=ON
 ```
 
-With it OFF there is no `NetCore` target, so a single player game compiles and links no network code. `Fling::GameStack`
-never contains it: a multiplayer game sets the option and links the module itself. CI builds both ways. A change in
-`FlingEngine/NetCore` must be built with the option ON, on Linux and on Windows
-(`./scripts/build-windows-local.sh --networking`), because the default build does not see it. The design is in
+With it OFF a shipping build has no `NetCore` target, so a single player game that ships has no network code. Builds
+that are not shipping always have the module and its tests, because `Remote` (a dev tool) uses its sockets. Apart from
+that, `Fling::GameStack` never contains it: a multiplayer game sets the option and links the module itself. The design is in
 [`Plans/net-core.md`](../Plans/net-core.md).
 
 ## `WITH_CRASH_HANDLER_FLAG`

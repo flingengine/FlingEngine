@@ -10,6 +10,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <span>
 
 namespace Fling
 {
@@ -23,6 +24,16 @@ namespace Fling
 
         /** How many connections can wait for Accept. The OS may allow less. */
         uint32 Backlog = 64;
+    };
+
+    /** One connection for TcpListener::WaitForAny. */
+    struct TcpWaitItem
+    {
+        TcpSocket* Socket = nullptr;
+        TcpWait For = TcpWait::Receive;
+
+        /** Out: what TcpSocket::Wait would return for this socket. */
+        bool IsReady = false;
     };
 
     /**
@@ -55,7 +66,19 @@ namespace Fling
         /** Sleeps until a connection waits, Wake is called, or the time is over. It can also return early. */
         bool Wait(std::chrono::nanoseconds t_Timeout);
 
-        /** Makes Wait return now, or at its next call when no thread waits. */
+        /**
+         * Wait for one thread that serves many connections: sleeps until a connection waits for Accept, one of the
+         * sockets is ready, Wake of this listener is called, or the time is over. Wake of one of the sockets does not
+         * end it. It can also return early.
+         *
+         * @param t_Sockets         Open sockets of any listener, or from Connect. It sets IsReady of each
+         * @param t_ForConnections  False after Accept gave Failed, to serve the sockets during the pause
+         * @return True when a connection waits for Accept. Always false without t_ForConnections
+         */
+        bool
+        WaitForAny(std::chrono::nanoseconds t_Timeout, std::span<TcpWaitItem> t_Sockets, bool t_ForConnections = true);
+
+        /** Makes Wait or WaitForAny return now, or at its next call when no thread waits. */
         void Wake();
 
         /** The bound address, with the port that the OS picked. */

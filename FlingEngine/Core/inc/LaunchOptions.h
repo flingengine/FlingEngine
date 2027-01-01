@@ -102,6 +102,9 @@ namespace Fling
      *   --profile-capture F Record the run to the profile capture F (.flingprof), relative to the project.
      *                       Read it with FlingProf
      *   --profile-frames A:B  Record only frames A to B of --profile-capture (the first frame is 1)
+     *   --remote [PORT]     Let the fling command line tool read and change the running game, over a
+     *                       socket on this computer only (Skills/remote-control.md). With no PORT,
+     *                       the system picks a free one. An error in shipping builds
      *   --thread-jitter S:U --exec threaded only: sleep a random 0..U microseconds (seed S) before each wake
      *                       and after each publish on the game thread, and before each frame
      */
@@ -169,6 +172,9 @@ namespace Fling
 
         /** The file to save an input recording to (--record-input). Empty means no recording. */
         String RecordInput;
+
+        /** The port of remote control (--remote), 0 for any free port. Empty: remote control is off. */
+        std::optional<uint16> RemotePort;
 
         /** Print the ECS schedule, then exit (--dump-schedule). */
         bool DumpSchedule = false;

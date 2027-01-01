@@ -2,14 +2,21 @@
 # See Plans/module-split-plan.md for the module graph.
 add_subdirectory( Core )
 
-# Not part of Fling::GameStack: a multiplayer game links it itself
-if( FLING_WITH_NETWORKING )
+# Not part of Fling::GameStack: a multiplayer game links it itself. Remote, a dev tool, uses its sockets
+if( FLING_WITH_NETWORKING OR NOT DEFINE_SHIPPING )
     add_subdirectory( NetCore )
 endif()
 
 add_subdirectory( Resources )
 add_subdirectory( Engine )
 add_subdirectory( Physics )
+
+# Remote control of a running game, and the fling command line tool (Skills/remote-control.md).
+# Before the modules that register commands with it. Not in shipping builds.
+if( NOT DEFINE_SHIPPING )
+    add_subdirectory( Remote )
+    add_subdirectory( FlingCli )
+endif()
 
 # The physics provider that FLING_PHYSICS_PROVIDER selects, and
 # Fling::DefaultPhysicsProvider. Other providers are not configured or compiled.

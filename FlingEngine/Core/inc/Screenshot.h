@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreAPI.h"
+#include "FlingMath.h"
 #include "FlingTypes.h"
 #include "Strings/String.h"
 
@@ -28,6 +29,21 @@ namespace Fling
 
     /** Called once for each request, on the main thread, after the file is written or the request fails. */
     using ScreenshotCallback = std::function<void(const ScreenshotResult&)>;
+
+    /** What a screenshot shows instead of the picture in the window. */
+    struct ScreenshotOptions
+    {
+        /** Leave out the editor and every other panel. */
+        bool HideUi = false;
+
+        /** Draw from ViewPosition toward ViewTarget. The camera is back in its place for the next frame. */
+        bool HasView = false;
+        glm::vec3 ViewPosition{0.0f};
+        glm::vec3 ViewTarget{0.0f};
+
+        /** True if the frame must be drawn for this request only. */
+        bool NeedsOwnFrame() const { return HideUi || HasView; }
+    };
 
     /**
      * Save the next frame that the renderer draws as a PNG file, from anywhere in the engine:
@@ -59,6 +75,7 @@ namespace Fling
         {
             String Path;
             ScreenshotCallback OnDone;
+            ScreenshotOptions Options;
         };
 
         /**
@@ -68,9 +85,12 @@ namespace Fling
          *                  Missing folders are made. Empty: DefaultPath()
          * @param t_OnDone  Optional. Called on the main thread when the file is written or the
          *                  request fails. A result is also logged either way
+         * @param t_Options A request with options gets a frame of its own, which the window shows too. If
+         *                  other requests wait, it is a later frame than the next one
          * @return The resolved path the file will be written to
          */
-        static String Request(StringView t_Path = {}, ScreenshotCallback t_OnDone = {});
+        static String
+        Request(StringView t_Path = {}, ScreenshotCallback t_OnDone = {}, const ScreenshotOptions& t_Options = {});
 
         /** A new file name under Saved/Screenshots, named with the local time, for example
          * Screenshot_2026-11-16_14-03-22_1.png. */
