@@ -1,6 +1,7 @@
 #include "MathUtils.h"
 #include "MessageStream.h"
 #include "NetPacket.h"
+#include "PlatformTime.h"
 
 #include <algorithm>
 #include <array>
@@ -103,6 +104,7 @@ namespace Fling
         OutgoingMessage Message;
         Message.Bytes.assign(t_Bytes.begin(), t_Bytes.end());
         Message.Pieces.resize(Pieces);
+        Message.SinceNs = PlatformTime::NowNanoseconds();
         Item.Outgoing.push_back(std::move(Message));
         Item.OutgoingBytes += Bytes;
         return true;
@@ -193,10 +195,6 @@ namespace Fling
 
             if (!IsReliable)
             {
-                for (OutgoingMessage& Message : Item.Outgoing)
-                {
-                    Message.SinceNs = Message.SinceNs < 0 ? t_Info.NowNs : Message.SinceNs;
-                }
                 const auto IsOld = [&Item, &t_Info](const std::size_t t_Place)
                 {
                     return t_Place < Item.Outgoing.size() &&

@@ -96,8 +96,8 @@ namespace Fling
         {
             std::vector<uint8> Bytes;
             std::vector<NetPiece> Pieces;
-            /** When Write saw it first. */
-            int64 SinceNs = -1;
+            /** When the game sent it. */
+            int64 SinceNs = 0;
             uint32 DeliveredPieces = 0;
         };
 

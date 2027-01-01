@@ -14,7 +14,10 @@ namespace Fling
      */
     struct NETCORE_API NetSettings
     {
-        /** The longest time between two packets. */
+        /**
+         * The longest time between two packets. Both sides need the same value: each takes its own for the time after
+         * which the other one must have sent an ack.
+         */
         uint32 HeartbeatMs = 100;
 
         /** Nothing arrived for this long: Unstable. */

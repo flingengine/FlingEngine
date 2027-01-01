@@ -152,6 +152,7 @@ namespace Fling
     private:
         int64 m_PingNs = 0;
         int64 m_JitterNs = 0;
+        int64 m_LastSampleNs = 0;
         /** Of the 5 s part that runs now, and of the two before it. */
         std::array<int64, 3> m_LowestNs{};
         int64 m_PartStartNs = 0;

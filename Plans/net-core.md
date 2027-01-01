@@ -306,7 +306,7 @@ public:
 
 | Setting (`[Net]` in `EngineConf.ini`) | Default | What happens |
 | --- | --- | --- |
-| `HeartbeatMs` | 100 | The longest time between two packets |
+| `HeartbeatMs` | 100 | The longest time between two packets. Both sides need the same value |
 | `UnstableMs` | 1000 | Nothing arrived for this long: `Unstable`. The next packet makes it `Connected` again |
 | `TimeoutMs` | 10000 | Nothing arrived for this long: `Disconnected`, `TimedOut` |
 | `ConnectRetryMs` | 250 | The handshake packet is sent again |
@@ -324,9 +324,11 @@ Ping is the round trip time. It needs no packet of its own: each ack gives a sam
 ```
  sample = time the ack arrived - time the packet was sent - ackDelay
  ping   = ping + (sample - ping) / 8
- jitter = jitter + (|sample - ping| - jitter) / 4
+ jitter = jitter + (|sample - sample before| - jitter) / 4
 ```
 
+- The jitter is the step from one sample to the next, not the distance to the average. A queue that fills slowly is far from the average, but it is
+  not jitter, and the send budget (section 6) must see it.
 - A sample is taken only when the packet named by `ack` itself is acked for the first time, because `ackDelay` is about that
   packet. One that is only in `ackBits` gives no sample. Times are from `PlatformTime`, taken on the net thread. So the rate of the sim
   frames and the rendered frames is not in the number.
@@ -406,7 +408,7 @@ same. We do not copy its RPCs: a request is a queue component, or a message.
 | --- | --- |
 | `ReliableOrdered` | Chat, score events, session control. A lost message holds back later ones **on its channel only** |
 | `ReliableUnordered` | Independent events |
-| `Unreliable` | Cosmetic events. Newest wins, old ones are dropped: when the channel is full, and after a quarter of a second of waiting for the budget. Not one that is partly sent, or a large one would never arrive |
+| `Unreliable` | Cosmetic events. Newest wins, old ones are dropped: when the channel is full, and after a quarter of a second of waiting (for the budget, behind a busy channel, or in a break of the network). Not one that is partly sent, or a large one would never arrive |
 
 - Each message has a 16-bit id. The sender keeps a message until a packet that had it is acked. It goes again at once when its packet is reported as lost, or after 1.25 round trips and the time of one heartbeat. That time is for the ack, which waits for the next packet of the other side: without them, every message would go twice on a fast network.
 - At most 256 unacked messages per channel, and 256 KiB. The receiver holds the same, so the sender can never send one
@@ -431,8 +433,12 @@ data by sim frame number.
 - **The loss is judged over 100 packets** (over 10%), or 20 when it is very high (over 30%). With 10 packets, as it was at first, a network
   that always loses 5% got a tenth of what it can carry, because 2 of 10 are often lost by chance. From 20 packets on, more than 10%
   stops the growth, and after a drop it stays there until 20 packets were better.
-- What this costs: in a pipe that is too small, the queue gets longer before the rate drops. With a pipe of 16 to 128 KiB/s and a ping of
-  30 ms, a payload that fills it makes the mean ping 90 to 145 ms (it was 46 to 79), and gets 20 to 60% more through.
+- What this costs: in a pipe that is too small, the queue gets a little longer before the rate drops. With a pipe of 16 to 128 KiB/s and a
+  ping of 30 ms, a payload that fills it makes the mean ping 58 to 87 ms (it was 46 to 79).
+- **Connections that share one pipe**, as the upload of a player who is also the server: with a buffer of one second, 4 in 64 KiB/s and 16 in
+  256 KiB/s have a mean ping of about 100 ms. Each budget is on its own. So with a short buffer (100 ms) the connections that fill a pipe with
+  payloads share it badly, and many of them lose up to a quarter of their packets. A server that knows its upload must
+  set `MaxBytesPerSecond` to its part. A budget for the whole driver can come later.
 - Commands and acks are always sent. If a connection gets nothing through for a second, three round trips or three heartbeats, it sends only those (a circuit
   breaker, as RFC 8085 asks of UDP applications).
 - **Known limit**: a client can make the server read up to 256 full packets in each `Receive`. Full of empty messages, that is 4 to 8 ms of

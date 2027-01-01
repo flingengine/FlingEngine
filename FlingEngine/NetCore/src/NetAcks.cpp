@@ -190,14 +190,17 @@ namespace Fling
         {
             m_HasSample = true;
             m_PingNs = t_SampleNs;
-            m_JitterNs = 0;
+            m_LastSampleNs = t_SampleNs;
             m_LowestNs.fill(t_SampleNs);
             m_PartStartNs = t_NowNs;
             return;
         }
-        const int64 Difference = t_SampleNs - m_PingNs;
-        m_PingNs += Difference / 8;
-        m_JitterNs += ((Difference < 0 ? -Difference : Difference) - m_JitterNs) / 4;
+        m_PingNs += (t_SampleNs - m_PingNs) / 8;
+        // Against the sample before, not against the average: a queue that fills slowly is not jitter. The send budget
+        // would take it for some, and wait until the queue is long
+        const int64 Step = t_SampleNs - m_LastSampleNs;
+        m_LastSampleNs = t_SampleNs;
+        m_JitterNs += ((Step < 0 ? -Step : Step) - m_JitterNs) / 4;
 
         for (; t_NowNs - m_PartStartNs >= LowestPartNs; m_PartStartNs += LowestPartNs)
         {

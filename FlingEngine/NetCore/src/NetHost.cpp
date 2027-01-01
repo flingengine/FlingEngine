@@ -443,13 +443,14 @@ namespace Fling
             Closed != m_ClosedNonces.end())
         {
             // The game ended it at once, as for a player who is banned, and the Accepted was lost. Without it, the
-            // client does not know the id of the goodbye, and would never hear why
+            // client does not know the id of the goodbye, and would never hear why. One goodbye for each request: a
+            // client that lost it asks again, and a false sender gets no large answer
             const bool IsOnItsWay =
                 std::ranges::find(m_Farewells, Closed->Goodbye, &Farewell::Bytes) != m_Farewells.end();
             if (!Closed->Goodbye.empty() && Closed->Remote == t_From && !IsOnItsWay)
             {
                 SendAccepted(t_From, Nonce, Closed->ConnectionId);
-                m_Farewells.push_back({t_From, m_ArrivedAt, Closed->Goodbye, FarewellCount, t_NowNs});
+                m_Farewells.push_back({t_From, m_ArrivedAt, Closed->Goodbye, 1, t_NowNs});
             }
             return;
         }
@@ -676,6 +677,11 @@ namespace Fling
             return;
         }
         OnAcks(Item, t_NowNs);
+        if (Item.IsIncoming)
+        {
+            // This machine can get a new address too, behind a router that forwards to it
+            Item.Local = m_ArrivedAt;
+        }
         Item.LastReceivedNs = t_NowNs;
         Item.ReceivedBytes += static_cast<uint32>(t_Bytes.size()) + NetSendBudget::HeaderBytes;
         ++Item.ReceivedPackets;
