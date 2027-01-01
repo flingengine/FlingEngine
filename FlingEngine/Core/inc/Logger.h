@@ -2,8 +2,10 @@
 
 #include "BuildConfig.h"
 #include "CoreAPI.h"
+#include "FlingTypes.h"
 #include "LaunchOptions.h"
 #include "Platform.h"
+#include "Strings/String.h"
 
 #define SPDLOG_TRACE_ON
 #define SPDLOG_DEBUG_ON
@@ -17,9 +19,21 @@
 #include "spdlog/spdlog.h"
 
 #include <memory>
+#include <vector>
 
 namespace Fling
 {
+#if WITH_DEV_TOOLS
+    /** One line of the log that Logger::GetRecentLines keeps. */
+    struct RecentLogLine
+    {
+        /** 1 for the first line of the run, and 1 more for each line. */
+        uint64 Number = 0;
+        spdlog::level::level_enum Level = spdlog::level::info;
+        String Text;
+    };
+#endif
+
     /**
      * Singleton class that allows logging to the console as well as async to a file.
      * 			Use the defines to actually log strings out.
@@ -59,6 +73,17 @@ namespace Fling
          * Get the current async log file that is being written to
          */
         static std::shared_ptr<spdlog::logger> GetCurrentLogFile();
+
+#if WITH_DEV_TOOLS
+        /** How many lines GetRecentLines can look back. */
+        static constexpr size_t MaxRecentLines = 2000;
+
+        /**
+         * The last lines of the console log with a number above t_After, oldest first. Any thread. A very long
+         * line is cut. Empty in a build that logs nothing.
+         */
+        static std::vector<RecentLogLine> GetRecentLines(uint64 t_After = 0);
+#endif
 
     protected:
         /** Pointer to the current console that is being used for logging */

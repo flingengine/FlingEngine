@@ -5,7 +5,10 @@
 #if WITH_DEV_TOOLS
 namespace Fling
 {
-    /** The commands that work on every world: status, types, entities, get, spawn, move, set and destroy. */
+    /**
+     * The commands that read and change the entities of any world: status, types, entities and get, one for
+     * each edit of Ecs/WorldEdit.h (spawn, set, destroy, ...), and batch for many edits at once.
+     */
     class WorldDevTool final : public DevTool
     {
     public:

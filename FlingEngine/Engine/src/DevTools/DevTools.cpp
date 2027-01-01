@@ -9,8 +9,8 @@
 #if WITH_DEV_TOOLS
 namespace Fling
 {
-    DevTools::DevTools(const TypeRegistry& t_Types, std::function<void()> t_WakeTicks)
-        : m_Types(t_Types), m_WakeTicks(std::move(t_WakeTicks))
+    DevTools::DevTools(const TypeRegistry& t_Types, std::function<void()> t_WakeTicks, World* t_World)
+        : m_Types(t_Types), m_WakeTicks(std::move(t_WakeTicks)), m_World(t_World)
     {
     }
 
@@ -79,13 +79,9 @@ namespace Fling
             } while (!m_WaitingReads.empty() &&
                      (t_View.IsPaused || PlatformTime::SteadyNanoseconds() - StartNs < MaxNs));
         }
-        if (!t_View.IsPlaying)
+        if (t_View.IsPaused)
         {
-            RefuseEdits("the game is not playing. Edits work only while it plays: start play first");
-        }
-        else if (t_View.IsPaused)
-        {
-            RefuseEdits("the game is paused. Edits work only while the ticks run: resume it first");
+            RefuseEdits("the game is paused. Edits work only while the ticks run: call resume first");
         }
         else
         {
@@ -100,7 +96,7 @@ namespace Fling
         {
             for (const String& Text : Input::Get().GetPlayback().TakeTickEdits())
             {
-                const WorldEditResult Result = ApplyEdit(t_Storage, Json::Parse(Text), t_Tick);
+                const WorldEditResult Result = ApplyEdit(t_Storage, Json::Parse(Text), t_Tick, t_IsPlaying);
                 if (!Result.Ok)
                 {
                     F_LOG_ERROR(
@@ -121,22 +117,27 @@ namespace Fling
         {
             const PendingEdit Next = std::move(m_WaitingEdits.front());
             m_WaitingEdits.pop_front();
-            Next.OnDone(ApplyEdit(t_Storage, Next.Edit, t_Tick));
+            Next.OnDone(ApplyEdit(t_Storage, Next.Edit, t_Tick, t_IsPlaying));
         } while (!m_WaitingEdits.empty() && PlatformTime::SteadyNanoseconds() - StartNs < MaxNs);
     }
 
-    WorldEditResult DevTools::ApplyEdit(EntityStorage& t_Storage, const Json& t_Edit, const uint64 t_Tick)
+    WorldEditResult
+    DevTools::ApplyEdit(EntityStorage& t_Storage, const Json& t_Edit, const uint64 t_Tick, const bool t_IsPlaying)
     {
         WorldEditResult Result = ApplyWorldEdit(t_Storage, m_Types, t_Edit);
         Result.Tick = t_Tick;
         if (Result.Ok)
         {
-            const String Text = t_Edit.Dump(-1);
-            F_LOG_TRACE("World edit before tick {}: {} (entity {})", t_Tick, Text, EntityToText(Result.Target));
+            F_LOG_TRACE("World edit before {} tick {}: {} (entity {})",
+                        t_IsPlaying ? "play" : "edit",
+                        t_Tick,
+                        t_Edit.DumpShort(1000),
+                        EntityToText(Result.Target));
 #if WITH_INPUT_RECORDING
-            if (Input::Get().IsInitialized())
+            // A recording is of play. What was edited before it is the level that play starts from
+            if (t_IsPlaying && Input::Get().IsInitialized())
             {
-                Input::Get().GetRecorder().NoteTickEdit(Text);
+                Input::Get().GetRecorder().NoteTickEdit(t_Edit.Dump(-1));
             }
 #endif
         }

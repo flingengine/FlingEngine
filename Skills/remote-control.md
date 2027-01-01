@@ -36,16 +36,64 @@ $FLING status
 $FLING camera                                # position and direction
 $FLING entities --with RigidBody --limit 20
 $FLING types RigidBody                       # the fields, with the valid ranges
-$FLING spawn Cone 0,2,-3 --components '{"MeshRenderer":{"mesh":"Models/cone.obj"}}'
+$FLING assets --type mesh                    # the files that a component takes
+$FLING spawn Cone 0,2,-3 --euler 0,45,0 --components '{"MeshRenderer":{"mesh":"Models/cone.obj"}}'
 $FLING move Cone 0,4,-3 --scale 2,2,2
 $FLING set Cone Transform.position 1,2,3     # one field
 $FLING set Cone --components '{"RigidBody":{"mass":2,"friction":1}}'
 $FLING get Cone                              # every field of one entity
 $FLING get Cone --only Transform             # one component of it
 $FLING entities --name Con --only Transform,RigidBody   # those fields of every match, in one request
+$FLING add Cone '{"RigidBody":{},"Collider":{}}'
+$FLING remove Cone RigidBody
+$FLING rename Cone Tower
+$FLING duplicate Tower 2,0,0 5               # five copies in a row, with their children: Tower_1 to Tower_5
+$FLING destroy Tower
 $FLING screenshot shot.png                   # the path is relative to your folder
-$FLING destroy Cone
+$FLING screenshot shot.png --no-ui --position 0,5,10 --look-at 0,0,0   # the camera of the user stays
+$FLING camera --position 0,5,10 --look-at 0,0,0                        # this moves it
+$FLING log --level warn                      # what went wrong in the game
 ```
+
+### Build a level
+
+Start the editor without `--play`, and build in Edit. There no physics moves anything, so each pose
+is what you gave, and `save` writes exactly the level:
+
+```bash
+$FLING open Levels/EmptyLevel.json           # a new level
+$FLING batch arena.jsonl                     # many edits in one tick, all or nothing
+$FLING save Levels/Arena.json                # --overwrite replaces a file
+$FLING play                                  # try it
+$FLING pause
+$FLING step 10                               # exactly 10 ticks, then it is paused again
+$FLING resume
+$FLING press W --ticks 30                    # also Space, MouseLeft, GamepadA, ...
+$FLING mouse 120,0                           # look to the right
+$FLING stop                                  # the level is as it was before play
+```
+
+Each line of a batch is an edit command with its parameters, as JSON. `-` in place of the file reads the
+standard input. An edit can name, as a parent or in an entity field, what a spawn before it makes:
+
+```json
+{"op":"spawn","name":"Wall","position":[0,1,0],"euler":[0,90,0],"scale":[8,2,1]}
+{"op":"spawn","name":"Torch","components":{"Parent":{"value":"Wall"},"PointLight":{}}}
+{"op":"move","entity":"Floor","position":[0,-1,0]}
+```
+
+- `open` and `save` take only `Levels/<name>.json`. They work only in Edit, as the File menu of the editor:
+  in play the level would get everything that play changed. **`open` does not ask about changes that are not saved.**
+- A batch has at most 1000 edits and 1 MB, and `duplicate` makes at most 1000 entities. All of it is one tick, so a
+  big one in play is a long tick. A batch cannot duplicate.
+- `--euler` is in degrees, as in the editor: pitch (X), yaw (Y), roll (Z). `--rotation` is a quaternion.
+- A new material needs no command: write a `.mat` file in `Assets/Materials` ([`shaders.md`](shaders.md)).
+- `press` holds the key for at least the ticks that you say, and it can be one or two more. For input at exact
+  ticks use a replay ([`input-playback.md`](input-playback.md)). A panel that has the keyboard or the
+  mouse takes this input too, as it takes real input.
+- A screenshot with `--no-ui` or a view has a frame of its own, which the window shows for that one frame.
+- `camera --look-at` is refused while the game turns the camera (the Sandbox does in play).
+- `log` gives `next`. Give it back as `--since` for only the new lines. The game keeps the last 2000.
 
 - An entity is a handle (`12:0`, from `entities` or `spawn`) or a name that only one
   entity has.
@@ -75,9 +123,8 @@ It works with a window, with `--offscreen`, and with `--null-render` (without
 - An edit runs between two ticks, on the thread that owns the world. The answer comes
   after that tick started, with its number (`tick`).
 - All of an edit is checked first. If one field is wrong, nothing changes.
-- Edits are only for play. In edit mode, and while the game is paused, an edit is
-  refused with the reason. Reads work at any time.
-- Edits are not saved: they end when play stops.
+- In Edit an edit changes the level, and `save` keeps it. In play it ends when play stops.
+- While the game is paused an edit is refused with the reason. Reads work at any time.
 - A system that writes a field on each tick overwrites an edit of that field.
 - When two clients edit the same field, the last edit wins. Requests that a client
   sends without a wait for the answers can run in any order, so wait for each answer.
@@ -85,7 +132,7 @@ It works with a window, with `--offscreen`, and with `--null-render` (without
   `LocalToWorld` and `EntityGuid` are refused. A `Parent` edit keeps the `Children`
   of both parents correct. An edit of a body's `Transform`, `RigidBody` or `Collider`
   makes a new body from the components, which keeps its `velocity`.
-- A recording (`--record-input`) keeps each edit with its tick, so a replay makes it
+- A recording (`--record-input`) keeps each edit of play with its tick, so a replay makes it
   again before the same tick ([`input-playback.md`](input-playback.md#edits)). An edit
   that comes during a replay makes the run different from the recording.
 - An edit in a recording names its entity by handle or by name. A handle is the same in a replay only
@@ -151,7 +198,7 @@ Any language can be a client:
 {"jsonrpc":"2.0","id":2,"method":"set","params":{"entity":"Cone","field":"Transform.position","value":[1,2,3]}}
 ```
 
-A line has at most 64 KB. A connection that sends no valid `hello` in 5 seconds is closed, and 16 clients
+A line has at most 1 MB. A connection that sends no valid `hello` in 5 seconds is closed, and 16 clients
 can be connected at a time. An answer can be longer than a request, and the answers can come in another order
 than the requests, so look at the `id`.
 
@@ -197,6 +244,7 @@ public:
 
    The world makes the instance in `World::Init`. A tool whose constructor needs something gives a function
    that makes it: `t_Modules.DevTool([this]() { return std::make_unique<WaveDevTool>(m_Waves); });`
+   `DevTools::GetWorld` is for what a menu does too (play, stop, a level file), on the main thread.
 2. Put the files of the tool in `#if WITH_DEV_TOOLS`: shipping builds have no `DevTool`.
 3. Add a test that calls `DevCommands::Run` with no socket (`DevToolsTests.cpp`, `GraphicsDevToolTests.cpp`).
 
@@ -232,11 +280,13 @@ Rules:
 | Finds entities by name and components (`FindEntities`) | `Engine/inc/Ecs/EntitySearch.h` |
 | The base class of a tool, the reads and edits between two ticks, the command list | `Engine/inc/DevTools/` |
 | The commands for every world (`status`, `entities`, `set`, ...) | `Engine/src/DevTools/WorldDevTool.cpp` |
+| Play, levels, assets, log (`play`, `step`, `open`, `save`, ...) | `Engine/src/DevTools/SessionDevTool.cpp` |
+| `press`, `mouse` | `Engine/src/DevTools/InputDevTool.cpp` |
 | Server, session, client, protocol | `FlingEngine/Remote/` |
 | `camera`, `screenshot` | `Graphics/src/GraphicsDevTool.cpp` |
 | The tool | `FlingEngine/FlingCli/` |
 | A tool of a game (`look`) | `Sandbox/Gameplay/src/SandboxDevTool.cpp` |
 | Tests | `FlingTests/Remote/`, `DevToolsTests.cpp`, `WorldEditTests.cpp`, `PhysicsEditTests.cpp`, `GraphicsDevToolTests.cpp` |
 
-What comes later (edits while paused, edits that stay after Stop, undo, picking):
+What comes later (edits while paused, edits of play that stay after Stop, undo, picking, questions about space):
 [`Plans/live-iteration.md`](../Plans/live-iteration.md).

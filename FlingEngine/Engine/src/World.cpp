@@ -133,16 +133,18 @@ namespace Fling
     World::World(std::shared_ptr<Fling::Game> t_Game) : m_Game(std::move(t_Game))
     {
 #if WITH_DEV_TOOLS
-        m_DevTools = std::make_unique<DevTools>(m_Types,
-                                                [this]()
-                                                {
-                                                    // A game thread that sleeps in a pause wakes as for a clock
-                                                    // command. The other drivers never sleep
-                                                    if (GameLane* Lane = m_GameLane.load(std::memory_order_acquire))
-                                                    {
-                                                        Lane->OnClockCommand();
-                                                    }
-                                                });
+        m_DevTools = std::make_unique<DevTools>(
+            m_Types,
+            [this]()
+            {
+                // A game thread that sleeps in a pause wakes as for a clock
+                // command. The other drivers never sleep
+                if (GameLane* Lane = m_GameLane.load(std::memory_order_acquire))
+                {
+                    Lane->OnClockCommand();
+                }
+            },
+            this);
 #endif
     }
 
@@ -308,6 +310,11 @@ namespace Fling
                     m_Published.Blended.size(),
                     m_Published.Singletons.size());
 
+#if WITH_EDITOR
+        // No frame system reads the names, but the World Outline shows them in play too. Each tick copies
+        // 8 bytes for each entity that has one
+        m_Published.Add<NameComponent>();
+#endif
         m_Blend.SetTypes(m_Published.Blended);
 
         // Edit: the frame side reads the simulation storage (no blend), and the ticks run on this thread
@@ -523,6 +530,7 @@ namespace Fling
         if (m_Runner->IsPaused())
         {
             m_Runner->SetPaused(false, m_TickClock());
+            m_Paused.store(false, std::memory_order_release);
         }
         m_CurrentState = WorldState::Initalized;
     }
@@ -620,6 +628,7 @@ namespace Fling
                               if (bPause != m_Runner->IsPaused())
                               {
                                   m_Runner->SetPaused(bPause, t_NowNs);
+                                  m_Paused.store(bPause, std::memory_order_release);
                               }
                               break;
                           }

@@ -1,9 +1,13 @@
 #include "FlingPaths.h"
 #include "Logger.h"
 #include "spdlog/pattern_formatter.h"
+#include "spdlog/sinks/base_sink.h"
 #include "spdlog/sinks/null_sink.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <deque>
+#include <mutex>
 
 namespace Fling
 {
@@ -72,6 +76,66 @@ namespace Fling
         };
     } // namespace
 
+#if WITH_DEV_TOOLS
+    namespace
+    {
+        /** Keeps the last lines, for a tool that asks for them later. */
+        class RecentLinesSink final : public spdlog::sinks::base_sink<std::mutex>
+        {
+        public:
+            std::vector<RecentLogLine> Get(const uint64 t_After)
+            {
+                const std::lock_guard<std::mutex> Lock(mutex_);
+                std::vector<RecentLogLine> Lines;
+                for (const RecentLogLine& Line : m_Lines)
+                {
+                    if (Line.Number > t_After)
+                    {
+                        Lines.push_back(Line);
+                    }
+                }
+                return Lines;
+            }
+
+        protected:
+            void sink_it_(const spdlog::details::log_msg& t_Msg) override
+            {
+                // Some lines have a whole report in them
+                constexpr size_t MaxLineBytes = 1000;
+                const StringView Text(t_Msg.payload.data(), t_Msg.payload.size());
+                size_t Size = std::min(Text.size(), MaxLineBytes);
+                // Not in the middle of a letter: the bytes after the first one of a UTF-8 letter are 10xxxxxx
+                while (Size > 0 && Size < Text.size() && (static_cast<unsigned char>(Text[Size]) & 0xC0) == 0x80)
+                {
+                    --Size;
+                }
+                m_Lines.push_back(RecentLogLine{++m_Count, t_Msg.level, String(Text.substr(0, Size))});
+                if (m_Lines.size() > Logger::MaxRecentLines)
+                {
+                    m_Lines.pop_front();
+                }
+            }
+
+            void flush_() override {}
+
+        private:
+            std::deque<RecentLogLine> m_Lines;
+            uint64 m_Count = 0;
+        };
+
+        const std::shared_ptr<RecentLinesSink>& RecentLines()
+        {
+            static const std::shared_ptr<RecentLinesSink> s_Sink = std::make_shared<RecentLinesSink>();
+            return s_Sink;
+        }
+    } // namespace
+
+    std::vector<RecentLogLine> Logger::GetRecentLines(const uint64 t_After)
+    {
+        return RecentLines()->Get(t_After);
+    }
+#endif
+
     // Static definitions
     std::shared_ptr<spdlog::logger> Logger::m_Console = nullptr;
     std::shared_ptr<spdlog::logger> Logger::m_FileLog = nullptr;
@@ -95,6 +159,9 @@ namespace Fling
         if (!m_Console)
         {
             m_Console = spdlog::stdout_color_mt("LOG");
+#if WITH_DEV_TOOLS
+            m_Console->sinks().push_back(RecentLines());
+#endif
         }
 
         // Create an async file logger for errors/warnings

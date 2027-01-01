@@ -203,7 +203,7 @@ TEST_CASE("World edit: the other mistakes", "[worldedit]")
     World.Make(R"({"op":"spawn","name":"A"})");
     World.Make(R"({"op":"spawn","name":"A"})");
     const auto [Edit, Expected] = GENERATE(table<String, String>({
-        {R"({"op":"jump"})", "\"op\" must be spawn, set or destroy"},
+        {R"({"op":"jump"})", "\"op\" must be one of: spawn, set, add, remove, rename, duplicate, destroy, not 'jump'"},
         {R"([1])", "\"op\" must be"},
         {R"({"op":"spawn","components":{"Nope":{}}})", "no component type 'Nope'. The types are: AllKinds"},
         {R"({"op":"spawn","components":{"Transform":1}})", "Transform must be an object"},
@@ -216,6 +216,17 @@ TEST_CASE("World edit: the other mistakes", "[worldedit]")
         {R"({"op":"spawn","entity":"0:0"})", "a spawn has no \"entity\""},
         {R"({"op":"set","entity":"0:0"})", "\"components\" must be an object"},
         {R"({"op":"set","entity":"0:0","components":{"Transform":{}}})", "entity 0:0 has no Transform"},
+        {R"({"op":"add","entity":"0:0","components":{"Nope":{}}})", "no component type 'Nope'"},
+        {R"({"op":"remove","entity":"0:0","component":"Transform"})", "0:0 has no component 'Transform'"},
+        {R"({"op":"rename","entity":"0:0","name":""})", "\"name\" must be text, and not empty"},
+        {R"({"op":"duplicate","entity":"0:0","count":0})", "\"count\" must be a whole number from 1 to 1000"},
+        {R"({"op":"duplicate","entity":"0:0","count":1001})", "\"count\" must be"},
+        {R"({"op":"duplicate","entity":"0:0","count":-1})", "\"count\" must be"},
+        {R"({"op":"duplicate","entity":"0:0","offset":[1,2]})", "\"offset\" must be 3 numbers"},
+        {R"({"op":"batch","edits":[]})", "\"edits\" must be a list of 1 to 1000"},
+        {R"({"op":"batch"})", "\"edits\" must be a list"},
+        {R"({"op":"batch","edits":[{"op":"batch","edits":[]}]})", "edit 1 of the batch: \"op\" must be one of"},
+        {R"({"op":"batch","edits":[7]})", "edit 1 of the batch"},
         {R"({"op":"destroy"})", "\"entity\" must be a handle"},
         {R"({"op":"destroy","entity":"0:7"})", "no entity 0:7"},
         {R"({"op":"destroy","entity":"99999999999:0"})", "no entity '99999999999:0'"},
@@ -243,6 +254,120 @@ TEST_CASE("World edit: the parent and the children stay in step", "[worldedit]")
     World.Make(R"({"op":"set","entity":"Child","components":{"Parent":{"value":"Top"}}})");
     World.Make(R"({"op":"destroy","entity":"Top"})");
     REQUIRE(World.Storage.EntityCount() == 0);
+}
+
+TEST_CASE("World edit: add, remove and rename", "[worldedit]")
+{
+    WorldEditFixture World;
+    const Entity Made = World.Make(R"({"op":"spawn","name":"One"})");
+    World.Make(R"({"op":"add","entity":"One","components":{"AllKinds":{"count":4}}})");
+    REQUIRE(World.Storage.Get<AllKinds>(Made).Count == 4);
+    REQUIRE(World.Storage.Has<Transform>(Made));
+    CHECK_THAT(World.ErrorOf(R"({"op":"add","entity":"One","components":{"AllKinds":{}}})"),
+               ContainsSubstring("already has AllKinds. Use set"));
+
+    CHECK_THAT(World.ErrorOf(R"({"op":"remove","entity":"One","component":"Transform"})"),
+               ContainsSubstring("AllKinds needs Transform. Remove AllKinds first"));
+    World.Edited.clear();
+    World.Make(R"({"op":"remove","entity":"One","component":"AllKinds"})");
+    CHECK(World.Edited == std::vector<String>{"0:0 AllKinds"});
+    World.Make(R"({"op":"remove","entity":"One","component":"Transform"})");
+    CHECK_FALSE(World.Storage.Has<Transform>(Made));
+
+    World.Make(R"({"op":"rename","entity":"One","name":"Two"})");
+    CHECK(World.Storage.Get<NameComponent>(Made).Name == Name("Two"));
+
+    World.Make(R"({"op":"spawn","name":"Below","components":{"Parent":{"value":"Two"}}})");
+    World.Make(R"({"op":"remove","entity":"Below","component":"Parent"})");
+    CHECK_FALSE(World.Storage.Has<Children>(Made));
+}
+
+TEST_CASE("World edit: duplicate copies the children and keeps the references inside the copy", "[worldedit]")
+{
+    WorldEditFixture World;
+    const Entity Far = World.Make(R"({"op":"spawn","name":"Far"})");
+    const Entity Top = World.Make(
+        R"({"op":"spawn","name":"Top","components":{"Parent":{"value":"Far"},"AllKinds":{"count":9,"target":"Far"},
+            "Transform":{"position":[1,0,0]}}})");
+    World.Make(R"({"op":"spawn","name":"Low","components":{"Parent":{"value":"Top"},"AllKinds":{"target":"Top"}}})");
+    World.Make(R"({"op":"spawn","name":"Top_2"})");
+
+    const WorldEditResult Result = World.Edit(R"({"op":"duplicate","entity":"Top","offset":[0,2,0],"count":2})");
+    INFO(Result.Error);
+    REQUIRE(Result.Ok);
+    REQUIRE(Result.Targets.size() == 2);
+    // The name Top_2 is taken
+    CHECK(World.Storage.Get<NameComponent>(Result.Targets[0]).Name == Name("Top_1"));
+    CHECK(World.Storage.Get<NameComponent>(Result.Targets[1]).Name == Name("Top_3"));
+    for (size_t i = 0; i < 2; ++i)
+    {
+        const Entity Copy = Result.Targets[i];
+        CHECK(World.Storage.Get<Transform>(Copy).Position == glm::vec3(1, 2.0f * static_cast<float>(i + 1), 0));
+        CHECK(World.Storage.Get<AllKinds>(Copy).Count == 9);
+        CHECK(World.Storage.Get<AllKinds>(Copy).Target == Far);
+        CHECK(HierarchyUtil::GetParent(World.Storage, Copy) == Far);
+        const std::vector<Entity> Below = World.Storage.Get<Children>(Copy).Value;
+        REQUIRE(Below.size() == 1);
+        CHECK(World.Storage.Get<AllKinds>(Below[0]).Target == Copy);
+        CHECK(World.Storage.Get<NameComponent>(Below[0]).Name == Name("Low"));
+    }
+    CHECK(World.Storage.Get<Children>(Top).Value.size() == 1);
+    CHECK(World.Storage.EntityCount() == 8);
+}
+
+TEST_CASE("World edit: a batch can name what it makes, and is made completely or not at all", "[worldedit]")
+{
+    WorldEditFixture World;
+    const Entity Old = World.Make(R"({"op":"spawn","name":"Old","components":{"AllKinds":{"count":1}}})");
+    World.Make(R"({"op":"spawn","name":"OldChild","components":{"Parent":{"value":"Old"}}})");
+
+    SECTION("Valid")
+    {
+        const WorldEditResult Result = World.Edit(R"({"op":"batch","edits":[
+            {"op":"spawn","name":"Wall","components":{"Transform":{}}},
+            {"op":"spawn","name":"Door","components":{"Parent":{"value":"Wall"},"AllKinds":{"target":"Wall"}}},
+            {"op":"set","entity":"OldChild","components":{"Parent":{"value":"Door"}}},
+            {"op":"set","entity":"Old","components":{"AllKinds":{"count":2}}},
+            {"op":"destroy","entity":"Old"}]})");
+        INFO(Result.Error);
+        REQUIRE(Result.Ok);
+        REQUIRE(Result.Targets.size() == 5);
+        const Entity Wall = Result.Targets[0];
+        const Entity Door = Result.Targets[1];
+        CHECK(HierarchyUtil::GetParent(World.Storage, Door) == Wall);
+        CHECK(World.Storage.Get<AllKinds>(Door).Target == Wall);
+        // It got another parent before its old one went
+        CHECK(HierarchyUtil::GetParent(World.Storage, Result.Targets[2]) == Door);
+        CHECK_FALSE(World.Storage.IsValid(Old));
+        CHECK(World.Storage.EntityCount() == 3);
+    }
+    SECTION("Not valid")
+    {
+        const auto [Second, Expected] = GENERATE(table<String, String>({
+            {R"({"op":"set","entity":"Old","components":{"AllKinds":{"count":-1}}})", "AllKinds.count"},
+            {R"({"op":"set","entity":"New","components":{"Transform":{}}})", "Put all of its components in its spawn"},
+            {R"({"op":"destroy","entity":"Old"},{"op":"rename","entity":"Old","name":"x"})", "destroys 'Old'"},
+            {R"({"op":"destroy","entity":"Old"},{"op":"rename","entity":"OldChild","name":"x"})",
+             "edit 3 of the batch: an edit before it in this batch destroys 'OldChild'"},
+            {R"({"op":"set","entity":"OldChild","components":{"Parent":{"value":null}}},
+                {"op":"set","entity":"Old","components":{"Parent":{"value":"OldChild"}}},
+                {"op":"set","entity":"OldChild","components":{"Parent":{"value":"Old"}}})",
+             "edit 4 of the batch: Parent.value: entity Old is"},
+            {R"({"op":"spawn","name":"New"},{"op":"spawn","components":{"Parent":{"value":"New"}}})",
+             "more than one entity has the name 'New'"},
+            {R"({"op":"remove","entity":"Old","component":"AllKinds"},
+                {"op":"set","entity":"Old","components":{"AllKinds":{}}})",
+             "Change it in the next batch"},
+            {R"({"op":"duplicate","entity":"Old"})", "a batch cannot duplicate"},
+        }));
+        CAPTURE(Second);
+        const String Batch = R"({"op":"batch","edits":[{"op":"spawn","name":"New"},)" + Second + "]}";
+        CHECK_THAT(World.ErrorOf(Batch), ContainsSubstring(Expected));
+        CHECK(World.Storage.EntityCount() == 2);
+        CHECK(World.Storage.Get<AllKinds>(Old).Count == 1);
+        // The next entity has the handle that it had without the batch, so a replay without it is the same
+        CHECK(World.Make(R"({"op":"spawn"})") == Entity{2, 0});
+    }
 }
 
 #if WITH_INPUT_RECORDING
@@ -356,10 +481,11 @@ TEST_CASE("World edits and reads that no tick can serve are answered", "[worlded
                                                      [&](const WorldEditResult& t_Result)
                                                      { Errors.push_back(t_Result.Error); });
     };
+    // In Edit a tick makes it
     Request();
-    Harness.StepFrame();
+    Harness.StepTicks(2);
     REQUIRE(Errors.size() == 1);
-    CHECK_THAT(Errors[0], ContainsSubstring("not playing"));
+    CHECK(Errors[0].empty());
 
     // The stop of play comes before the next tick
     Harness.StartPlay();

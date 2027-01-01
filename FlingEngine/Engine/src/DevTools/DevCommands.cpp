@@ -61,6 +61,10 @@ namespace Fling
             return "object";
         case DevParamKind::Any:
             return "any";
+        case DevParamKind::Flag:
+            return "flag";
+        case DevParamKind::Lines:
+            return "lines";
         }
         return "any";
     }
@@ -94,6 +98,17 @@ namespace Fling
                 return Value.IsObject() ? "" : "an object";
             case DevParamKind::Any:
                 return "";
+            case DevParamKind::Flag:
+                return Value.IsBool() ? "" : "true or false";
+            case DevParamKind::Lines:
+                for (size_t i = 0; Value.IsArray() && i < Value.Size(); ++i)
+                {
+                    if (!Value.At(i).IsObject())
+                    {
+                        return "a list of objects";
+                    }
+                }
+                return Value.IsArray() ? "" : "a list of objects";
             }
             return "";
         }

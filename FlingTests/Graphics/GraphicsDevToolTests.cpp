@@ -54,6 +54,19 @@ TEST_CASE("The renderer's remote commands say when there is no renderer", "[remo
     REQUIRE_THAT(WrongName.Error, Catch::Matchers::ContainsSubstring(".png"));
     REQUIRE_FALSE(Screenshot::HasPending());
 
+    // A view has both of its points
+    for (const char* Bad : {R"({"position":[1,2,3]})",
+                            R"({"position":[1,2,3],"look-at":[1,2]})",
+                            R"({"position":[1,2,3],"look-at":[1,2,3]})"})
+    {
+        CAPTURE(Bad);
+        Answer View;
+        Commands.Run("screenshot", Json::Parse(Bad), Into(View));
+        REQUIRE(View.Came);
+        REQUIRE_THAT(View.Error, Catch::Matchers::ContainsSubstring("look"));
+    }
+    REQUIRE_FALSE(Screenshot::HasPending());
+
     // The answer comes when a frame serves the request, or fails it
     Params.Set("path", "shot.png");
     Answer Shot;

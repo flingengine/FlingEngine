@@ -41,6 +41,11 @@ namespace Fling
 
 			bool IsRotating() const { return m_IsRotating; }
 
+			void SetPosition(const glm::vec3& t_Position) { m_position = t_Position; }
+
+			/** Turn toward a point in the world, and update the view matrix. Does nothing if the camera is at the point. */
+			void LookAt(const glm::vec3& t_Target);
+
 			/** Set the rotation (yaw around world up, pitch) in radians, and update the view matrix. */
 			void SetLookRotation(float t_Yaw, float t_Pitch);
 

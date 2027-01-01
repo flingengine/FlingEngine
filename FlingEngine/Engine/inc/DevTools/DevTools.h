@@ -19,6 +19,8 @@
 #if WITH_DEV_TOOLS
 namespace Fling
 {
+    class World;
+
     /**
      * The dev tools of one world (World::GetDevTools): the instances of the tools that the modules and
      * the game registered (ModuleRegistration::DevTool), their commands, and the one safe way from
@@ -28,8 +30,11 @@ namespace Fling
     class DevTools
     {
     public:
-        /** @param t_WakeTicks  Wakes a tick thread that sleeps, because a request waits. Any thread. */
-        DevTools(const TypeRegistry& t_Types, std::function<void()> t_WakeTicks);
+        /**
+         * @param t_WakeTicks  Wakes a tick thread that sleeps, because a request waits. Any thread
+         * @param t_World      @see GetWorld
+         */
+        DevTools(const TypeRegistry& t_Types, std::function<void()> t_WakeTicks, World* t_World = nullptr);
         ~DevTools();
 
         DevTools(const DevTools&) = delete;
@@ -40,6 +45,13 @@ namespace Fling
 
         /** Every command of every tool. The list does not change after World::Init. */
         DevCommands& Commands() { return m_Commands; }
+
+        /**
+         * The world of these tools, for what the editor's menus do too: play, stop, pause, and level files.
+         * Main thread (DevCommand::Run, DevTool::OnFrame). Null in a test with no world. To read or to change
+         * entities use RequestRead and RequestEdit: another thread can own them.
+         */
+        World* GetWorld() const { return m_World; }
 
         /** The component types of the world. They do not change after World::Init. */
         const TypeRegistry& GetTypes() const { return m_Types; }
@@ -61,8 +73,9 @@ namespace Fling
          * recording keeps it with the tick. A replay makes it again before the same tick. When
          * many edits wait, the next ticks make some of them (SetRequestTime), in order.
          *
-         * It works only in play and while the ticks run: the ticks of Edit and of a pause would
-         * not show it, and a stop of play puts the entities back as they were.
+         * In Edit it changes the level itself: World::OutputLevelFile saves it, and no recording
+         * has it. In play a stop puts the entities back as they were. In a pause it is
+         * refused: no tick would show it.
          *
          * Call it on the main thread, or in the function of a read.
          *
@@ -113,10 +126,11 @@ namespace Fling
         };
 
         /** Make one edit, and give it to the recording if it changed something. */
-        WorldEditResult ApplyEdit(EntityStorage& t_Storage, const Json& t_Edit, uint64 t_Tick);
+        WorldEditResult ApplyEdit(EntityStorage& t_Storage, const Json& t_Edit, uint64 t_Tick, bool t_IsPlaying);
 
         const TypeRegistry& m_Types;
         const std::function<void()> m_WakeTicks;
+        World* const m_World;
         std::atomic<int64> m_RequestTimeNs{DefaultRequestTimeNs};
 
         /** To the tick thread: @see RequestRead */

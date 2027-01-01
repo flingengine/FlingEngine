@@ -6,11 +6,15 @@
 #include "RemoteSession.h"
 #include "Strings/String.h"
 
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -50,7 +54,12 @@ namespace
         "  fling set Cone RigidBody.mass 2.5\n"
         "  fling destroy Cone\n"
         "  fling camera\n"
-        "  fling screenshot shot.png\n"
+        "  fling screenshot shot.png --no-ui --position 0,5,10 --look-at 0,0,0\n"
+        "  fling batch edits.jsonl           One edit on each line, all or nothing (- reads the input)\n"
+        "  fling open Levels/Arena.json\n"
+        "  fling save Levels/Arena.json --overwrite\n"
+        "  fling play\n"
+        "  fling press W --ticks 30\n"
         "\n"
         "  fling set --help                  The parameters of one command\n"
         "\n"
@@ -185,6 +194,48 @@ namespace
         return Json();
     }
 
+    /** The JSON objects in a file, one on each line, or on the standard input for "-". Empty lines do not count. */
+    bool ReadLines(const StringView t_File, Json& t_Out, String& t_OutError)
+    {
+        String Text;
+        if (t_File == "-")
+        {
+            Text.assign(std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>());
+        }
+        else
+        {
+            std::ifstream File(PathFromUtf8(t_File), std::ios::binary);
+            if (!File)
+            {
+                t_OutError = "cannot read " + String(t_File);
+                return false;
+            }
+            Text.assign(std::istreambuf_iterator<char>(File), std::istreambuf_iterator<char>());
+        }
+        t_Out = Json::Array();
+        size_t Number = 1;
+        for (size_t Start = 0; Start < Text.size(); ++Number)
+        {
+            const size_t End = std::min(Text.find('\n', Start), Text.size());
+            const String Line = Text.substr(Start, End - Start);
+            Start = End + 1;
+            if (Line.find_first_not_of(" \t\r") == String::npos)
+            {
+                continue;
+            }
+            Json Value;
+            String Error;
+            if (!Json::TryParse(Line, Value, Error) || !Value.IsObject())
+            {
+                t_OutError = "line " + std::to_string(Number) + " of " + String(t_File) + " is not a JSON object" +
+                             (Error.empty() ? "" : ": " + Error);
+                return false;
+            }
+            t_Out.PushBack(Value);
+        }
+        return true;
+    }
+
     /** Turn the text of an argument into the kind of value that the command takes. */
     bool ReadValue(const Json& t_Param, const StringView t_Text, Json& t_Params, String& t_OutError)
     {
@@ -201,6 +252,16 @@ namespace
             std::error_code Error;
             const std::filesystem::path Full = std::filesystem::absolute(PathFromUtf8(t_Text), Error);
             t_Params.Set(Name, Error ? String(t_Text) : PathToUtf8(Full));
+            return true;
+        }
+        if (Kind == "lines")
+        {
+            Json List;
+            if (!ReadLines(t_Text, List, t_OutError))
+            {
+                return false;
+            }
+            t_Params.Set(Name, List);
             return true;
         }
         if (Kind == "numbers")
@@ -270,6 +331,10 @@ namespace
                 {
                     Text = Argument.substr(Equals + 1);
                 }
+                else if (Spec.GetString("kind") == "flag")
+                {
+                    Text = "true";
+                }
                 else if (++i < t_Arguments.size())
                 {
                     Text = t_Arguments[i];
@@ -282,7 +347,9 @@ namespace
             }
             else
             {
-                while (Next < Specs.Size() && t_Params.Contains(Specs.At(Next).GetString("name")))
+                // A flag is only set by its name
+                while (Next < Specs.Size() && (t_Params.Contains(Specs.At(Next).GetString("name")) ||
+                                               Specs.At(Next).GetString("kind") == "flag"))
                 {
                     ++Next;
                 }

@@ -50,10 +50,10 @@ namespace Fling
      * instance at any given time.
      *
      * Threads: every public function is for the main thread (Lane::Frame), except
-     * GetTickCount, HasRunLastTick, GetSimHz and ShouldTickStopWaiting. In Threaded play
+     * GetTickCount, IsPaused, HasRunLastTick, GetSimHz and ShouldTickStopWaiting. In Threaded play
      * the game thread runs the ticks (RunWake). What the two threads share (the published
      * packets, the outbox, the clock commands, the input queue and its replay and recorder
-     * cuts, the tick clock, and the atomics behind those four functions) is listed in
+     * cuts, the tick clock, and the atomics behind those functions) is listed in
      * Docs/threading-model.md section 8.
      * @see Level
      */
@@ -242,6 +242,9 @@ namespace Fling
 
         /** Any thread: true after the last tick of this play session ran (SetLastTick, or a Quit). */
         bool HasRunLastTick() const override { return m_RanLastTick.load(std::memory_order_acquire); }
+
+        /** Any thread: the ticks are paused now (PauseTicks, after the wake that made the pause). */
+        bool IsPaused() const { return m_Paused.load(std::memory_order_acquire); }
 
         /** Pause the ticks at the next wake (a clock command), in every exec mode. */
         void PauseTicks() { SendClockCommand(ClockCommand{ClockCommandType::Pause}); }
@@ -609,6 +612,9 @@ namespace Fling
 
         /** @see GetTickCount */
         std::atomic<uint64> m_TickCount{0};
+
+        /** @see IsPaused. Written by the tick thread. */
+        std::atomic<bool> m_Paused{false};
 
         /** @see HasRunLastTick */
         std::atomic<bool> m_RanLastTick{false};

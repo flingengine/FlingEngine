@@ -1,9 +1,11 @@
 #if WITH_DEV_TOOLS
+#include "../Common/TestScopes.h"
 #include "DevTools/DevTools.h"
 #include "Ecs/ModuleRegistration.h"
 #include "Ecs/RegisterEngine.h"
 #include "ExecMode.h"
 #include "Game.h"
+#include "Input/Input.h"
 #include "Threading/Lane.h"
 #include "World.h"
 
@@ -136,6 +138,82 @@ TEST_CASE("A game's own dev tool has commands, and sees the frames and the ticks
     RunTicks(3);
     REQUIRE(Tick > 0);
     REQUIRE(TheGame->What.Entities == 1);
+    TheWorld.Shutdown();
+}
+
+TEST_CASE("The press and mouse commands reach the game as input messages", "[devtools]")
+{
+    const TestScopes::InputScope InputReady;
+    const auto TheGame = std::make_shared<ToolGame>();
+    World TheWorld{TheGame};
+    REQUIRE(TheWorld.Init());
+    const DevCommands& Commands = TheWorld.GetDevTools().Commands();
+    InputMessageProcessor Reader = Input::Get().CreateProcessor();
+
+    bool bAnswered = false;
+    String Error;
+    const auto Call = [&](const StringView t_Name, const StringView t_Params)
+    {
+        bAnswered = false;
+        Error.clear();
+        Commands.Run(t_Name,
+                     Json::Parse(t_Params),
+                     DevReply(
+                         [&](const bool t_Ok, DevError, const StringView t_Error, const Json&)
+                         {
+                             bAnswered = true;
+                             Error = t_Ok ? String() : String(t_Error);
+                         }));
+    };
+    const auto IsHeld = [&](const InputKey t_Key)
+    {
+        for (const auto& Entry : Reader.GetState().GetDevices())
+        {
+            if (Entry.second.GetKeyState(t_Key).IsHeld)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto Frame = [&]()
+    {
+        Input::Get().Poll();
+        TheWorld.Update(1.0f / 30.0f);
+        Reader.ConsumeUntil();
+    };
+
+    Call("press", R"({"key":"W","ticks":3})");
+    Frame();
+    REQUIRE(IsHeld(Keys::W));
+    Call("press", R"({"key":"W"})");
+    REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("held already"));
+    bAnswered = false;
+    const uint64 First = TheWorld.GetTickCount();
+    for (int i = 0; i < 20 && IsHeld(Keys::W); ++i)
+    {
+        Frame();
+    }
+    REQUIRE(bAnswered);
+    REQUIRE(Error.empty());
+    REQUIRE_FALSE(IsHeld(Keys::W));
+    REQUIRE(TheWorld.GetTickCount() >= First + 3);
+
+    Call("press", R"({"key":"NoSuchKey"})");
+    REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("there is no key 'NoSuchKey'"));
+    Call("press", R"({"key":"W","ticks":0})");
+    REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("from 1 to"));
+    Call("mouse", "{}");
+    REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("needs a"));
+    Call("mouse", R"({"move":[30,-7]})");
+    REQUIRE(Error.empty());
+    Frame();
+    bool bMoved = false;
+    for (const auto& Entry : Reader.GetState().GetDevices())
+    {
+        bMoved = bMoved || (Entry.second.PointerX == 30.0f && Entry.second.PointerY == -7.0f);
+    }
+    REQUIRE(bMoved);
     TheWorld.Shutdown();
 }
 #endif // WITH_DEV_TOOLS

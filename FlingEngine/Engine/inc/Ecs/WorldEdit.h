@@ -21,12 +21,19 @@ namespace Fling
         /** Why nothing changed, when Ok is false. It names the component, the field and the values that are valid. */
         String Error;
 
-        /** The entity that was made, changed or destroyed. */
+        /** The entity that was made, changed or destroyed. The first one, if there are more. */
         Entity Target = Entity::Null;
 
-        /** DevTools::RequestEdit only: the edit was made right before this tick ran. */
+        /** One for each edit of a batch, or for each copy of a duplicate. */
+        std::vector<Entity> Targets;
+
+        /** DevTools::RequestEdit only: the edit was made right before this tick ran. 0: no tick looked at it. */
         uint64 Tick = 0;
     };
+
+    /** One edit makes at most this many entities, and a batch has at most this many edits: a tick waits for all of it.
+     */
+    inline constexpr size_t MaxEditEntities = 1000;
 
     /**
      * Change the world from outside the simulation: a person or an agent, through remote control.
@@ -34,16 +41,23 @@ namespace Fling
      *
      *   {"op":"spawn", "name":"Cone", "components":{"Transform":{"position":[0,1,0]}}}
      *   {"op":"set", "entity":"12:0", "components":{"RigidBody":{"mass":2}}}
+     *   {"op":"add", "entity":"12:0", "components":{"Collider":{}}}
+     *   {"op":"remove", "entity":"12:0", "component":"RigidBody"}
+     *   {"op":"rename", "entity":"12:0", "name":"Big cone"}
+     *   {"op":"duplicate", "entity":"12:0", "offset":[2,0,0], "count":5}
      *   {"op":"destroy", "entity":"12:0"}
+     *   {"op":"batch", "edits":[{"op":"spawn", ...}, {"op":"set", ...}]}
      *
-     * "set" changes only the fields that it names. "spawn" also adds the components that the
-     * given ones require. "destroy" destroys the children too. "entity" is a handle
+     * "set" changes only the fields that it names. "spawn" and "add" also add the components that the
+     * given ones require. "destroy" destroys the children too, and "duplicate" copies them: copy
+     * n is moved by n times the offset, and its name is <name>_<number>. "entity" is a handle
      * (EntityToText) or a name that only one entity has, and so is an Entity field. A set of
      * Parent.value moves the entity in the hierarchy (null detaches it).
      *
      * Every field is checked before anything changes, so an edit is made completely or not
-     * at all: the type of the value, FieldDesc::Min and Max, the names of an enum, and
-     * fields that are read-only. The same edit on the same world always gives the same result.
+     * at all, also a batch: the type of the value, FieldDesc::Min and Max, the names of an enum, and
+     * fields that are read-only. In a batch an edit can name, as a parent or in an Entity field, an entity
+     * that a spawn before it makes. The same edit on the same world always gives the same result.
      *
      * Call it between two ticks, on the thread that owns the storage (DevTools::RequestEdit does).
      */

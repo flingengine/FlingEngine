@@ -46,10 +46,10 @@ namespace Fling
         return Name.str();
     }
 
-    String Screenshot::Request(const StringView t_Path, ScreenshotCallback t_OnDone)
+    String Screenshot::Request(const StringView t_Path, ScreenshotCallback t_OnDone, const ScreenshotOptions& t_Options)
     {
         const String Path = t_Path.empty() ? DefaultPath() : FlingPaths::ResolveProjectPath(t_Path);
-        PendingQueue().Push(Pending{Path, std::move(t_OnDone)});
+        PendingQueue().Push(Pending{Path, std::move(t_OnDone), t_Options});
         s_PendingCount.fetch_add(1, std::memory_order_release);
         return Path;
     }

@@ -4,6 +4,7 @@
 #include "Ecs/ModuleRegistration.h"
 #include "Ecs/RegisterEngine.h"
 #include "ExecMode.h"
+#include "FlingPaths.h"
 #include "Game.h"
 #include "GameLane.h"
 #include "Json.h"
@@ -21,6 +22,7 @@
 #include <catch2/catch_all.hpp>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -270,28 +272,156 @@ TEST_CASE("Remote world: an edit that is not valid changes nothing and says why"
     REQUIRE(Remote.Call("status").Value.GetInt("entityCount") == 3);
 }
 
-TEST_CASE("Remote world: reads work when no tick runs, and edits say that they cannot", "[remote][threads]")
+TEST_CASE("Remote world: reads work in a pause, and edits say that they cannot", "[remote][threads]")
 {
     const ExecMode Mode = GENERATE(ExecMode::Direct, ExecMode::Threaded);
     CAPTURE(ExecModeName(Mode));
     const char* Move = R"({"entity":"First","position":[1,0,0]})";
-    {
-        RemoteWorld Remote(Mode, /* t_Play */ false);
-        REQUIRE_FALSE(Remote.Call("status").Value.GetBool("playing"));
-        const RemoteResult Result = Remote.Call("move", Move);
-        REQUIRE(Result.Code == RemoteProtocol::NotPossible);
-        REQUIRE_THAT(Result.Error, ContainsSubstring("not playing"));
-    }
     RemoteWorld Remote(Mode);
     Remote.TheWorld.PauseTicks();
     // The pause runs at the next wake, so the first status can come before it
     RemoteResult Status = Remote.Call("status");
     Status = Remote.Call("status");
     REQUIRE(Status.Value.GetBool("paused"));
-    REQUIRE_THAT(Remote.ErrorOf("move", Move), ContainsSubstring("paused"));
+    const RemoteResult Refused = Remote.Call("move", Move);
+    REQUIRE(Refused.Code == RemoteProtocol::NotPossible);
+    REQUIRE_THAT(Refused.Error, ContainsSubstring("paused"));
     Remote.TheWorld.ResumeTicks();
     Remote.Call("status");
     REQUIRE(Remote.Call("move", Move).Ok());
+}
+
+TEST_CASE("Remote world: play, pause, step and stop in each exec mode", "[remote][threads]")
+{
+    const ExecMode Mode = GENERATE(ExecMode::Direct, ExecMode::Inline, ExecMode::Threaded);
+    CAPTURE(ExecModeName(Mode));
+    RemoteWorld Remote(Mode, /* t_Play */ false);
+    REQUIRE_THAT(Remote.ErrorOf("pause", "{}"), ContainsSubstring("not playing"));
+    REQUIRE_THAT(Remote.ErrorOf("step", "{}"), ContainsSubstring("not playing"));
+
+    RemoteResult State = Remote.Call("play");
+    REQUIRE(State.Ok());
+    REQUIRE(State.Value.GetBool("playing"));
+    REQUIRE_THAT(Remote.ErrorOf("step", "{}"), ContainsSubstring("not paused"));
+    State = Remote.Call("pause");
+    REQUIRE(State.Value.GetBool("paused"));
+    const uint64 Tick = State.Value.GetUInt64("tick");
+    // Exactly so many ticks, whatever the speed of the computer
+    for (const uint64 Count : {uint64{1}, uint64{7}})
+    {
+        const uint64 Before = Remote.Call("status").Value.GetUInt64("tick");
+        State = Remote.Call("step", Count == 1 ? "{}" : R"({"ticks":7})");
+        REQUIRE(State.Ok());
+        REQUIRE(State.Value.GetBool("paused"));
+        REQUIRE(Remote.Call("status").Value.GetUInt64("tick") == Before + Count);
+    }
+    REQUIRE(Remote.Call("status").Value.GetUInt64("tick") == Tick + 8);
+    REQUIRE_THAT(Remote.ErrorOf("step", R"({"ticks":0})"), ContainsSubstring("from 1 to"));
+    REQUIRE_FALSE(Remote.Call("resume").Value.GetBool("paused"));
+
+    // The edits of play go, and the next one is made in the level
+    REQUIRE(Remote.Call("spawn", R"({"name":"InPlay"})").Ok());
+    REQUIRE_FALSE(Remote.Call("stop").Value.GetBool("playing"));
+    REQUIRE_THAT(Remote.ErrorOf("get", R"({"entity":"InPlay"})"), ContainsSubstring("no entity"));
+    REQUIRE(Remote.Call("stop").Ok());
+}
+
+TEST_CASE("Remote world: a level that is built in Edit is saved, and opens again the same", "[remote]")
+{
+    const String Level = "Levels/RemoteTest_" + RemoteSession::MakeToken().substr(0, 12) + ".json";
+    const String File = FlingPaths::EngineAssetsDir() + "/" + Level;
+    struct FileScope
+    {
+        String Path;
+        ~FileScope()
+        {
+            std::error_code Ignored;
+            std::filesystem::remove(PathFromUtf8(Path), Ignored);
+        }
+    } const Cleanup{File};
+    const String Save = R"({"level":")" + Level + R"("})";
+    const String Replace = R"({"level":")" + Level + R"(","overwrite":true})";
+
+    RemoteWorld Remote(ExecMode::Threaded, /* t_Play */ false);
+    const RemoteResult Batch = Remote.Call("batch",
+                                           R"({"edits":[
+        {"op":"spawn","name":"Wall","position":[0,2,0],"euler":[0,90,0],"scale":[1,2,3]},
+        {"op":"spawn","name":"Bulb","components":{"Lamp":{"power":5},"Parent":{"value":"Wall"}}},
+        {"op":"move","entity":"First","position":[4,4,4]}]})");
+    INFO(Batch.Error);
+    REQUIRE(Batch.Ok());
+    REQUIRE(Batch.Value.Get("entities").Size() == 3);
+    REQUIRE(Remote.Call("duplicate", R"({"entity":"Wall","offset":[5,0,0],"count":2})").Ok());
+    REQUIRE_THAT(Remote.ErrorOf("batch", R"({"edits":[{"op":"spawn","colour":1}]})"),
+                 ContainsSubstring("edit 1 of the batch: spawn has no parameter \"colour\""));
+    REQUIRE_THAT(Remote.ErrorOf("batch", R"({"edits":[{"op":"save"}]})"), ContainsSubstring("\"op\" must be"));
+
+    const RemoteResult Saved = Remote.Call("save", Save.c_str());
+    INFO(Saved.Error);
+    REQUIRE(Saved.Ok());
+    REQUIRE(Saved.Value.GetInt("entityCount") == 9);
+    REQUIRE_THAT(Remote.ErrorOf("save", Save.c_str()), ContainsSubstring("exists already"));
+
+    // A second save writes the same file: each entity keeps its id
+    Json First;
+    REQUIRE(First.LoadFromFile(File));
+    REQUIRE(Remote.Call("save", Replace.c_str()).Value.GetBool("replaced"));
+    Json Second;
+    REQUIRE(Second.LoadFromFile(File));
+    REQUIRE(First.Dump() == Second.Dump());
+
+    // Play does not change what is saved, and cannot be saved
+    REQUIRE(Remote.Call("play").Ok());
+    REQUIRE(Remote.Call("move", R"({"entity":"Wall","position":[9,9,9]})").Ok());
+    REQUIRE_THAT(Remote.ErrorOf("save", Replace.c_str()), ContainsSubstring("Call stop first"));
+    REQUIRE_THAT(Remote.ErrorOf("open", Save.c_str()), ContainsSubstring("Call stop first"));
+    REQUIRE(Remote.Call("stop").Ok());
+
+    REQUIRE(Remote.Call("destroy", R"({"entity":"Wall"})").Ok());
+    REQUIRE(Remote.Call("open", Save.c_str()).Value.GetInt("entityCount") == 9);
+    const RemoteResult Wall = Remote.Call("get", R"({"entity":"Wall"})");
+    REQUIRE(Fields(Wall, "Transform").GetVec3("position") == glm::vec3(0, 2, 0));
+    REQUIRE(Fields(Wall, "Transform").GetVec3("scale") == glm::vec3(1, 2, 3));
+    REQUIRE(Fields(Wall, "Transform").Get("rotation").At(1).Dump().substr(0, 5) == "0.707");
+    REQUIRE(Remote.Call("get", R"({"entity":"Wall_2"})").Ok());
+    REQUIRE(Remote.Call("entities", R"({"with":"Lamp,Parent"})").Value.GetInt("total") == 3);
+
+    for (const char* Bad : {R"({"level":"../outside.json"})",
+                            R"({"level":"/tmp/x.json"})",
+                            R"({"level":"Levels/x.txt"})",
+                            R"({"level":"Levels/../x.json"})",
+                            R"({"level":"x.json"})"})
+    {
+        CAPTURE(Bad);
+        REQUIRE_THAT(Remote.ErrorOf("save", Bad), ContainsSubstring("must be Levels/<name>.json"));
+        REQUIRE_THAT(Remote.ErrorOf("open", Bad), ContainsSubstring("must be Levels/<name>.json"));
+    }
+    REQUIRE_THAT(Remote.ErrorOf("open", R"({"level":"Levels/NoSuchLevel.json"})"),
+                 ContainsSubstring("there is no level"));
+}
+
+TEST_CASE("Remote world: the lists of the assets and of the log", "[remote]")
+{
+    RemoteWorld Remote(ExecMode::Direct);
+    const RemoteResult Levels = Remote.Call("assets", R"({"type":"level","name":"EmptyLevel"})");
+    REQUIRE(Levels.Value.GetInt("total") == 1);
+    REQUIRE(Levels.Value.Get("assets").At(0).GetString("path") == "Levels/EmptyLevel.json");
+    REQUIRE(Remote.Call("assets", R"({"type":"mesh","limit":1})").Value.Get("assets").Size() == 1);
+    REQUIRE_THAT(Remote.ErrorOf("assets", R"({"type":"sound"})"), ContainsSubstring("mesh, material"));
+
+    const uint64 Last = Remote.Call("log").Value.GetUInt64("next");
+    Logger::GetCurrentConsole()->set_level(spdlog::level::info);
+    Logger::GetCurrentConsole()->info("a quiet line");
+    Logger::GetCurrentConsole()->warn("a loud line");
+    Logger::GetCurrentConsole()->set_level(spdlog::level::off);
+    Json Params = Json::Object();
+    Params.SetUInt64("since", Last);
+    REQUIRE(Remote.Call("log", Params.Dump().c_str()).Value.Get("lines").Size() == 2);
+    Params.Set("level", "warn");
+    const RemoteResult Lines = Remote.Call("log", Params.Dump().c_str());
+    REQUIRE(Lines.Value.Get("lines").Size() == 1);
+    REQUIRE(Lines.Value.Get("lines").At(0).GetString("text") == "a loud line");
+    REQUIRE(Lines.Value.GetUInt64("next") == Last + 2);
 }
 
 TEST_CASE("fling: the command line tool controls a game", "[remote][cli]")
@@ -311,6 +441,23 @@ TEST_CASE("fling: the command line tool controls a game", "[remote][cli]")
     REQUIRE_THAT(Result.Output, ContainsSubstring("\"position\":[-4.0,5.0,6.0]"));
     REQUIRE_THAT(Result.Output, ContainsSubstring("\"scale\":[3.0,3.0,3.0]"));
     REQUIRE_THAT(Result.Output, ContainsSubstring("\"Parent\":{\"value\":\"0:0\"}"));
+
+    // A flag takes no value, and a batch comes from a file
+    const String Lines = PathToUtf8(std::filesystem::temp_directory_path() /
+                                    PathFromUtf8("fling_batch_" + RemoteSession::MakeToken() + ".jsonl"));
+    std::ofstream(PathFromUtf8(Lines)) << "{\"op\":\"spawn\",\"name\":\"Row\"}\n\n"
+                                       << "{\"op\":\"rename\",\"entity\":\"First\",\"name\":\"Start\"}\r\n";
+    Result = Remote.Cli({"batch", Lines});
+    REQUIRE(Result.ExitCode == 0);
+    REQUIRE_THAT(Result.Output, ContainsSubstring("\"entities\":[\"4:0\",\"0:0\"]"));
+    std::ofstream(PathFromUtf8(Lines)) << "\n{\"op\":\n";
+    Result = Remote.Cli({"batch", Lines});
+    REQUIRE(Result.ExitCode == 3);
+    REQUIRE_THAT(Result.Output, ContainsSubstring("line 2 of"));
+    std::filesystem::remove(PathFromUtf8(Lines));
+    Result = Remote.Cli({"save", "--overwrite", "Levels/NotInPlay.json"});
+    REQUIRE(Result.ExitCode == 1);
+    REQUIRE_THAT(Result.Output, ContainsSubstring("Call stop first"));
 
     // The game says no: 1, and the reason
     Result = Remote.Cli({"set", "New", "Lamp.power", "bright"});

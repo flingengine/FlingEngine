@@ -38,9 +38,14 @@ namespace Fling
         Object,
         /** Any JSON value. */
         Any,
+        /** True or false. On the command line --name alone is true. */
+        Flag,
+        /** A list of JSON objects. On the command line it is a file with one on each line, or - for the input. */
+        Lines,
     };
 
-    /** The name of a kind in the command list ("text", "path", "count", "numbers", "object", "any"). */
+    /** The name of a kind in the command list ("text", "path", "count", "numbers", "object", "any", "flag", "lines").
+     */
     StringView DevParamKindName(DevParamKind t_Kind);
 
     struct DevParam

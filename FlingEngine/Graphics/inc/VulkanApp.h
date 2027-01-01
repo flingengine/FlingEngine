@@ -123,6 +123,9 @@ namespace Fling
         inline PhysicalDevice* GetPhysicalDevice() const { return m_PhysicalDevice; }
         inline FirstPersonCamera* GetCamera() const { return m_Camera; }
 
+        /** True if the game turned the camera in the last frame (CameraView), so nothing else can. */
+        bool DoesGameTurnCamera() const { return m_GameTurnsCamera; }
+
         /**
          * True after Init made a GPU device. False under --null-render, where Init is
          * not called: resources then keep their CPU data and make no GPU objects.
@@ -320,6 +323,9 @@ namespace Fling
 
         /** The DEFERRED pipeline, which anti-aliasing follows. Owned by m_RenderPipelines. */
         RenderPipeline* m_ScenePipeline = nullptr;
+
+        /** @see DoesGameTurnCamera */
+        bool m_GameTurnsCamera = false;
 
         /** Keep a vector of command buffers that we want to use so that we can have one for each active frame */
         std::vector<CommandBuffer*> m_DrawCmdBuffers;

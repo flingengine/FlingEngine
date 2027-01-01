@@ -8,6 +8,7 @@
 #include "Threading/ThreadQueue.h"
 
 #include <atomic>
+#include <deque>
 #include <memory>
 #include <vector>
 
@@ -66,6 +67,14 @@ namespace Fling
         FrameCapturer& operator=(const FrameCapturer&) = delete;
 
         /**
+         * Before anything of a frame is drawn. A request with options gets a frame that no other request
+         * shares: this one, if no request without options waits (those must have the very next frame).
+         *
+         * @return How to draw the frame, or null for a normal one. Valid until the next call. Main thread
+         */
+        const ScreenshotOptions* BeginFrame();
+
+        /**
          * Record the copy of t_SwapChain's image t_ImageIndex into t_Cmd, outside of a render
          * pass, after everything that draws to it. Takes the waiting requests. Main thread.
          */
@@ -100,6 +109,21 @@ namespace Fling
             void* Mapped = nullptr;
             std::atomic<bool> InUse{false};
         };
+
+        /** Take the new requests: m_Plain and m_Own. */
+        void SortPending();
+
+        /** The requests for the frame that is drawn now. */
+        std::vector<Screenshot::Pending> TakeForThisFrame();
+
+        /** The requests for the next copy. */
+        std::vector<Screenshot::Pending> m_Plain;
+
+        /** The requests that each need a frame of their own, in order. */
+        std::deque<Screenshot::Pending> m_Own;
+
+        /** The frame that is drawn now is for the first of m_Own. */
+        bool m_IsOwnFrame = false;
 
         /** A copy that RecordCopy recorded, waiting for its frame's fence. */
         struct Recorded

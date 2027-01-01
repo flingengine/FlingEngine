@@ -6,9 +6,11 @@
 #include "Ecs/WorldEdit.h"
 #include "ExecMode.h"
 #include "MathUtils.h"
+#include "TransformUtil.h"
 #include "WorldDevTool.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -260,8 +262,10 @@ namespace Fling
         /** Send an edit to the world, and answer when a tick has made it. */
         void Edit(DevTools& t_Tools, const Json& t_Edit, const DevReply& t_Reply)
         {
+            const String Op = t_Edit.GetString("op");
+            const bool bHasList = Op == "batch" || Op == "duplicate";
             t_Tools.RequestEdit(t_Edit,
-                                [t_Reply](const WorldEditResult& t_Result)
+                                [t_Reply, bHasList](const WorldEditResult& t_Result)
                                 {
                                     if (!t_Result.Ok)
                                     {
@@ -272,64 +276,116 @@ namespace Fling
                                         return;
                                     }
                                     Json Out = Json::Object();
-                                    Out.Set("entity", EntityToText(t_Result.Target));
+                                    if (bHasList)
+                                    {
+                                        Json List = Json::Array();
+                                        for (const Entity Each : t_Result.Targets)
+                                        {
+                                            List.PushBack(Json::Text(EntityToText(Each)));
+                                        }
+                                        Out.Set("entities", std::move(List));
+                                    }
+                                    else
+                                    {
+                                        Out.Set("entity", EntityToText(t_Result.Target));
+                                    }
                                     Out.SetUInt64("tick", t_Result.Tick);
                                     t_Reply.Result(std::move(Out));
                                 });
         }
 
-        Json MakeEdit(const StringView t_Op, const Json& t_Params)
+        /** Copy the parameters with these names that the request has. */
+        void CopyParams(const Json& t_Params, const std::vector<StringView>& t_Names, Json& t_Out)
         {
-            Json Out = Json::Object();
-            Out.Set("op", t_Op);
-            if (t_Params.Contains("entity"))
-            {
-                Out.Set("entity", t_Params.Get("entity"));
-            }
-            return Out;
-        }
-
-        /** Copy the parameters that the request has to the fields of a Transform with the same names. */
-        Json TransformFrom(const Json& t_Params)
-        {
-            Json Out = Json::Object();
-            for (const StringView Key : {"position", "rotation", "scale"})
+            for (const StringView Key : t_Names)
             {
                 if (t_Params.Contains(Key))
                 {
-                    Out.Set(Key, t_Params.Get(Key));
+                    t_Out.Set(Key, t_Params.Get(Key));
                 }
             }
-            return Out;
         }
 
-        void Spawn(DevTools& t_Tools, const Json& t_Params, const DevReply& t_Reply)
+        /** Set the fields of a Transform that the request has parameters for. Returns the error, or an empty text. */
+        String ReadTransform(const Json& t_Params, Json& t_Transform)
         {
-            Json Request = MakeEdit("spawn", t_Params);
-            if (t_Params.Contains("name"))
+            CopyParams(t_Params, {"position", "rotation", "scale"}, t_Transform);
+            if (!t_Params.Contains("euler"))
             {
-                Request.Set("name", t_Params.Get("name"));
+                return {};
             }
-            Json Components = t_Params.Contains("components") ? t_Params.Get("components") : Json::Object();
-            if (t_Params.Contains("position"))
+            std::vector<double> Degrees;
+            if (!t_Params.GetNumbers("euler", Degrees) || Degrees.size() != 3)
             {
-                Json Place = Components.Contains("Transform") ? Components.Get("Transform") : Json::Object();
-                Place.Set("position", t_Params.Get("position"));
+                return "\"euler\" must be 3 numbers of degrees: pitch (X), yaw (Y), roll (Z), not " +
+                       t_Params.Get("euler").DumpShort();
+            }
+            if (t_Params.Contains("rotation"))
+            {
+                return "give \"euler\" or \"rotation\", not both";
+            }
+            for (double& Each : Degrees)
+            {
+                if (!(std::abs(Each) <= 1e6))
+                {
+                    return "an angle in \"euler\" is too big";
+                }
+            }
+            const glm::quat Rotation = TransformUtil::FromEulerDegrees(glm::vec3(Degrees[0], Degrees[1], Degrees[2]));
+            t_Transform.Set("rotation", glm::vec4(Rotation.x, Rotation.y, Rotation.z, Rotation.w));
+            return {};
+        }
+
+        /**
+         * Makes the edit (Ecs/WorldEdit.h) of a command from its parameters. t_OutEdit has its "op" already.
+         * Returns the error, or an empty text.
+         */
+        using MakeEditFn = String (*)(const Json& t_Params, Json& t_OutEdit);
+
+        String MakeSpawn(const Json& t_Params, Json& t_OutEdit)
+        {
+            CopyParams(t_Params, {"name"}, t_OutEdit);
+            Json Components = t_Params.Contains("components") ? t_Params.Get("components") : Json::Object();
+            Json Place = Components.Contains("Transform") ? Components.Get("Transform") : Json::Object();
+            Json Given = Json::Object();
+            if (const String Error = ReadTransform(t_Params, Given); !Error.empty())
+            {
+                return Error;
+            }
+            if (Given.Size() > 0)
+            {
+                CopyParams(Given, {"position", "rotation", "scale"}, Place);
                 Components.Set("Transform", Place);
             }
-            Request.Set("components", Components);
-            Edit(t_Tools, Request, t_Reply);
+            t_OutEdit.Set("components", Components);
+            return {};
         }
 
-        void SetFields(DevTools& t_Tools, const Json& t_Params, const DevReply& t_Reply)
+        String MakeMove(const Json& t_Params, Json& t_OutEdit)
+        {
+            Json Place = Json::Object();
+            if (const String Error = ReadTransform(t_Params, Place); !Error.empty())
+            {
+                return Error;
+            }
+            if (Place.Size() == 0)
+            {
+                return "move needs a position, a rotation, an euler or a scale";
+            }
+            Json Components = Json::Object();
+            Components.Set("Transform", Place);
+            t_OutEdit.Set("op", "set");
+            t_OutEdit.Set("components", Components);
+            return {};
+        }
+
+        String MakeSet(const Json& t_Params, Json& t_OutEdit)
         {
             const bool bOneField = t_Params.Contains("field") && t_Params.Contains("value");
             if (bOneField == t_Params.Contains("components") ||
                 t_Params.Contains("field") != t_Params.Contains("value"))
             {
-                t_Reply.Error(DevError::InvalidParams,
-                              "set needs \"field\" and \"value\", or \"components\" for more than one field");
-                return;
+                return "set needs \"field\" and \"value\", or \"components\" for more than one field";
             }
             Json Components = t_Params.Get("components");
             if (bOneField)
@@ -338,19 +394,137 @@ namespace Fling
                 const size_t Dot = Path.find('.');
                 if (Dot == String::npos)
                 {
-                    t_Reply.Error(DevError::InvalidParams,
-                                  "\"field\" must be <component>.<field>, for example Transform.position, not '" +
-                                      Path + "'");
-                    return;
+                    return "\"field\" must be <component>.<field>, for example Transform.position, not '" + Path + "'";
                 }
                 Json Fields = Json::Object();
                 Fields.Set(Path.substr(Dot + 1), t_Params.Get("value"));
                 Components = Json::Object();
                 Components.Set(Path.substr(0, Dot), Fields);
             }
-            Json Request = MakeEdit("set", t_Params);
-            Request.Set("components", Components);
-            Edit(t_Tools, Request, t_Reply);
+            t_OutEdit.Set("components", Components);
+            return {};
+        }
+
+        /** For a command whose parameters are the keys of the edit. */
+        String MakeSame(const Json& t_Params, Json& t_OutEdit)
+        {
+            CopyParams(t_Params, {"name", "component", "components", "offset", "count"}, t_OutEdit);
+            return {};
+        }
+
+        struct EditCommand
+        {
+            const char* Name;
+            const char* Description;
+            std::vector<DevParam> Params;
+            MakeEditFn Make;
+        };
+
+        /** The commands that make one edit. A line of a batch takes the same names and parameters. */
+        const std::vector<EditCommand>& EditCommands()
+        {
+            const DevParam Position{.Name = "position", .Kind = DevParamKind::Numbers, .Description = "x,y,z"};
+            const DevParam Euler{.Name = "euler",
+                                 .Kind = DevParamKind::Numbers,
+                                 .Description =
+                                     "the rotation in degrees, as in the editor: pitch (X), yaw (Y), roll (Z)"};
+            const DevParam Rotation{
+                .Name = "rotation", .Kind = DevParamKind::Numbers, .Description = "a quaternion x,y,z,w of length 1"};
+            const DevParam Scale{.Name = "scale", .Kind = DevParamKind::Numbers, .Description = "x,y,z"};
+            static const std::vector<EditCommand> s_Commands = {
+                {"spawn",
+                 "Make an entity. Components that the given ones need are added too",
+                 {{.Name = "name", .Description = "the name of the entity"},
+                  Position,
+                  {.Name = "components",
+                   .Kind = DevParamKind::Object,
+                   .Description = "for example {\"MeshRenderer\":{\"mesh\":\"Models/sphere.obj\"}}"},
+                  Euler,
+                  Rotation,
+                  Scale},
+                 &MakeSpawn},
+                {"move",
+                 "Change the Transform of an entity (relative to its parent, if it has one)",
+                 {EntityParam, Position, Euler, Rotation, Scale},
+                 &MakeMove},
+                {"set",
+                 "Set one field of a component, or several with --components",
+                 {EntityParam,
+                  {.Name = "field", .Description = "<component>.<field>, for example RigidBody.mass"},
+                  {.Name = "value", .Kind = DevParamKind::Any, .Description = "the new value"},
+                  {.Name = "components",
+                   .Kind = DevParamKind::Object,
+                   .Description = "for example {\"RigidBody\":{\"mass\":2,\"friction\":1}}"}},
+                 &MakeSet},
+                {"add",
+                 "Add components to an entity, and the ones that they need",
+                 {EntityParam,
+                  {.Name = "components",
+                   .Kind = DevParamKind::Object,
+                   .Required = true,
+                   .Description = "for example {\"RigidBody\":{\"mass\":2}}"}},
+                 &MakeSame},
+                {"remove",
+                 "Remove a component from an entity",
+                 {EntityParam, {.Name = "component", .Required = true, .Description = "for example RigidBody"}},
+                 &MakeSame},
+                {"rename",
+                 "Give an entity another name",
+                 {EntityParam, {.Name = "name", .Required = true, .Description = "the new name"}},
+                 &MakeSame},
+                {"duplicate",
+                 "Copy an entity and its children. Copy n is moved by n times the offset, and is named <name>_<number>",
+                 {EntityParam,
+                  {.Name = "offset", .Kind = DevParamKind::Numbers, .Description = "x,y,z from one copy to the next"},
+                  {.Name = "count", .Kind = DevParamKind::Count, .Description = "how many copies (1)"}},
+                 &MakeSame},
+                {"destroy", "Destroy an entity and its children", {EntityParam}, &MakeSame},
+            };
+            return s_Commands;
+        }
+
+        /** The edit for a command, or the error. */
+        String MakeEdit(const EditCommand& t_Command, const Json& t_Params, Json& t_OutEdit)
+        {
+            t_OutEdit = Json::Object();
+            t_OutEdit.Set("op", t_Command.Name);
+            CopyParams(t_Params, {"entity"}, t_OutEdit);
+            return t_Command.Make(t_Params, t_OutEdit);
+        }
+
+        /** The edit for the lines of a batch, or the error. */
+        String MakeBatch(const DevCommands& t_Commands, const Json& t_Lines, Json& t_OutEdit)
+        {
+            Json Edits = Json::Array();
+            for (size_t i = 0; i < t_Lines.Size(); ++i)
+            {
+                Json Params = t_Lines.At(i);
+                const String Op = Params.GetString("op");
+                Params.Remove("op");
+                const auto Command = std::find_if(EditCommands().begin(),
+                                                  EditCommands().end(),
+                                                  [&](const EditCommand& t_Each) { return Op == t_Each.Name; });
+                Json One;
+                DevError Code{};
+                String Error;
+                if (Command == EditCommands().end())
+                {
+                    Error = "\"op\" must be a command that makes an edit, such as spawn or set, not '" + Op + "'";
+                }
+                else if (t_Commands.Check(Op, Params, Code, Error) != nullptr)
+                {
+                    Error = MakeEdit(*Command, Params, One);
+                }
+                if (!Error.empty())
+                {
+                    return "edit " + std::to_string(i + 1) + " of the batch: " + Error;
+                }
+                Edits.PushBack(std::move(One));
+            }
+            t_OutEdit = Json::Object();
+            t_OutEdit.Set("op", "batch");
+            t_OutEdit.Set("edits", std::move(Edits));
+            return {};
         }
     } // namespace
 
@@ -430,60 +604,40 @@ namespace Fling
                                               { GetEntity(t_View, t_Params, t_Reply); });
                       }});
 
-        Commands.Add({.Name = "spawn",
-                      .Description = "Make an entity. Components that the given ones need are added too",
-                      .Params = {{.Name = "name", .Description = "the name of the entity"},
-                                 {.Name = "position", .Kind = DevParamKind::Numbers, .Description = "x,y,z"},
-                                 {.Name = "components",
-                                  .Kind = DevParamKind::Object,
-                                  .Description = "for example {\"MeshRenderer\":{\"mesh\":\"Models/sphere.obj\"}}"}},
-                      .Run = [&t_Tools](const Json& t_Params, const DevReply& t_Reply)
-                      {
-                          Spawn(t_Tools, t_Params, t_Reply);
-                      }});
-
-        Commands.Add({.Name = "move",
-                      .Description = "Change the Transform of an entity (relative to its parent, if it has one)",
-                      .Params = {EntityParam,
-                                 {.Name = "position", .Kind = DevParamKind::Numbers, .Description = "x,y,z"},
-                                 {.Name = "rotation",
-                                  .Kind = DevParamKind::Numbers,
-                                  .Description = "a quaternion x,y,z,w of length 1"},
-                                 {.Name = "scale", .Kind = DevParamKind::Numbers, .Description = "x,y,z"}},
-                      .Run = [&t_Tools](const Json& t_Params, const DevReply& t_Reply)
-                      {
-                          const Json Place = TransformFrom(t_Params);
-                          if (Place.Size() == 0)
+        for (const EditCommand& Each : EditCommands())
+        {
+            Commands.Add({.Name = Each.Name,
+                          .Description = Each.Description,
+                          .Params = Each.Params,
+                          .Run = [&t_Tools, &Each](const Json& t_Params, const DevReply& t_Reply)
                           {
-                              t_Reply.Error(DevError::InvalidParams, "move needs a position, a rotation or a scale");
+                              Json Request;
+                              if (const String Error = MakeEdit(Each, t_Params, Request); !Error.empty())
+                              {
+                                  t_Reply.Error(DevError::InvalidParams, Error);
+                                  return;
+                              }
+                              Edit(t_Tools, Request, t_Reply);
+                          }});
+        }
+
+        Commands.Add({.Name = "batch",
+                      .Description = "Make many edits in one tick: all of them, or none if one is not valid",
+                      .Params = {{.Name = "edits",
+                                  .Kind = DevParamKind::Lines,
+                                  .Required = true,
+                                  .Description = "each is a command that makes an edit, with its parameters: "
+                                                 "{\"op\":\"spawn\",\"name\":\"Box\",\"position\":[0,1,0]}"}},
+                      .Run = [&t_Tools](const Json& t_Params, const DevReply& t_Reply)
+                      {
+                          Json Request;
+                          if (const String Error = MakeBatch(t_Tools.Commands(), t_Params.Get("edits"), Request);
+                              !Error.empty())
+                          {
+                              t_Reply.Error(DevError::InvalidParams, Error);
                               return;
                           }
-                          Json Components = Json::Object();
-                          Components.Set("Transform", Place);
-                          Json Request = MakeEdit("set", t_Params);
-                          Request.Set("components", Components);
                           Edit(t_Tools, Request, t_Reply);
-                      }});
-
-        Commands.Add({.Name = "set",
-                      .Description = "Set one field of a component, or several with --components",
-                      .Params = {EntityParam,
-                                 {.Name = "field", .Description = "<component>.<field>, for example RigidBody.mass"},
-                                 {.Name = "value", .Kind = DevParamKind::Any, .Description = "the new value"},
-                                 {.Name = "components",
-                                  .Kind = DevParamKind::Object,
-                                  .Description = "for example {\"RigidBody\":{\"mass\":2,\"friction\":1}}"}},
-                      .Run = [&t_Tools](const Json& t_Params, const DevReply& t_Reply)
-                      {
-                          SetFields(t_Tools, t_Params, t_Reply);
-                      }});
-
-        Commands.Add({.Name = "destroy",
-                      .Description = "Destroy an entity and its children",
-                      .Params = {EntityParam},
-                      .Run = [&t_Tools](const Json& t_Params, const DevReply& t_Reply)
-                      {
-                          Edit(t_Tools, MakeEdit("destroy", t_Params), t_Reply);
                       }});
     }
 } // namespace Fling
