@@ -217,11 +217,13 @@ namespace Fling
                     {
                         continue;
                     }
+                    const std::size_t BitsBefore = t_Out.BitCount();
                     if (!WritePiece(t_Out, Index, Item.FirstId + Place, Message, Piece))
                     {
                         HasMore = true;
                         break;
                     }
+                    m_ResentBits += State.WasSent() ? t_Out.BitCount() - BitsBefore : 0;
                     Message.Pieces[Piece].OnSent(t_Info.Packet, t_Info.NowNs);
                     if (IsReliable)
                     {

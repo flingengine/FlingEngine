@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Profiler.h"
+#include "Profiling/NetProfile.h"
 
 #include <span>
 
@@ -34,6 +35,15 @@ namespace Fling::ProfilerBackend
     }
 
     CORE_API void RecordCounter(uint32 t_NameId, double t_Value);
+
+    /** True while a capture records that also wants the network. One relaxed load. */
+    inline bool IsRecordingNetwork()
+    {
+        return (::Fling::Detail::g_ProfilerMode.load(std::memory_order_relaxed) & 2) != 0;
+    }
+
+    /** Does nothing when IsRecordingNetwork is false. A TimeNs of 0 is now. */
+    CORE_API void RecordNetwork(ProfileNetEvent t_Event);
 
     /** The number of the Frame scope that runs now. The main loop sets it, and the renderer gives it to its GPU passes.
      */

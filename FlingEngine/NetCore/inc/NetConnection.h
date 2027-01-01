@@ -80,6 +80,8 @@ namespace Fling
     {
         uint64 SentBits = 0;
         uint64 ReceivedBits = 0;
+        /** Of SentBits: what was sent before. */
+        uint64 ResentBits = 0;
     };
 
     /**

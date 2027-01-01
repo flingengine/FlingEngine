@@ -34,6 +34,7 @@ void PickTargetSystem::FixedUpdate(Context& ctx) const
 |-----|--------------|
 | `--profile-capture <file>` | Records the run. Works with `--null-render`, `--offscreen` and a window |
 | `--profile-frames 100:200` | With it: only frames 100 to 200 |
+| `--profile-net` | Each capture of the run, also one that F9 starts, records the network too. See [The network](#the-network) |
 | F9 | Starts a capture, and stops it. `[Engine] ProfileKey` in `EngineConf.ini` changes the key. The game gets the key too |
 | GPU Options window (editor) | The Start profile capture button |
 | `Fling::Profiler::StartCapture()`, `StopCapture()` | From code, on any thread |
@@ -62,6 +63,7 @@ For a quick look with no file, `--profile` prints a table of all scopes at exit.
 | `threads` | For each thread: scopes, allocations, frees and bytes |
 | `counters` | For each counter: first, last, min, max and average. `Ecs.*` and `Component.*` count entities, archetypes, chunks and components at each tick |
 | `order` | The result of `check-order` |
+| `network` | Only with `--profile-net`: what `FlingProf net --json` prints |
 | `complete`, `droppedEvents` | `false`, or more than 0: the capture lacks something |
 
 ## FlingProf
@@ -73,9 +75,43 @@ For a quick look with no file, `--profile` prints a table of all scopes at exit.
 | `summary <capture>` | The numbers of a run, as tables. `--json` prints the JSON summary |
 | `frame <capture> <N>` | Every scope of frame N, on each thread and the GPU |
 | `scope <capture> <name>` | One scope: times, what is around it, and its times over the run |
-| `diff <a>... --vs <b>...` | Compare two builds |
+| `net <capture>` | Bandwidth, latency and CPU time of the network. `--json` for scripts |
+| `diff <a>... --vs <b>...` | Compare two builds. With the network in the captures: also KB/s, round trips and waits |
 | `check-order <capture>` | Did the systems run in the order that the schedule declares? Exit code 0: yes, 1: no, 2: nothing to check |
 | `export <capture> <out.json>` | A trace that <https://ui.perfetto.dev> opens |
+
+## The network
+
+```bash
+build/Sandbox/bin/Sandbox ... --profile-capture /tmp/run --profile-net
+build/FlingEngine/FlingProf/bin/FlingProf net /tmp/run.flingprof
+```
+
+From code: `Profiler::SetRecordNetwork(true)` before `StartCapture`. It needs a build with `FLING_WITH_NETWORKING`, and a program
+that has a `NetDriver`. The Sandbox has none yet, so its report is empty. To see a full one, run `NetCoreTests "[NetProfileExample]"`: a server with
+16 clients on localhost.
+
+It goes into the same file as the scopes, so one capture has the slow frame and the packets of that moment. What `net` shows:
+
+| Part | What it says |
+|------|--------------|
+| `traffic` | Packets and bytes, sent and received, by packet type, and what was received and not used, with the reason. The peak of one second |
+| `what was sent` | For each stream: its share of the bandwidth, how much of it was sent again, and how much was in lost packets. Then the headers |
+| `round trip` | Each measured round trip, without the time that the other side kept the ack |
+| `wait to send` | From the stream that wrote into a packet until the packet left |
+| `wait to read` | From the arrival of a packet until the game read it. Most of it is the wait for the next sim frame |
+| `CPU time` | For each thread, in ms per second: the streams (write and read the data), the socket calls, and the rest |
+| `connection` | For each connection: bandwidth, loss, ping and send budget |
+| The last table | The same over the run, in 20 parts |
+
+- Bytes count 28 for the IP and UDP headers of each packet, as the send budget does. Over IPv6 the real number is 48.
+- To make the traffic smaller: look at the stream with the largest share first. A large share of headers means many small packets.
+  Much `again` and little `lost` means that data is sent again too early.
+- The file has no addresses of players, because people give captures to others. A connection is a number.
+- It is about 15 bytes in the file for each event, and a packet has 4 to 6. 16 clients at 60 sends per second make 400 KB per second. The cost in
+  time was smaller than the noise between two runs.
+- `ProfilerBackend::RecordNetwork` and `Profiling/NetProfile.h` are what NetCore calls. A scope counts as CPU time of the network when its name starts
+  with `Net`.
 
 ## Find and check an optimization
 

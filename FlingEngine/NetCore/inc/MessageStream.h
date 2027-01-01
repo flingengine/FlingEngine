@@ -90,6 +90,7 @@ namespace Fling
         void OnDelivered(PacketId t_Packet) override;
         void OnLost(PacketId t_Packet) override;
         void OnEnded() override { m_HasEnded = true; }
+        uint64 ResentBits() const override { return m_ResentBits; }
 
     private:
         struct OutgoingMessage
@@ -168,5 +169,6 @@ namespace Fling
         int64 m_LastWriteNs = 0;
         /** The connection has ended, so Send takes nothing. */
         bool m_HasEnded = false;
+        uint64 m_ResentBits = 0;
     };
 } // namespace Fling

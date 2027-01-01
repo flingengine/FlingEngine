@@ -39,11 +39,18 @@ namespace Fling
         static void StopCapture();
 
         static bool IsCapturing();
+
+        /**
+         * Captures that start from now on also record the network: each packet, what each stream wrote, acks, losses
+         * and round trips. `FlingProf net` shows it. Off by default: with many players it is many events. --profile-net
+         */
+        static void SetRecordNetwork(bool t_On);
     };
 
     namespace Detail
     {
-        /** What the scopes do now: 0 is nothing. Bit 0: totals (--profile). The other bits: the number of the capture.
+        /** What the scopes do now: 0 is nothing. Bit 0: totals (--profile). Bit 1: the capture also records the
+         * network. The other bits: the number of the capture.
          */
         extern CORE_API std::atomic<uint32> g_ProfilerMode;
 
@@ -115,6 +122,7 @@ namespace Fling
         static String StartCapture(StringView = {}) { return {}; }
         static void StopCapture() {}
         static constexpr bool IsCapturing() { return false; }
+        static void SetRecordNetwork(bool) {}
     };
 
 #endif

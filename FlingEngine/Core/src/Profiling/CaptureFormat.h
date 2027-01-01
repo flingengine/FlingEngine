@@ -16,6 +16,7 @@
  *   Thread   var index, string name, var allocations, frees, allocated bytes, dropped events
  *   Order    string parent, var count, then the names (strings)
  *   Events   var thread index, var count, then the events
+ *   Net      var count, then the network events. Only with Profiler::SetRecordNetwork. The first one has none
  *   End      var length of the capture in nanoseconds, var names that were not recorded
  *
  * A string is a var length and its bytes. An event is one byte (EventKind and flags), var name
@@ -24,6 +25,10 @@
  *   Scope      var duration, var depth, [HasNumber: var], [HasMemory: var allocations, frees, bytes]
  *   GpuScope   the same
  *   Counter    8 bytes: a double
+ *
+ * A network event (ProfileNetEvent) is one byte (ProfileNetKind), var connection, signed var time as above, var name
+ * id, var packet, var size, var extra. All kinds have the same values, so a loader can skip a kind that it does not
+ * know.
  *
  * The scopes of a thread are in the order they ended, so a scope comes after what is inside it.
  * Meta, Thread and Order blocks come again at the end of the capture, and the last one counts.
@@ -49,6 +54,7 @@ namespace Fling::CaptureFormat
         Order = 4,
         Events = 5,
         End = 6,
+        Net = 7,
     };
 
     enum class EventKind : uint8
@@ -56,6 +62,8 @@ namespace Fling::CaptureFormat
         Scope = 0,
         GpuScope = 1,
         Counter = 2,
+        /** In the memory of the writer only. In the file it goes to a Net block. */
+        Network = 3,
     };
 
     inline constexpr uint8 KindMask = 0x0F;

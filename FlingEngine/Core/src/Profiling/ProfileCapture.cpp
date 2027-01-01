@@ -79,6 +79,8 @@ namespace Fling
                     m_Out.RefusedNames = t_In.Var();
                     m_Out.Complete = true;
                     break;
+                case BlockType::Net:
+                    return Network(t_In);
                 default:
                     // From a newer build
                     ++m_Out.UnknownBlocks;
@@ -94,7 +96,8 @@ namespace Fling
                 {
                     return t_Each.Name < m_Out.Names.size();
                 };
-                return std::ranges::all_of(m_Out.Samples, IsValid) && std::ranges::all_of(m_Out.Gpu.Scopes, IsValid) &&
+                return std::ranges::all_of(m_Out.Samples, IsValid) && std::ranges::all_of(m_Out.Network, IsValid) &&
+                       std::ranges::all_of(m_Out.Gpu.Scopes, IsValid) &&
                        std::ranges::all_of(m_Out.Threads,
                                            [&](const ProfileCapture::ThreadData& t_Thread)
                                            { return std::ranges::all_of(t_Thread.Scopes, IsValid); });
@@ -153,6 +156,31 @@ namespace Fling
                     }
                     m_LastNs = std::max(m_LastNs, Each.EndNs());
                     (Kind == EventKind::GpuScope ? m_Out.Gpu : m_Out.Threads[Index]).Scopes.push_back(Each);
+                }
+                return t_In.Ok();
+            }
+
+            bool Network(Reader& t_In)
+            {
+                m_Out.HasNetwork = true;
+                const uint64 Count = t_In.Var();
+                int64 TimeNs = 0;
+                for (uint64 i = 0; i < Count && t_In.Ok(); ++i)
+                {
+                    ProfileNetEvent Each;
+                    Each.Kind = static_cast<ProfileNetKind>(t_In.Byte());
+                    Each.Link = static_cast<uint32>(t_In.Var());
+                    TimeNs += t_In.SignedVar();
+                    Each.TimeNs = TimeNs;
+                    Each.Name = static_cast<uint32>(std::min<uint64>(t_In.Var(), 0xFFFFFFFFu));
+                    Each.Packet = t_In.Var();
+                    Each.Size = static_cast<uint32>(t_In.Var());
+                    Each.Extra = t_In.Var();
+                    m_LastNs = std::max(m_LastNs, TimeNs);
+                    if (Each.Kind <= ProfileNetKind::State)
+                    {
+                        m_Out.Network.push_back(Each);
+                    }
                 }
                 return t_In.Ok();
             }
@@ -335,6 +363,7 @@ namespace Fling
                       [](const ThreadData& t_Thread) { return t_Thread.Name.empty() && t_Thread.Scopes.empty(); });
         LinkScopes(t_Out.Gpu);
         std::ranges::stable_sort(t_Out.Samples, {}, &Sample::TimeNs);
+        std::ranges::stable_sort(t_Out.Network, {}, &ProfileNetEvent::TimeNs);
         return true;
     }
 } // namespace Fling

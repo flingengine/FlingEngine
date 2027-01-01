@@ -32,6 +32,8 @@ namespace
         "  FlingProf summary <capture> [--json]      The numbers of a run. --json: for scripts and agents\n"
         "  FlingProf frame <capture> <N>             Every scope of frame N, on each thread and the GPU\n"
         "  FlingProf scope <capture> <name>          One scope over time\n"
+        "  FlingProf net <capture> [--json]          Bandwidth, latency and CPU time of the network, for a capture\n"
+        "                                            that was recorded with --profile-net\n"
         "  FlingProf diff <a>... --vs <b>... [--all] Compare two builds. Give 3 or more runs of each, so that\n"
         "                                            noise is not reported. --all: the rows with no change too\n"
         "  FlingProf check-order <capture>           Did the systems run in the declared order? 0: yes, 1: no\n"
@@ -155,6 +157,10 @@ namespace
                         static_cast<unsigned long long>(Each.Allocations),
                         static_cast<unsigned long long>(Each.Frees),
                         static_cast<unsigned long long>(Each.AllocatedBytes));
+        }
+        if (t_Capture.HasNetwork)
+        {
+            std::printf("\nThe capture has the network too: FlingProf net\n");
         }
 
         std::map<StringView, double> LastValues;
@@ -318,6 +324,168 @@ namespace
         return Success;
     }
 
+    double PerSecond(const uint64 t_Total, const ProfileNetStats& t_Net)
+    {
+        return t_Net.Seconds > 0.0 ? static_cast<double>(t_Total) / t_Net.Seconds : 0.0;
+    }
+
+    double Percent(const uint64 t_Part, const uint64 t_Whole)
+    {
+        return t_Whole == 0 ? 0.0 : 100.0 * static_cast<double>(t_Part) / static_cast<double>(t_Whole);
+    }
+
+    void PrintTraffic(const StringView t_What, const ProfileNetStats::Traffic& t_Traffic, const ProfileNetStats& t_Net)
+    {
+        const double Average = t_Traffic.Packets == 0
+                                   ? 0.0
+                                   : static_cast<double>(t_Traffic.Bytes) / static_cast<double>(t_Traffic.Packets);
+        std::printf("%-28s %10llu %10.1f %12llu %10.2f %10.1f\n",
+                    String(t_What).c_str(),
+                    static_cast<unsigned long long>(t_Traffic.Packets),
+                    PerSecond(t_Traffic.Packets, t_Net),
+                    static_cast<unsigned long long>(t_Traffic.Bytes),
+                    PerSecond(t_Traffic.Bytes, t_Net) / 1000.0,
+                    Average);
+    }
+
+    int Net(const ProfileCapture& t_Capture, const bool t_Json)
+    {
+        if (!t_Capture.HasNetwork)
+        {
+            std::fprintf(stderr, "The capture has no network events. Record it with --profile-net\n");
+            return CannotRun;
+        }
+        if (t_Json)
+        {
+            std::printf("%s", SummarizeNetwork(t_Capture).c_str());
+            return Success;
+        }
+        const ProfileNetStats Net = ProfileNetwork(t_Capture);
+        std::printf("%.2f s. 1 KB is 1000 bytes. Bytes count 28 for the IP and UDP headers of each packet\n\n",
+                    Net.Seconds);
+        std::printf("%-28s %10s %10s %12s %10s %10s\n", "traffic", "packets", "per s", "bytes", "KB/s", "bytes avg");
+        PrintTraffic("sent", Net.Sent, Net);
+        for (const auto& [Name, Traffic] : Net.SentByType)
+        {
+            PrintTraffic("  " + Name, Traffic, Net);
+        }
+        PrintTraffic("received", Net.Received, Net);
+        for (const auto& [Name, Traffic] : Net.ReceivedByType)
+        {
+            PrintTraffic("  " + Name, Traffic, Net);
+        }
+        for (const auto& [Reason, Traffic] : Net.Refused)
+        {
+            PrintTraffic("  not used: " + Reason, Traffic, Net);
+        }
+        std::printf("Peak of one second: sent %.2f KB/s, received %.2f KB/s\n",
+                    static_cast<double>(Net.PeakSentPerSecond) / 1000.0,
+                    static_cast<double>(Net.PeakReceivedPerSecond) / 1000.0);
+        std::printf("Packets lost: %llu of %llu (%.2f%%)\n",
+                    static_cast<unsigned long long>(Net.Lost),
+                    static_cast<unsigned long long>(Net.Lost + Net.Delivered),
+                    Net.LossPercent());
+
+        std::printf("\n%-28s %10s %10s %8s %10s %10s %10s\n",
+                    "what was sent",
+                    "packets",
+                    "KB/s",
+                    "share",
+                    "again",
+                    "lost",
+                    "read KB/s");
+        for (const ProfileNetStats::Stream& Each : Net.Streams)
+        {
+            std::printf("%-28s %10llu %10.2f %7.1f%% %9.1f%% %9.1f%% %10.2f\n",
+                        Each.Name.c_str(),
+                        static_cast<unsigned long long>(Each.Packets),
+                        PerSecond(Each.SentBits / 8, Net) / 1000.0,
+                        Percent(Each.SentBits / 8, Net.Sent.Bytes),
+                        Percent(Each.ResentBits, Each.SentBits),
+                        Percent(Each.LostBits, Each.SentBits),
+                        PerSecond(Each.ReceivedBits / 8, Net) / 1000.0);
+        }
+        for (const auto& [Name, Bytes] :
+             {std::pair{"(headers of Fling)", Net.FlingHeaders}, {"(headers of IP and UDP)", Net.UdpHeaders}})
+        {
+            std::printf("%-28s %10s %10.2f %7.1f%%\n",
+                        Name,
+                        "",
+                        PerSecond(Bytes, Net) / 1000.0,
+                        Percent(Bytes, Net.Sent.Bytes));
+        }
+
+        std::printf("\n");
+        PrintTimes("round trip", Net.RoundTrip);
+        PrintTimes("wait to send", Net.WaitToSend);
+        PrintTimes("wait to read", Net.WaitToRead);
+
+        std::printf("\n%-28s %10s %10s %10s %10s\n", "CPU time", "ms per s", "streams", "socket", "other");
+        for (const ProfileNetStats::ThreadCpu& Each : Net.Threads)
+        {
+            const auto Rate = [&Net](const int64 t_Ns)
+            {
+                return Net.Seconds > 0.0 ? Ms(t_Ns) / Net.Seconds : 0.0;
+            };
+            std::printf("%-28s %10.3f %10.3f %10.3f %10.3f\n",
+                        Each.Name.c_str(),
+                        Rate(Each.BusyNs),
+                        Rate(Each.StreamNs),
+                        Rate(Each.SocketNs),
+                        Rate(Each.BusyNs - Each.StreamNs - Each.SocketNs));
+        }
+
+        std::printf("\n%-12s %-9s %10s %10s %7s %9s %9s %12s %12s\n",
+                    "connection",
+                    "",
+                    "sent KB/s",
+                    "recv KB/s",
+                    "loss",
+                    "ping p50",
+                    "ping p95",
+                    "budget avg",
+                    "budget min");
+        constexpr size_t MaxLinks = 40;
+        for (size_t i = 0; i < std::min(Net.Links.size(), MaxLinks); ++i)
+        {
+            const ProfileNetStats::Link& Each = Net.Links[i];
+            std::printf("%-12u %-9s %10.2f %10.2f %6.1f%% %9.2f %9.2f %12.2f %12.2f\n",
+                        Each.Id,
+                        Each.IsIncoming ? "incoming" : "outgoing",
+                        PerSecond(Each.Sent.Bytes, Net) / 1000.0,
+                        PerSecond(Each.Received.Bytes, Net) / 1000.0,
+                        Each.LossPercent(),
+                        Each.RoundTrip.P50Ms,
+                        Each.RoundTrip.P95Ms,
+                        Each.AverageBudget / 1000.0,
+                        static_cast<double>(Each.LowestBudget) / 1000.0);
+        }
+        if (Net.Links.size() > MaxLinks)
+        {
+            std::printf("and %zu more: --json has them all\n", Net.Links.size() - MaxLinks);
+        }
+
+        std::printf(
+            "\n%10s %10s %10s %7s %9s %9s\n", "from ms", "sent KB/s", "recv KB/s", "lost", "ping p50", "ping p95");
+        for (size_t i = 0; i < Net.Timeline.size(); ++i)
+        {
+            const ProfileNetStats::Part& Part = Net.Timeline[i];
+            const double PartSeconds = Net.Seconds / static_cast<double>(Net.Timeline.size());
+            const auto Rate = [PartSeconds](const uint64 t_Bytes)
+            {
+                return PartSeconds > 0.0 ? static_cast<double>(t_Bytes) / PartSeconds / 1000.0 : 0.0;
+            };
+            std::printf("%10.1f %10.2f %10.2f %7llu %9.2f %9.2f\n",
+                        PartSeconds * 1000.0 * static_cast<double>(i),
+                        Rate(Part.SentBytes),
+                        Rate(Part.ReceivedBytes),
+                        static_cast<unsigned long long>(Part.Lost),
+                        Part.RoundTrip.P50Ms,
+                        Part.RoundTrip.P95Ms);
+        }
+        return Success;
+    }
+
     int Diff(const std::span<const StringView> t_Args)
     {
         std::vector<ProfileCapture> Sides[2];
@@ -359,6 +527,17 @@ namespace
                     std::printf("Warning: the runs do not have the same '%s'\n", String(Key).c_str());
                     break;
                 }
+            }
+        }
+
+        const bool HasNetwork = Sides[0].front().HasNetwork;
+        for (const std::vector<ProfileCapture>& Captures : Sides)
+        {
+            if (std::ranges::any_of(Captures,
+                                    [&](const ProfileCapture& t_Each) { return t_Each.HasNetwork != HasNetwork; }))
+            {
+                std::printf("Warning: only some of the runs recorded the network\n");
+                break;
             }
         }
 
@@ -465,6 +644,10 @@ namespace
         if (Command == "summary" && (t_Args.size() == 2 || bJson))
         {
             return Load(t_Args[1], Capture) ? Summary(Capture, bJson) : CannotRun;
+        }
+        if (Command == "net" && (t_Args.size() == 2 || bJson))
+        {
+            return Load(t_Args[1], Capture) ? Net(Capture, bJson) : CannotRun;
         }
         if (Command == "frame" && t_Args.size() == 3 && StringUtils::TryParseUint32(t_Args[2], Number))
         {

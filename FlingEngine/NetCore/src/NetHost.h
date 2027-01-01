@@ -7,6 +7,7 @@
 #include "NetConnection.h"
 #include "NetEndpoint.h"
 #include "NetPacket.h"
+#include "NetProfile.h"
 #include "NetSendBudget.h"
 #include "NetSettings.h"
 #include "NetTransport.h"
@@ -46,6 +47,8 @@ namespace Fling
         /** Nothing comes through: only the streams with NetStreamBudget::Always may write. */
         std::atomic<bool> IsBlocked{false};
         std::atomic<bool> IsRemoteGameAlive{true};
+        /** The number of the connection in a profile capture. */
+        const uint32 ProfileLink = NetProfile::NewLink();
 
         Mutex Lock;
         NetStats Stats FLING_GUARDED_BY(Lock);
@@ -153,7 +156,11 @@ namespace Fling
         void Push(NetCommand t_Command) { m_Commands.Push(std::move(t_Command)); }
 
         /** Ends Wait, after commands. */
-        void Wake() { m_Transport->Wake(); }
+        void Wake()
+        {
+            FLING_PROFILE_SCOPE("Net.SocketWake");
+            m_Transport->Wake();
+        }
 
         /** The tick thread is alive. */
         void OnGameSeen(const int64 t_NowNs) { m_GameSeenNs.store(t_NowNs, std::memory_order_relaxed); }
@@ -194,6 +201,8 @@ namespace Fling
             /** The server. A host can have several addresses, which are tried in turn until one answers. */
             std::vector<NetEndpoint> Candidates;
             uint32 Attempts = 0;
+            /** When the profiler gets its next NetProfile::OnState. */
+            int64 NextProfileNs = 0;
             NetEndpoint Remote;
             /**
              * The server: its own address that this client talks to, and so the one to answer from. The client leaves
@@ -337,6 +346,8 @@ namespace Fling
 
         /** The address of this machine that the datagram came to that is read now. */
         IpAddress m_ArrivedAt = IpAddress::Any();
+        /** What the profiler gets to know about the datagram that is read now. */
+        NetProfile::Arrival m_Arrival;
 
         NetSendWindow::Result m_AckResult;
         std::vector<uint8> m_ReceiveMemory;

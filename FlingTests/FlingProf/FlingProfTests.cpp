@@ -33,7 +33,7 @@ namespace
     {
     public:
         /** t_Events: in the order in which they ended, as the profiler writes them. */
-        CaptureFile(const StringView t_Name, const std::vector<Event>& t_Events)
+        CaptureFile(const StringView t_Name, const std::vector<Event>& t_Events, const bool t_HasNetwork = false)
             : m_Path(PathToUtf8(std::filesystem::temp_directory_path() / ("fling_" + String(t_Name) + ".flingprof")))
         {
             using namespace CaptureFormat;
@@ -83,6 +83,24 @@ namespace
                 }
             }
             Block(BlockType::Events, Events);
+
+            if (t_HasNetwork)
+            {
+                // 1172 bytes at 1000 ns, of which the stream has 1000
+                Writer Net;
+                Net.Var(2);
+                for (const auto& [Kind, Size] : {std::pair<uint32, uint32>{6, 8000}, {0, 1172}})
+                {
+                    Net.Byte(static_cast<uint8>(Kind));
+                    Net.Var(1);
+                    Net.SignedVar(Kind == 6 ? 1000 : 0);
+                    Net.Var(Inner);
+                    Net.Var(1);
+                    Net.Var(Size);
+                    Net.Var(0);
+                }
+                Block(BlockType::Net, Net);
+            }
 
             Writer End;
             End.Var(2000);
@@ -140,4 +158,24 @@ TEST_CASE("frame limits the indent of a scope with a damaged depth", "[FlingProf
     const String Output = FlingProf({"frame", Capture.Path(), "1"});
     REQUIRE_THAT(Output, ContainsSubstring("Test.Inner"));
     REQUIRE(Output.size() < 2000);
+}
+
+TEST_CASE("net shows the traffic, and says when the capture has none", "[FlingProf]")
+{
+    const CaptureFile Capture("prof_net", {{Frame, 0, 1000000, 0, 1}}, true);
+    const String Output = FlingProf({"net", Capture.Path()});
+    REQUIRE_THAT(Output, ContainsSubstring("1200"));
+    REQUIRE_THAT(Output, ContainsSubstring("Test.Inner"));
+    // 1000 of 1200 bytes, 172 and 28
+    REQUIRE_THAT(Output, ContainsSubstring("83.3%"));
+    REQUIRE_THAT(Output, ContainsSubstring("14.3%"));
+    REQUIRE_THAT(Output, ContainsSubstring("2.3%"));
+    REQUIRE_THAT(FlingProf({"net", Capture.Path(), "--json"}), ContainsSubstring("\"flingHeaderBytes\": 172"));
+    REQUIRE_THAT(FlingProf({"summary", Capture.Path()}), ContainsSubstring("FlingProf net"));
+
+    const CaptureFile Without("prof_no_net", {{Frame, 0, 1000000, 0, 1}});
+    const ProcessResult Result = RunProcess(FLING_TEST_FLINGPROF, {"net", Without.Path()});
+    REQUIRE_FALSE(Result.Succeeded());
+    REQUIRE_THAT(Result.Output, ContainsSubstring("--profile-net"));
+    REQUIRE_THAT(FlingProf({"diff", Capture.Path(), "--vs", Without.Path()}), ContainsSubstring("Warning: only some"));
 }

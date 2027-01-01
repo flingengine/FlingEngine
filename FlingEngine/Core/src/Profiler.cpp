@@ -45,10 +45,12 @@ namespace Fling
     namespace
     {
         constexpr uint32 TotalsBit = 1;
+        constexpr uint32 NetworkBit = 2;
+        constexpr uint32 SessionShift = 2;
 
         uint32 SessionOf(const uint32 t_Mode)
         {
-            return t_Mode >> 1;
+            return t_Mode >> SessionShift;
         }
 
         // ---------------------------------------------------------------- names
@@ -348,7 +350,7 @@ namespace Fling
         class CaptureWriter final : public Runnable
         {
         public:
-            CaptureWriter(String t_Path, std::ofstream t_File, const uint32 t_Session)
+            CaptureWriter(String t_Path, std::ofstream t_File, const uint32 t_Session, const bool t_RecordNetwork)
                 : m_Path(std::move(t_Path)),
                   m_File(std::move(t_File)),
                   m_Session(t_Session),
@@ -358,6 +360,13 @@ namespace Fling
                 m_Out.Fixed32(CaptureFormat::Version);
                 m_File.write(m_Out.Bytes().data(), static_cast<std::streamsize>(m_Out.Bytes().size()));
                 WriteFacts();
+                if (t_RecordNetwork)
+                {
+                    // So that the loader can tell a run with no traffic from one that did not record it
+                    m_Out.Clear();
+                    m_Out.Var(0);
+                    WriteBlock(CaptureFormat::BlockType::Net);
+                }
             }
 
             void Stop() override
@@ -407,13 +416,26 @@ namespace Fling
                 }
                 const RecordedEvent* Ring = t_Track.Ring.load(std::memory_order_acquire);
                 m_Events.Clear();
+                m_Network.Clear();
                 uint64 Count = 0;
+                uint64 NetworkCount = 0;
                 int64 PreviousNs = m_StartNs;
+                int64 PreviousNetworkNs = m_StartNs;
                 for (uint64 i = Tail; i != Head; ++i)
                 {
                     const RecordedEvent& Each = Ring[i % RingSize];
                     // A thread that was late: the event is of the capture before
-                    if (Each.Session == m_Session)
+                    if (Each.Session != m_Session)
+                    {
+                        continue;
+                    }
+                    if (Each.Kind == CaptureFormat::EventKind::Network)
+                    {
+                        WriteNetworkEvent(Each, PreviousNetworkNs);
+                        PreviousNetworkNs = Each.StartNs;
+                        ++NetworkCount;
+                    }
+                    else
                     {
                         if (!m_Seen[t_Track.Index])
                         {
@@ -428,16 +450,37 @@ namespace Fling
                     }
                 }
                 t_Track.Tail.store(Head, std::memory_order_release);
-                if (Count == 0)
+                if (Count + NetworkCount == 0)
                 {
                     return;
                 }
                 // After the events were taken, so every id in them has its name in the file
                 WriteNewNames();
-                m_Out.Clear();
-                m_Out.Var(t_Track.Index);
-                m_Out.Var(Count);
-                WriteBlock(CaptureFormat::BlockType::Events, m_Events.Bytes());
+                if (Count > 0)
+                {
+                    m_Out.Clear();
+                    m_Out.Var(t_Track.Index);
+                    m_Out.Var(Count);
+                    WriteBlock(CaptureFormat::BlockType::Events, m_Events.Bytes());
+                }
+                if (NetworkCount > 0)
+                {
+                    m_Out.Clear();
+                    m_Out.Var(NetworkCount);
+                    WriteBlock(CaptureFormat::BlockType::Net, m_Network.Bytes());
+                }
+            }
+
+            /** RecordNetwork says which value is where. */
+            void WriteNetworkEvent(const RecordedEvent& t_Event, const int64 t_PreviousNs)
+            {
+                m_Network.Byte(static_cast<uint8>(t_Event.Depth));
+                m_Network.Var(t_Event.Allocations);
+                m_Network.SignedVar(t_Event.StartNs - t_PreviousNs);
+                m_Network.Var(t_Event.Name);
+                m_Network.Var(t_Event.Number);
+                m_Network.Var(t_Event.Frees);
+                m_Network.Var(t_Event.AllocatedBytes);
             }
 
             void WriteEvent(const RecordedEvent& t_Event, const int64 t_PreviousNs)
@@ -593,6 +636,7 @@ namespace Fling
             std::vector<bool> m_Seen;
             CaptureFormat::Writer m_Out;
             CaptureFormat::Writer m_Events;
+            CaptureFormat::Writer m_Network;
             String m_Error;
         };
 
@@ -603,6 +647,7 @@ namespace Fling
             std::shared_ptr<Thread> WriterThread FLING_GUARDED_BY(Lock);
             uint32 LastSession FLING_GUARDED_BY(Lock) = 0;
             uint32 DefaultNames FLING_GUARDED_BY(Lock) = 0;
+            bool RecordNetwork FLING_GUARDED_BY(Lock) = false;
         };
 
         CaptureControl& Control()
@@ -675,7 +720,7 @@ namespace Fling
 
         SetBuildFacts();
         const uint32 Session = ++C.LastSession;
-        C.Writer = std::make_shared<CaptureWriter>(Path, std::move(File), Session);
+        C.Writer = std::make_shared<CaptureWriter>(Path, std::move(File), Session, C.RecordNetwork);
         C.WriterThread = Thread::Create(C.Writer, {.Name = "Profiler"});
         if (!C.WriterThread)
         {
@@ -684,7 +729,8 @@ namespace Fling
             return {};
         }
         // The capture bits are 0 here. Not a store: SetTotalsEnabled can change its bit at the same time
-        Detail::g_ProfilerMode.fetch_or(Session << 1, std::memory_order_acq_rel);
+        Detail::g_ProfilerMode.fetch_or((Session << SessionShift) | (C.RecordNetwork ? NetworkBit : 0),
+                                        std::memory_order_acq_rel);
         Log(true, "Profile capture started: " + Path);
         return Path;
     }
@@ -704,6 +750,13 @@ namespace Fling
     bool Profiler::IsCapturing()
     {
         return ProfilerBackend::IsCapturing();
+    }
+
+    void Profiler::SetRecordNetwork(const bool t_On)
+    {
+        CaptureControl& C = Control();
+        const ScopedLock Lock(C.Lock);
+        C.RecordNetwork = t_On;
     }
 
     // -------------------------------------------------------------------- scopes and counters
@@ -839,6 +892,24 @@ namespace Fling
             Sample.Value = t_Value;
             Sample.Kind = CaptureFormat::EventKind::Counter;
             Record(t_NameId, Sample);
+        }
+
+        void RecordNetwork(const ProfileNetEvent t_Event)
+        {
+            if (!IsRecordingNetwork())
+            {
+                return;
+            }
+            // In the values of a scope, so that the events of a scope are not larger for it
+            RecordedEvent Net{};
+            Net.StartNs = t_Event.TimeNs != 0 ? t_Event.TimeNs : PlatformTime::SteadyNanoseconds();
+            Net.Number = t_Event.Packet;
+            Net.AllocatedBytes = t_Event.Extra;
+            Net.Allocations = t_Event.Link;
+            Net.Frees = t_Event.Size;
+            Net.Depth = static_cast<uint16>(t_Event.Kind);
+            Net.Kind = CaptureFormat::EventKind::Network;
+            Record(t_Event.Name, Net);
         }
 
         void RecordGpuScope(const uint32 t_NameId,

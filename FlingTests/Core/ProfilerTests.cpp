@@ -607,6 +607,203 @@ TEST_CASE("diff reports a change, and not the noise between runs of one build", 
     REQUIRE(ChangeOf({Base[1]}, {Slow[1]}) == ProfileChange::Unknown);
 }
 
+TEST_CASE("A capture records the network only when it is asked to", "[Profiler][ProfilerNetwork]")
+{
+    const uint32 Payload = ProfilerBackend::RegisterName("ProfilerTest.Payload");
+    const auto RecordTwo = [Payload]()
+    {
+        const std::shared_ptr<Thread> Other =
+            Thread::Create({.Name = "Net test"},
+                           [Payload]()
+                           {
+                               FLING_PROFILE_SCOPE("ProfilerTest.InBetween");
+                               ProfilerBackend::RecordNetwork({.Packet = 1ull << 40,
+                                                               .Extra = 7,
+                                                               .Size = 1200,
+                                                               .Link = 3,
+                                                               .Name = Payload,
+                                                               .Kind = ProfileNetKind::Sent});
+                           });
+        Other->Join();
+        ProfilerBackend::RecordNetwork({.TimeNs = PlatformTime::SteadyNanoseconds() - 1000,
+                                        .Packet = 5,
+                                        .Name = Payload,
+                                        .Kind = ProfileNetKind::Received});
+    };
+
+    const TempCapture Without("net_without");
+    const ProfileCapture No = Record(Without, RecordTwo);
+    CHECK_FALSE(No.HasNetwork);
+    CHECK(No.Network.empty());
+    CHECK(No.Find("ProfilerTest.InBetween").size() == 1);
+    CHECK_THAT(SummarizeCapture(No), !ContainsSubstring("\"network\""));
+
+    Profiler::SetRecordNetwork(true);
+    const TempCapture With("net_with");
+    const ProfileCapture Yes = Record(With,
+                                      [&]()
+                                      {
+                                          CHECK(ProfilerBackend::IsRecordingNetwork());
+                                          // It is for the next capture
+                                          Profiler::SetRecordNetwork(false);
+                                          CHECK(ProfilerBackend::IsRecordingNetwork());
+                                          RecordTwo();
+                                      });
+    CHECK_FALSE(ProfilerBackend::IsRecordingNetwork());
+    REQUIRE(Yes.HasNetwork);
+    REQUIRE(Yes.Network.size() == 2);
+    CHECK(Yes.Find("ProfilerTest.InBetween").size() == 1);
+    const ProfileNetEvent& Sent = Yes.Network[Yes.Network[0].Kind == ProfileNetKind::Sent ? 0 : 1];
+    CHECK(Sent.Packet == 1ull << 40);
+    CHECK(Sent.Extra == 7);
+    CHECK(Sent.Size == 1200);
+    CHECK(Sent.Link == 3);
+    CHECK(Yes.Names[Sent.Name] == "ProfilerTest.Payload");
+    CHECK(Sent.TimeNs >= 0);
+    CHECK(Yes.DurationNs >= Sent.TimeNs);
+
+    // A run with no traffic is not the same as one that did not record it
+    Profiler::SetRecordNetwork(true);
+    const TempCapture Quiet("net_quiet");
+    const ProfileCapture None = Record(Quiet, []() {});
+    Profiler::SetRecordNetwork(false);
+    CHECK(None.HasNetwork);
+    CHECK(None.Network.empty());
+    CHECK(ProfileNetwork(None).Sent.Packets == 0);
+}
+
+TEST_CASE("The numbers of the network are exact", "[Profiler][ProfilerNetwork]")
+{
+    constexpr int64 Ms = 1'000'000;
+    FakeCapture Fake;
+    Fake.Data.HasNetwork = true;
+    Fake.Data.DurationNs = 2000 * Ms;
+    const auto Add = [&Fake](const ProfileNetKind t_Kind,
+                             const int64 t_TimeNs,
+                             const uint64 t_Packet,
+                             const uint32 t_Size,
+                             const StringView t_Name,
+                             const uint64 t_Extra = 0)
+    {
+        Fake.Data.Network.push_back({t_TimeNs, t_Packet, t_Extra, t_Size, 1, Fake.Name(t_Name), t_Kind});
+    };
+    using Kind = ProfileNetKind;
+    Add(Kind::State, 0, 2 * Ms, 32'000, "Outgoing", 40 * Ms);
+    // Two streams in packet 1, which leaves 3 ms after the first of them wrote
+    Add(Kind::StreamWritten, 10 * Ms, 1, 800, "Messages");
+    Add(Kind::StreamWritten, 11 * Ms, 1, 1600, "Bulk");
+    Add(Kind::Sent, 13 * Ms, 1, 340, "Payload");
+    // Packet 2 has half of it again, and is lost
+    Add(Kind::StreamWritten, 20 * Ms, 2, 800, "Messages", 400);
+    Add(Kind::Sent, 21 * Ms, 2, 140, "Payload");
+    Add(Kind::Sent, 1500 * Ms, 0, 28, "Heartbeat");
+    Add(Kind::Delivered, 60 * Ms, 1, 0, "Payload");
+    Add(Kind::RoundTrip, 60 * Ms, 0, 0, "Payload", 47 * Ms);
+    Add(Kind::Lost, 90 * Ms, 2, 0, "Payload");
+    // Packet 1 of the other side is not packet 1 of this one
+    Add(Kind::Received, 100 * Ms, 1, 72, "Payload");
+    Add(Kind::StreamRead, 108 * Ms, 1, 80, "Messages");
+    Add(Kind::StreamRead, 109 * Ms, 1, 80, "Bulk");
+    Add(Kind::Received, 110 * Ms, 0, 72, "Payload");
+    Add(Kind::Refused, 110 * Ms, 0, 72, "Duplicate");
+    Add(Kind::State, 1000 * Ms, 2 * Ms, 16'000, "Outgoing", 50 * Ms);
+    const uint32 Pump = Fake.Scope("NetHost.Pump", 0, 10 * Ms);
+    Fake.Scope("Net.SocketSend", 0, 4 * Ms, Pump);
+    Fake.Scope("Net.Write Messages", 12 * Ms, 2 * Ms);
+    Fake.Scope("Physics.Step", 20 * Ms, 100 * Ms);
+
+    const ProfileNetStats Net = ProfileNetwork(Fake.Data);
+    CHECK(Net.Seconds == 2.0);
+    CHECK(Net.Sent.Packets == 3);
+    CHECK(Net.Sent.Bytes == 340 + 140 + 28 + 3 * 28);
+    CHECK(Net.SentByType.at("Heartbeat").Bytes == 56);
+    CHECK(Net.Received.Bytes == 200);
+    CHECK(Net.Refused.at("Duplicate").Packets == 1);
+    // Packets 1 and 2 are in one second, and the heartbeat is not
+    CHECK(Net.PeakSentPerSecond == 340 + 140 + 2 * 28);
+    CHECK(Net.UdpHeaders == 84);
+    CHECK(Net.FlingHeaders == 40 + 40 + 28);
+    CHECK(Net.Delivered == 1);
+    CHECK(Net.Lost == 1);
+    CHECK(Net.LossPercent() == 50.0);
+    CHECK(Net.RoundTrip.P50Ms == 47.0);
+    REQUIRE(Net.WaitToSend.Count == 2);
+    CHECK(Net.WaitToSend.MaxMs == 3.0);
+    REQUIRE(Net.WaitToRead.Count == 1);
+    CHECK(Net.WaitToRead.MaxMs == 8.0);
+
+    REQUIRE(Net.Streams.size() == 2);
+    const ProfileNetStats::Stream& Messages = Net.Streams[Net.Streams[0].Name == "Messages" ? 0 : 1];
+    const ProfileNetStats::Stream& Bulk = Net.Streams[Net.Streams[0].Name == "Messages" ? 1 : 0];
+    CHECK(Messages.SentBits == 1600);
+    CHECK(Messages.ResentBits == 400);
+    CHECK(Messages.LostBits == 800);
+    CHECK(Messages.ReceivedBits == 80);
+    CHECK(Messages.Packets == 2);
+    CHECK(Bulk.SentBits == 1600);
+    CHECK(Bulk.LostBits == 0);
+
+    REQUIRE(Net.Links.size() == 1);
+    CHECK(Net.Links[0].Id == 1);
+    CHECK_FALSE(Net.Links[0].IsIncoming);
+    CHECK(Net.Links[0].AverageBudget == 24'000.0);
+    CHECK(Net.Links[0].LowestBudget == 16'000);
+    REQUIRE(Net.Threads.size() == 1);
+    CHECK(Net.Threads[0].BusyNs == 12 * Ms);
+    CHECK(Net.Threads[0].SocketNs == 4 * Ms);
+    CHECK(Net.Threads[0].StreamNs == 2 * Ms);
+    REQUIRE(Net.Timeline.size() == ProfileNetStats::Parts);
+    CHECK(Net.Timeline[0].SentBytes == Net.PeakSentPerSecond);
+    CHECK(Net.Timeline[0].Lost == 1);
+    CHECK(Net.Timeline[15].SentBytes == 56);
+
+    CHECK_THAT(SummarizeCapture(Fake.Data), ContainsSubstring("\"network\""));
+    CHECK_THAT(SummarizeNetwork(Fake.Data), ContainsSubstring("\"resentBytes\": 50"));
+    CHECK_THAT(ExportPerfetto(Fake.Data), ContainsSubstring("Net KB/s"));
+
+    // diff sees that a build sends more
+    const auto Runs = [&Fake](const uint32 t_Extra)
+    {
+        std::vector<ProfileCapture> Result;
+        for (uint32 i = 0; i < MinDiffRuns; ++i)
+        {
+            Result.push_back(Fake.Data);
+            Result.back().Network[3].Size += 1000 * t_Extra + i;
+        }
+        return Result;
+    };
+    bool HasRow = false;
+    for (const ProfileDiffRow& Row : DiffProfiles(Runs(0), Runs(1)))
+    {
+        if (Row.Metric == "Net sent")
+        {
+            HasRow = true;
+            CHECK(Row.Unit == "KB/s");
+            CHECK(Row.Change == ProfileChange::Slower);
+        }
+    }
+    CHECK(HasRow);
+}
+
+TEST_CASE("A loader skips a kind of network event that it does not know", "[Profiler][ProfilerNetwork]")
+{
+    const uint32 Name = ProfilerBackend::RegisterName("ProfilerTest.Net");
+    Profiler::SetRecordNetwork(true);
+    const TempCapture File("net_kinds");
+    Record(File,
+           [Name]()
+           {
+               ProfilerBackend::RecordNetwork({.Size = 1, .Name = Name, .Kind = static_cast<ProfileNetKind>(200)});
+               ProfilerBackend::RecordNetwork({.Size = 2, .Name = Name});
+           });
+    Profiler::SetRecordNetwork(false);
+    ProfileCapture Capture;
+    String Error;
+    REQUIRE(ProfileCapture::Load(File.Path(), Capture, Error));
+    REQUIRE(Capture.Network.size() == 1);
+    CHECK(Capture.Network[0].Size == 2);
+}
+
 TEST_CASE("The worst frames with one duration are listed in file order", "[Profiler]")
 {
     FakeCapture Fake;

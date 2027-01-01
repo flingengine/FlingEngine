@@ -120,6 +120,7 @@ namespace Fling
             t_Out.Bits(Size, m_SizeBits);
             t_Out.Bits(Block, IndexBits);
             t_Out.Bytes(std::span(Payload).subspan(std::size_t{Block} * BlockBytes, Bytes));
+            m_ResentBits += m_Window[Place].WasSent() ? IdBits + m_SizeBits + IndexBits + Bytes * 8 : 0;
             m_Window[Place].OnSent(t_Info.Packet, t_Info.NowNs);
             Sent.push_back({m_OutgoingId, Block});
         }

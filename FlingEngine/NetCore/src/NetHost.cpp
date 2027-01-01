@@ -43,6 +43,9 @@ namespace Fling
 
         constexpr int64 ChallengeStepNs = 100 * NsPerMs;
 
+        /** The time between two samples of the state of a connection, for the profiler. */
+        constexpr int64 ProfileStepNs = 100 * NsPerMs;
+
         constexpr std::size_t ReceiveBatch = 32;
         /** So that a flood cannot keep the net thread from sending. */
         constexpr std::size_t MaxBatchesPerPump = 64;
@@ -118,6 +121,7 @@ namespace Fling
 
     void NetHost::Pump()
     {
+        FLING_PROFILE_SCOPE("NetHost.Pump");
         const int64 CommandNs = PlatformTime::NowNanoseconds();
         m_Commands.Drain([this, CommandNs](NetCommand& t_Command) { TakeCommand(t_Command, CommandNs); });
         // Before the timers, so that after a stop of this thread the packets that wait count first
@@ -253,12 +257,19 @@ namespace Fling
                 Batch[Index].Bytes = std::span(m_ReceiveMemory).subspan(Index * MaxPacketBytes, MaxPacketBytes);
             }
             SocketResult Result = SocketResult::Ok;
-            const uint32 Received = m_Transport->Receive(Batch, Result);
+            uint32 Received = 0;
+            {
+                FLING_PROFILE_SCOPE("Net.SocketReceive");
+                Received = m_Transport->Receive(Batch, Result);
+            }
             const int64 Now = PlatformTime::NowNanoseconds();
             for (const Datagram& Item : std::span(Batch).first(Received))
             {
                 m_ArrivedAt = Item.Local;
+                m_Arrival = NetProfile::OnDatagram();
                 OnDatagram(Item.Remote, Item.Bytes, Now);
+                NetProfile::OnReceived(
+                    m_Arrival, static_cast<NetPacketType>(Item.Bytes.empty() ? 0 : Item.Bytes[0]), Item.Bytes.size());
             }
             if (Received == 0)
             {
@@ -647,22 +658,28 @@ namespace Fling
         const std::optional<NetPacketHeader> Header = NetPacketHeader::Read(t_Bytes);
         if (!Header.has_value())
         {
+            m_Arrival.RefusedFor = "Malformed";
             return;
         }
         const auto Found = m_ById.find(Header->ConnectionId);
         if (Found == m_ById.end())
         {
+            m_Arrival.RefusedFor = "UnknownConnection";
             EndCancelled(t_From, Header->ConnectionId, t_NowNs);
             return;
         }
         Peer& Item = *Found->second;
+        m_Arrival.Link = Item.Shared->ProfileLink;
         const std::optional<uint64> Sequence = Item.Received.Check(Header->Sequence);
         if (!Sequence.has_value())
         {
+            m_Arrival.RefusedFor = "Duplicate";
             return;
         }
+        m_Arrival.Sequence = *Sequence;
         if (Item.Remote != t_From)
         {
+            m_Arrival.RefusedFor = "OtherAddress";
             // Maybe the client has a new address. It must show that it gets what is sent there
             if (Item.IsIncoming && t_NowNs >= Item.NextChallengeNs)
             {
@@ -678,6 +695,7 @@ namespace Fling
                                                                          : Data.size() <= MaxPacketDataBytes;
         if (!IsSizeGood || !Item.Sent.ReadAcks(*Header, t_NowNs, m_AckResult))
         {
+            m_Arrival.RefusedFor = "BadData";
             Close(Item, NetDisconnectReason::BadData, {}, true, t_NowNs);
             return;
         }
@@ -736,6 +754,7 @@ namespace Fling
             else
             {
                 // The tick thread hangs. With no ack, the other side sees a loss, which is true
+                m_Arrival.RefusedFor = "GameHangs";
                 return;
             }
             std::ranges::copy(t_Bytes, Buffer->Bytes.begin());
@@ -806,6 +825,7 @@ namespace Fling
         t_Peer.DeliveredPackets += m_AckResult.DeliveredCount;
         t_Peer.LostPackets += m_AckResult.LostCount;
         t_Peer.Budget.OnAcks(m_AckResult, t_Peer.Ping, t_NowNs);
+        NetProfile::OnAcks(t_Peer.Shared->ProfileLink, m_AckResult);
 
         NetNotice Notice;
         Notice.Handle = t_Peer.Handle;
@@ -845,10 +865,16 @@ namespace Fling
 
         const Datagram Item{t_Peer.Remote, t_Packet, t_Peer.Local};
         SocketResult Result = SocketResult::Ok;
-        if (m_Transport->Send({&Item, 1}, Result) == 0 && Result == SocketResult::WouldBlock)
+        uint32 SentCount = 0;
+        {
+            FLING_PROFILE_SCOPE("Net.SocketSend");
+            SentCount = m_Transport->Send({&Item, 1}, Result);
+        }
+        if (SentCount == 0 && Result == SocketResult::WouldBlock)
         {
             return false;
         }
+        NetProfile::OnSent(t_Peer.Shared->ProfileLink, t_Type, t_Id, t_Packet.size());
         // After any other error it counts as sent, and is found to be lost like every other packet
         t_Peer.Sent.Add(t_Id, t_Packet.size(), t_NowNs);
         t_Peer.Received.OnAcksSent();
@@ -867,7 +893,11 @@ namespace Fling
         std::ranges::copy(t_Bytes, Copy.begin());
         const Datagram Item{t_To, std::span(Copy).first(t_Bytes.size()), t_From};
         SocketResult Result = SocketResult::Ok;
-        m_Transport->Send({&Item, 1}, Result);
+        FLING_PROFILE_SCOPE("Net.SocketSend");
+        if (m_Transport->Send({&Item, 1}, Result) > 0)
+        {
+            NetProfile::OnSent(0, static_cast<NetPacketType>(t_Bytes.empty() ? 0 : t_Bytes[0]), 0, t_Bytes.size());
+        }
     }
 
     void NetHost::SendQueued(Peer& t_Peer, const int64 t_NowNs)
@@ -962,6 +992,12 @@ namespace Fling
         const int64 NewCredit = Math::Clamp(Credit + t_Peer.Budget.Earn(t_NowNs), -Burst, Burst);
         Shared.CreditBytes.fetch_add(Math::Max<int64>(NewCredit - Credit, 0), std::memory_order_relaxed);
         Shared.ReserveBytes.store(t_Peer.Budget.BurstBytes() / 2, std::memory_order_relaxed);
+        if (t_NowNs >= t_Peer.NextProfileNs)
+        {
+            t_Peer.NextProfileNs = t_NowNs + ProfileStepNs;
+            NetProfile::OnState(
+                t_Peer.Shared->ProfileLink, t_Peer.IsIncoming, t_Peer.Ping, t_Peer.Budget.BytesPerSecond());
+        }
         UpdateStats(t_Peer, t_NowNs);
     }
 

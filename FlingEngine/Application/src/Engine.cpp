@@ -641,6 +641,7 @@ namespace Fling
 
 #if WITH_PROFILER
         ProfilerBackend::SetTotalsEnabled(m_Options.Profile);
+        Profiler::SetRecordNetwork(m_Options.ProfileNet);
         ProfilerBackend::SetMetadata("seed", std::to_string(m_Seed));
         ProfilerBackend::SetMetadata("settings", m_Settings.Describe());
         ProfilerBackend::SetMetadata("render", RenderName());

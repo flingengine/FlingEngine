@@ -69,6 +69,13 @@ TEST_CASE("Launch Options", "[Launch Options]")
         REQUIRE(Options.ProfileLastFrame == 200);
 
         REQUIRE_FALSE(ParseLaunchArgs({"--profile-frames", "100:200"}, Options, Error));
+
+        REQUIRE_FALSE(Options.ProfileNet);
+        REQUIRE(ParseLaunchArgs({"--profile-capture", "a.flingprof", "--profile-net"}, Options, Error));
+        REQUIRE(Options.ProfileNet);
+        // Alone too, for the captures of the profile key
+        REQUIRE(ParseLaunchArgs({"--profile-net"}, Options, Error));
+        REQUIRE(Options.ProfileNet);
         for (const char* const Bad : {"100", "0:5", "5:4", "a:b", ":", "5:"})
         {
             REQUIRE_FALSE(
@@ -77,6 +84,7 @@ TEST_CASE("Launch Options", "[Launch Options]")
         REQUIRE_FALSE(ParseLaunchArgs({"--profile-capture"}, Options, Error));
 #else
         REQUIRE_FALSE(ParseLaunchArgs({"--profile-capture", "a.flingprof"}, Options, Error));
+        REQUIRE_FALSE(ParseLaunchArgs({"--profile-net"}, Options, Error));
 #endif
     }
 
