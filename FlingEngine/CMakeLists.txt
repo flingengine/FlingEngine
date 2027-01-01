@@ -8,9 +8,10 @@ if( FLING_WITH_NETWORKING OR NOT DEFINE_SHIPPING )
 endif()
 
 add_subdirectory( Resources )
+add_subdirectory( AudioCore )
 add_subdirectory( Engine )
 add_subdirectory( Physics )
-add_subdirectory( Audio )
+add_subdirectory( AudioGame )
 
 # Remote control of a running game, and the fling command line tool (Skills/remote-control.md).
 # Before the modules that register commands with it. Not in shipping builds.

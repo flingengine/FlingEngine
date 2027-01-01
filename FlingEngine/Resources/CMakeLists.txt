@@ -8,6 +8,4 @@ fling_add_module(Resources
 		FlingExt::inih	# FlingConfig.h exposes INIReader
 	PRIVATE_LIBS
 		FlingExt::json	# Json.h hides nlohmann behind a pimpl
-		FlingExt::dr_libs	# AudioDecoders.cpp: WAV and MP3
-		FlingExt::stb	# AudioDecoders.cpp: Ogg Vorbis
 )

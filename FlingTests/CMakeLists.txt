@@ -55,9 +55,6 @@ endfunction()
 fling_add_module_tests( Core )
 target_compile_definitions( CoreTests PRIVATE "FLING_TEST_CMAKE=\"${CMAKE_COMMAND}\"" )
 fling_add_module_tests( Resources )
-target_compile_definitions( ResourcesTests PRIVATE
-	"FLING_TEST_RESOURCES_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/Resources/Data\""
-)
 fling_add_module_tests( Engine )
 
 if( TARGET NetCore )
@@ -158,9 +155,13 @@ fling_add_shader_binding_check( WrongStruct )
 fling_add_shader_binding_check( TextureForBuffer )
 fling_add_shader_binding_check( BufferForTexture )
 fling_add_module_tests( Physics Fling::DefaultPhysicsProvider )
-fling_add_module_tests( Audio )
-# The tests also use the private device interface, to put fake devices in place of the real ones
-target_include_directories( AudioTests PRIVATE "${FLING_ROOT_DIR}/FlingEngine/Audio/src" )
+fling_add_module_tests( AudioCore )
+# The tests also use the private headers: the mixer, and the device interface, to put fake devices in place of the real ones
+target_include_directories( AudioCoreTests PRIVATE "${FLING_ROOT_DIR}/FlingEngine/AudioCore/src" )
+target_compile_definitions( AudioCoreTests PRIVATE
+	"FLING_TEST_AUDIO_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/AudioCore/Data\""
+)
+fling_add_module_tests( AudioGame )
 fling_add_module_tests( Application )
 if( WITH_EDITOR_FLAG )
 	# The editor panels with ImGui input, no window and no renderer
@@ -232,9 +233,12 @@ add_test( NAME "Physics: providers are found"
 fling_add_isolation_test( ApplicationCannotSeeJolt   Fling::Application "Jolt/Jolt.h"              HIDDEN )
 fling_add_isolation_test( ApplicationCannotSeeBullet Fling::Application "btBulletDynamicsCommon.h" HIDDEN )
 fling_add_isolation_test( GraphicsHeaders          Fling::Graphics  "VulkanApp.h"       VISIBLE )
-fling_add_isolation_test( AudioHeaders             Fling::Audio     "AudioEngine.h"     VISIBLE )
-fling_add_isolation_test( AudioCannotSeeGraphics   Fling::Audio     "VulkanApp.h"       HIDDEN )
-fling_add_isolation_test( AudioHidesDrLibs         Fling::Audio     "dr_wav.h"          HIDDEN )
+fling_add_isolation_test( AudioCoreHeaders         Fling::AudioCore "AudioEngine.h"     VISIBLE )
+fling_add_isolation_test( AudioCoreCannotSeeEngine Fling::AudioCore "World.h"           HIDDEN )
+fling_add_isolation_test( AudioCoreHidesMixer      Fling::AudioCore "AudioMixer.h"      HIDDEN )
+fling_add_isolation_test( AudioCoreHidesDrLibs     Fling::AudioCore "dr_wav.h"          HIDDEN )
+fling_add_isolation_test( AudioGameHeaders         Fling::AudioGame "AudioComponents.h" VISIBLE )
+fling_add_isolation_test( AudioGameCannotSeeGraphics Fling::AudioGame "VulkanApp.h"     HIDDEN )
 fling_add_isolation_test( EngineCannotSeeAudio     Fling::Engine    "AudioEngine.h"     HIDDEN )
 fling_add_isolation_test( GraphicsCannotSeeAudio   Fling::Graphics  "AudioEngine.h"     HIDDEN )
 fling_add_isolation_test( ShaderReflectHeaders     Fling::ShaderReflect "ShaderReflect.h" VISIBLE )

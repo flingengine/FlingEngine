@@ -21,7 +21,7 @@
 #include "Profiler.h"
 #include "Profiling/ProfilerBackend.h"
 #include "Random.h"
-#include "RegisterAudio.h"
+#include "RegisterAudioGame.h"
 #include "RegisterGraphics.h"
 #include "Screenshot.h"
 #include "Strings/String.h"
@@ -433,7 +433,7 @@ namespace Fling
         RegisterEngine(m_World->GetModules());
         RegisterGraphics(m_World->GetModules());
         RegisterPhysics(m_World->GetModules());
-        RegisterAudio(m_World->GetModules());
+        RegisterAudioGame(m_World->GetModules());
 
         // The game can bring its own physics provider. If it does not, use the one
         // that this build compiled (FLING_PHYSICS_PROVIDER).
@@ -1015,7 +1015,7 @@ namespace Fling
             // The audio thread did not start. Nobody hears this, but the sounds end when they must
             Frames = static_cast<uint64>(Math::Clamp(t_DeltaTime, 0.0f, 0.5f) * static_cast<float>(Rate));
         }
-        m_AudioSamples.resize(static_cast<size_t>(Frames) * AudioMixer::OutputChannels);
+        m_AudioSamples.resize(static_cast<size_t>(Frames) * AudioOutputChannels);
         m_Audio.RenderOffline(m_AudioSamples);
         if (m_DumpAudioFile.IsOpen())
         {
