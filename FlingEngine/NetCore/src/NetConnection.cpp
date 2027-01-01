@@ -100,5 +100,9 @@ namespace Fling
         {
             ReportPacket(m_Filled.front().Id, false);
         }
+        for (const StreamSlot& Slot : m_Streams)
+        {
+            Slot.Stream->OnEnded();
+        }
     }
 } // namespace Fling

@@ -64,6 +64,7 @@ struct Datagram
 {
     NetEndpoint Remote;
     std::span<uint8> Bytes;
+    IpAddress Local = IpAddress::Any();     // The address of this machine that it came to, or that it goes out from
 };
 
 /** A UDP socket that never blocks. Move only. The destructor closes it. */
@@ -91,7 +92,10 @@ public:
 - One dual-stack IPv6 socket serves both families. If the OS has no IPv6, it is an IPv4 socket.
 - Differences that the `.cpp` files hide: `WSAStartup`, error codes, and on Windows `SIO_UDP_CONNRESET`. Without
   that last one, a client that closes makes the server's next receive fail.
-- "Don't fragment" is set. A datagram that is too big fails with `TooBig`, so we see it.
+- "Don't fragment" is set. A datagram that is too big for the network of this machine fails with `TooBig`, so we see it. On Linux this
+  is `IP_PMTUDISC_PROBE`, which does not believe the messages about a smaller limit on the way: anyone can send a false one.
+- A machine can have several addresses, and a server listens on all of them. An answer from another one than the client asked is
+  dropped by the client or its router. So each datagram says its local address (`IP_PKTINFO`), and a server answers from that one.
 - `HostResolver` turns a name into endpoints. The OS call blocks, so it runs on its own short thread, and the
   result comes back through a queue. The OS cannot stop a lookup, so the destructor of `HostResolver` waits for the ones
   that still run: up to some seconds when the name server does not answer.
@@ -284,6 +288,9 @@ public:
 
 - A change of status is also a `NetEvent`, so nothing is missed between two looks.
 - `Disconnect` changes nothing until the next `NetDriver::Receive`, like every other change.
+- What the game gave to `Send` before `Disconnect` goes out first, once. Nobody sends it again when it is lost.
+- **A player who is kicked at once** can lose the `Accepted`, and then does not know the id of the goodbye. So the server answers the repeated
+  `ChallengeResponse` with the same `Accepted`, and the goodbye again. Only a server can give the reason `Kicked`.
 - `Disconnect` is sent three times, 50 ms apart, because nobody answers it. When the program ends, all three go at once. If all are lost, the other side times out.
 
 ### Heartbeat and timeouts
@@ -399,7 +406,7 @@ same. We do not copy its RPCs: a request is a queue component, or a message.
 | --- | --- |
 | `ReliableOrdered` | Chat, score events, session control. A lost message holds back later ones **on its channel only** |
 | `ReliableUnordered` | Independent events |
-| `Unreliable` | Cosmetic events. Newest wins, old ones are dropped |
+| `Unreliable` | Cosmetic events. Newest wins, old ones are dropped: when the channel is full, and after a quarter of a second of waiting for the budget. Not one that is partly sent, or a large one would never arrive |
 
 - Each message has a 16-bit id. The sender keeps a message until a packet that had it is acked. It goes again at once when its packet is reported as lost, or after 1.25 round trips and the time of one heartbeat. That time is for the ack, which waits for the next packet of the other side: without them, every message would go twice on a fast network.
 - At most 256 unacked messages per channel, and 256 KiB. The receiver holds the same, so the sender can never send one
@@ -419,10 +426,17 @@ data by sim frame number.
 ## 6. Send rate and congestion
 
 - Each connection has a budget in bytes per second (a token bucket). Streams stop when it is empty.
-- It starts at 32 KiB/s, grows slowly while packets arrive, and drops by a third when loss goes over 10% or the round
-  trip time is twice its minimum and 50 ms more. It changes at most once per round trip, grows by one packet, and only while it is used. Limits are set per driver.
-- Commands and acks are always sent. If a connection gets nothing through for a second, or three round trips, it sends only those (a circuit
+- It starts at 32 KiB/s, grows slowly while packets arrive, and drops by a third when too much is lost, or when the round
+  trip time is twice its minimum and longer than it by 50 ms and twice the jitter, which means a queue. It changes at most once per round trip, grows by one packet, and only while it is used. Limits are set per driver.
+- **The loss is judged over 100 packets** (over 10%), or 20 when it is very high (over 30%). With 10 packets, as it was at first, a network
+  that always loses 5% got a tenth of what it can carry, because 2 of 10 are often lost by chance. From 20 packets on, more than 10%
+  stops the growth, and after a drop it stays there until 20 packets were better.
+- What this costs: in a pipe that is too small, the queue gets longer before the rate drops. With a pipe of 16 to 128 KiB/s and a ping of
+  30 ms, a payload that fills it makes the mean ping 90 to 145 ms (it was 46 to 79), and gets 20 to 60% more through.
+- Commands and acks are always sent. If a connection gets nothing through for a second, three round trips or three heartbeats, it sends only those (a circuit
   breaker, as RFC 8085 asks of UDP applications).
+- **Known limit**: a client can make the server read up to 256 full packets in each `Receive`. Full of empty messages, that is 4 to 8 ms of
+  CPU time. A limit per connection comes with the session layer, which knows what a player may send.
 - `NetConnection::StreamStats` has the bits of each stream. The sums of all connections go to `FLING_PROFILE_COUNTER` (its names are fixed in the code, so there is none per stream), and later to an editor window.
 
 ## 7. Bits and the serializer

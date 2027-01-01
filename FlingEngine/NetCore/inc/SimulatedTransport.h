@@ -61,12 +61,14 @@ namespace Fling
      * PlatformTime, so a test on a virtual clock is exact.
      *
      * It holds datagrams, and passes on those that are due in Send, Receive and Wait. The owner calls one of
-     * these often, as a driver does. What it still holds when it is destroyed is lost.
+     * these often, as a driver does. When it is destroyed, it gives the inner transport all that was sent and not lost,
+     * at once. So the goodbye of a driver arrives.
      */
     class NETCORE_API SimulatedTransport final : public NetTransport
     {
     public:
         SimulatedTransport(std::unique_ptr<NetTransport> t_Inner, const NetSimSettings& t_Settings);
+        ~SimulatedTransport() override;
 
         /** Takes every datagram up to MaxDatagramBytes. What the inner transport then refuses is lost. */
         uint32 Send(std::span<const Datagram> t_Datagrams, SocketResult& t_OutResult) override;
@@ -75,14 +77,17 @@ namespace Fling
         void Wake() override;
         NetEndpoint LocalEndpoint() const override;
 
-        /** From now on. What is held keeps its time. The seed is only read at the start. */
-        void SetSettings(const NetSimSettings& t_Settings) { m_Settings = t_Settings; }
+        /** From now on. What is held keeps its time, so new datagrams can overtake it. The seed is only read at the
+         * start.
+         */
+        void SetSettings(const NetSimSettings& t_Settings);
 
     private:
         struct HeldDatagram
         {
             NetEndpoint Remote;
             std::vector<uint8> Bytes;
+            IpAddress Local;
         };
 
         /** One way through the network. */

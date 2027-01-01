@@ -19,7 +19,10 @@ namespace Fling
         ReliableOrdered,
         /** Each message arrives once, as soon as it can. */
         ReliableUnordered,
-        /** Sent once. One that comes after a newer one is dropped. */
+        /**
+         * Sent once. One that comes after a newer one is dropped. So is one that had to wait for the send budget for a
+         * quarter of a second, except when a part of it is sent.
+         */
         Unreliable,
     };
 
@@ -68,7 +71,8 @@ namespace Fling
         /**
          * Puts a message in the queue of a channel.
          *
-         * @return False, and nothing is sent, when the message is too long, or when a reliable channel is full. Then
+         * @return False, and nothing is sent, when the connection has ended, when the message is too long, or when a
+         * reliable channel is full. Then
          * the other side takes less than the game sends, so try again later. A channel that stays full, with nothing of
          * it arriving for the time of NetSettings::TimeoutMs, ends the connection
          */
@@ -85,12 +89,15 @@ namespace Fling
         bool Read(BitReader& t_In, uint64 t_Sequence) override;
         void OnDelivered(PacketId t_Packet) override;
         void OnLost(PacketId t_Packet) override;
+        void OnEnded() override { m_HasEnded = true; }
 
     private:
         struct OutgoingMessage
         {
             std::vector<uint8> Bytes;
             std::vector<NetPiece> Pieces;
+            /** When Write saw it first. */
+            int64 SinceNs = -1;
             uint32 DeliveredPieces = 0;
         };
 
@@ -127,6 +134,9 @@ namespace Fling
             uint64 NewestSequence = 0;
         };
 
+        /** The oldest message of an unreliable channel that is not partly sent. False when there is none. */
+        static bool DropOldest(Channel& t_Channel);
+
         struct SentPiece
         {
             uint32 Channel = 0;
@@ -156,5 +166,7 @@ namespace Fling
         std::deque<NetMessage> m_Arrived;
         uint64 m_ArrivedBytes = 0;
         int64 m_LastWriteNs = 0;
+        /** The connection has ended, so Send takes nothing. */
+        bool m_HasEnded = false;
     };
 } // namespace Fling

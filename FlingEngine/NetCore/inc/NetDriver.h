@@ -77,7 +77,10 @@ namespace Fling
         static std::unique_ptr<NetDriver>
         Create(std::unique_ptr<NetTransport> t_Transport, NetDriverDesc t_Desc, String& t_OutError);
 
-        /** Ends all connections, and tells the other sides. */
+        /**
+         * Ends all connections, and tells the other sides. It waits for the lookup of a host name that still runs, also
+         * when that connection was cancelled: see ~HostResolver.
+         */
         ~NetDriver();
 
         NetDriver(const NetDriver&) = delete;
