@@ -2,6 +2,7 @@
 #include "Logger.h"
 #include "MathUtils.h"
 #include "PlatformTime.h"
+#include "Profiler.h"
 #include "ResourceManager.h"
 #include "SpatialMath.h"
 
@@ -104,6 +105,7 @@ namespace Fling
 
     void AudioScene::UpdateEmitters(const AudioSnapshot& t_Snapshot)
     {
+        FLING_PROFILE_SCOPE("Audio.UpdateEmitters");
         for (const AudioSnapshot::Item& Item : t_Snapshot.Emitters)
         {
             EmitterVoice& Voice = m_Emitters[Item.Key];
@@ -185,6 +187,7 @@ namespace Fling
 
     void AudioScene::UpdateCues(const uint64 t_ShownTick)
     {
+        FLING_PROFILE_SCOPE("Audio.UpdateCues");
         std::erase_if(m_Cues, [this](const CueVoice& t_Cue) { return !m_Engine.IsActive(t_Cue.Playing.Handle); });
         for (CueVoice& Each : m_Cues)
         {
@@ -240,6 +243,7 @@ namespace Fling
 
     void AudioScene::UpdateMusic(const AudioSnapshot& t_Snapshot)
     {
+        FLING_PROFILE_SCOPE("Audio.UpdateMusic");
         const MusicOverlay& Overlay = t_Snapshot.Overlay;
         const bool bOverlay = !Overlay.Clip.empty();
         const bool bHeld = IsHeld(AudioBus::Music);

@@ -134,6 +134,32 @@ Each frame writes the time of that frame, so two runs with `--exec direct` give 
 devices themselves have one test, which CTest does not run: `AudioTests "[device]"` plays two seconds of a tone.
 Set `FLING_AUDIO_BACKEND` to pick the device.
 
+## Measure the cost
+
+A profile capture ([`profiling.md`](profiling.md)) has the cost of the sound, on the thread where it runs:
+
+| Scope | Thread | What it times |
+| --- | --- | --- |
+| `Audio.Block` | `Audio Thread` | All the work for one block of 10 ms: the requests, the mix and the decoders. **This is the CPU cost of the mixer** |
+| `Audio.Mix`, `Audio.Decode` | `Audio Thread` | In `Audio.Block`: the mix, and in the mix the music that decodes |
+| `Audio.DeviceWait` | `Audio Thread` | The write to the device. Nearly all of it is waiting, so it is long in a healthy run |
+| `Audio.OpenDevice` | `Audio Thread` | The search for a device |
+| `Frame.Audio` | Main | All the work of a frame. In it: `Audio.UpdateMusic`, `Audio.UpdateEmitters`, `Audio.UpdateCues` |
+| `Audio.LoadClip`, `Audio.OpenStream` | The one that loads | To load a clip, and to start to read music. A long one in a frame is a hitch: load the clip earlier |
+| `Audio.PublishSnapshot`, `Audio.SendCues` | The tick | The ECS systems |
+
+The counters `Audio.VoicesPlaying` and `Audio.StreamsPlaying` have the sounds and the music in each block. A paused voice
+does not count.
+
+- A block has 10 ms. `Audio.Block` at 0.5 ms uses 5% of one core, and a maximum near 10 ms makes gaps in the sound.
+- A headless run has no audio thread: `Audio.Block` is in `Frame.Audio`, and its length is the time of the frame, not
+  10 ms. To see the audio thread, record a run with a window.
+
+```bash
+Sandbox --play --level Levels/AudioTest.json --profile-capture /tmp/audio
+FlingProf scope /tmp/audio.flingprof Audio.Block
+```
+
 ## How it works
 
 ```

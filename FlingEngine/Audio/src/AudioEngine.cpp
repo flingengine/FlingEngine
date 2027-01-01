@@ -1,6 +1,7 @@
 #include "AudioEngine.h"
 #include "AudioOutput.h"
 #include "Logger.h"
+#include "Profiler.h"
 #include "Threading/Runnable.h"
 #include "Threading/Thread.h"
 
@@ -37,6 +38,8 @@ namespace Fling
                 }
                 const uint32 Frames = static_cast<uint32>(Period.size()) / AudioMixer::OutputChannels;
                 RenderBlock(m_Shared, Period.data(), Frames);
+                // Nearly all of this is the wait for the device. The work is in Audio.Block
+                FLING_PROFILE_SCOPE("Audio.DeviceWait");
                 m_Output.Write(Period.data(), Frames);
             }
             return 0;
@@ -197,6 +200,7 @@ namespace Fling
 
     void AudioEngine::RenderBlock(Shared& t_Shared, float* t_Out, const uint32 t_Frames)
     {
+        FLING_PROFILE_SCOPE("Audio.Block");
         t_Shared.Requests.Drain([&t_Shared](AudioRequest& t_Request) { t_Shared.Mixer.Apply(t_Request); });
         t_Shared.Mixer.Render(t_Out, t_Frames);
         t_Shared.Mixer.TakeReleased([&t_Shared](ReleasedVoice&& t_Released)

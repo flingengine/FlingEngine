@@ -1,5 +1,6 @@
 #include "AudioMixer.h"
 #include "MathUtils.h"
+#include "Profiler.h"
 
 #include <algorithm>
 #include <cmath>
@@ -153,17 +154,28 @@ namespace Fling
 
     void AudioMixer::Render(float* t_Out, const uint32 t_Frames)
     {
+        FLING_PROFILE_SCOPE("Audio.Mix");
         const uint32 Samples = t_Frames * OutputChannels;
         std::fill_n(t_Out, Samples, 0.0f);
 
+        uint32 Playing = 0;
+        uint32 Streams = 0;
         for (uint32 i = 0; i < VoiceCount; ++i)
         {
             Voice& Current = m_Voices[i];
+            if (Current.InUse && !Current.Paused)
+            {
+                ++Playing;
+                Streams += Current.Stream ? 1 : 0;
+            }
             if (Current.InUse && !RenderVoice(Current, t_Out, t_Frames))
             {
                 Release(Current, i);
             }
         }
+
+        FLING_PROFILE_COUNTER("Audio.VoicesPlaying", Playing);
+        FLING_PROFILE_COUNTER("Audio.StreamsPlaying", Streams);
 
         const float Master = m_BusVolumes[static_cast<size_t>(AudioBus::Master)];
         if (!std::exchange(m_HasRendered, true))

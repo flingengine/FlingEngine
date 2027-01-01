@@ -20,7 +20,7 @@ set( _render --null-render )
 set( _modes direct inline threaded )
 set( _frames 60 )
 set( _expected Tick Tick.FlushCommands Engine.Transform Physics.Step Sandbox.Rotator Graphics.PublishSnapshot
-	Ecs.Entities Component.Transform )
+	Ecs.Entities Component.Transform Audio.VoicesPlaying )
 if( OFFSCREEN )
 	set( _render --offscreen --resolution 320x180 )
 	set( _modes threaded )

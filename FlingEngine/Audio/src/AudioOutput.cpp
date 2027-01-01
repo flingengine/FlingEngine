@@ -2,6 +2,7 @@
 #include "Logger.h"
 #include "MathUtils.h"
 #include "Platform.h"
+#include "Profiler.h"
 #include "Strings/String.h"
 
 #include <array>
@@ -51,6 +52,7 @@ namespace Fling
 
     bool AudioOutput::OpenReal(const AudioBackend t_Only, const bool t_LogErrors)
     {
+        FLING_PROFILE_SCOPE("Audio.OpenDevice");
         if (t_Only != AudioBackend::Auto)
         {
             return TryOpen(t_Only, t_LogErrors) == AudioOpenResult::Ok;

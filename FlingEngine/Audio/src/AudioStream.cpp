@@ -1,5 +1,6 @@
 #include "AudioStream.h"
 #include "MathUtils.h"
+#include "Profiler.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -19,6 +20,7 @@ namespace Fling
     AudioStream::AudioStream(std::shared_ptr<const AudioClip> t_Clip, const bool t_Loop)
         : m_Clip(std::move(t_Clip)), m_Loop(t_Loop)
     {
+        FLING_PROFILE_SCOPE("Audio.OpenStream");
         m_Decoder = m_Clip ? m_Clip->CreateDecoder() : nullptr;
         m_Ended = m_Decoder == nullptr;
         if (m_Decoder)
@@ -43,6 +45,7 @@ namespace Fling
 
     void AudioStream::DecodeUntil(const uint64 t_Frame)
     {
+        FLING_PROFILE_SCOPE("Audio.Decode");
         while (!m_Ended && t_Frame >= m_First + m_Count)
         {
             // Keep the frame before t_Frame, if it is there. Everything before that is done

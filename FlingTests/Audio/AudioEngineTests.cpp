@@ -3,14 +3,21 @@
 #include "AudioOutput.h"
 #include "AudioTestUtil.h"
 #include "Backends/AudioDevice.h"
+#include "FlingPaths.h"
 #include "Logger.h"
+#include "Profiler.h"
+#include "Profiling/ProfileCapture.h"
+#include "Profiling/ProfilerBackend.h"
 
 #include <algorithm>
 #include <atomic>
 #include <catch2/catch_all.hpp>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
+#include <map>
+#include <system_error>
 #include <thread>
 
 using namespace AudioTest;
@@ -255,6 +262,70 @@ TEST_CASE("The audio thread plays with the null device", "[audio][engine][thread
     REQUIRE(Engine.Start({.Backend = AudioBackend::Null}));
     CHECK(Engine.Play({.Clip = Clip}).IsValid());
 }
+
+#if WITH_PROFILER
+TEST_CASE("A profile capture has the cost of the audio thread", "[audio][engine][threads][profiler]")
+{
+    const LoggerScope Log;
+    const auto Music = std::make_shared<AudioClip>(AssetPath("Audio/DemoMusic.ogg"), AudioLoadMode::Stream);
+    REQUIRE(Music->IsLoaded());
+    const String File = PathToUtf8(std::filesystem::temp_directory_path() / "fling_audio_thread.flingprof");
+    FakeWorld World;
+    AudioEngineDesc Desc;
+    Desc.MakeDevice = [&](const AudioBackend t_Backend)
+    {
+        return std::make_unique<FakeDevice>(World, t_Backend);
+    };
+
+    REQUIRE(Profiler::StartCapture(File) == File);
+    AudioEngine Engine;
+    REQUIRE(Engine.Start(Desc));
+    Engine.Play({.Clip = MakeConstant(1000), .Loop = true});
+    Engine.Play({.Clip = MakeConstant(1000), .Loop = true, .Paused = true});
+    Engine.Play({.Clip = Music, .Loop = true, .IsMusic = true});
+    CHECK(WaitUntil([&]() { return World.Written > Rate / 5; }));
+    Engine.Stop();
+    Profiler::StopCapture();
+
+    String Error;
+    REQUIRE(ProfilerBackend::WaitForCapture(Error));
+    ProfileCapture Capture;
+    const bool bLoaded = ProfileCapture::Load(File, Capture, Error);
+    std::error_code Ignored;
+    std::filesystem::remove(PathFromUtf8(File), Ignored);
+    INFO(Error);
+    REQUIRE(bLoaded);
+
+    const auto Thread =
+        std::find_if(Capture.Threads.begin(),
+                     Capture.Threads.end(),
+                     [](const ProfileCapture::ThreadData& t_Each) { return t_Each.Name == "Audio Thread"; });
+    REQUIRE(Thread != Capture.Threads.end());
+    // Each scope of the thread, and the scope around it
+    std::map<String, String> Around;
+    for (const ProfileCapture::Scope& Each : Thread->Scopes)
+    {
+        Around[Capture.Names[Each.Name]] =
+            Each.Parent == ProfileCapture::NoParent ? "" : Capture.Names[Thread->Scopes[Each.Parent].Name];
+    }
+    const std::map<String, String> Expected{{"Audio.OpenDevice", ""},
+                                            {"Audio.Block", ""},
+                                            {"Audio.Mix", "Audio.Block"},
+                                            {"Audio.Decode", "Audio.Mix"},
+                                            {"Audio.DeviceWait", ""}};
+    CHECK(Around == Expected);
+
+    std::map<String, double> Most;
+    for (const ProfileCapture::Sample& Each : Capture.Samples)
+    {
+        double& Highest = Most[Capture.Names[Each.Name]];
+        Highest = Math::Max(Highest, Each.Value);
+    }
+    // The voice that is paused does not count
+    CHECK(Most["Audio.VoicesPlaying"] == 2.0);
+    CHECK(Most["Audio.StreamsPlaying"] == 1.0);
+}
+#endif
 
 TEST_CASE("The audio thread picks a backend that opens", "[audio][engine][threads]")
 {

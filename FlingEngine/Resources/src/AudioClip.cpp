@@ -2,6 +2,7 @@
 #include "FileSystem.h"
 #include "Logger.h"
 #include "MathUtils.h"
+#include "Profiler.h"
 #include "ResourceManager.h"
 #include "Strings/String.h"
 
@@ -64,6 +65,7 @@ namespace Fling
 
     void AudioClip::LoadFile()
     {
+        FLING_PROFILE_SCOPE("Audio.LoadClip");
         const String FilePath = GetFilepathReleativeToAssets();
         std::optional<std::vector<std::byte>> Bytes = ReadFileBytes(FilePath);
         if (!Bytes)
