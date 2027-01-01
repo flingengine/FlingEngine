@@ -17,7 +17,7 @@ namespace Fling
         return (m_Bits[Slot / 64] >> (Slot % 64) & 1) != 0;
     }
 
-    std::optional<uint64> NetReceiveWindow::Check(const uint16 t_Wire) const
+    std::optional<uint64> NetReceiveWindow::Check(const uint32 t_Wire) const
     {
         const uint64 Sequence = ExpandSequence(t_Wire, m_Newest);
         if (Sequence == 0 || Sequence + Size <= m_Newest || (Sequence <= m_Newest && Has(Sequence)))
@@ -48,7 +48,7 @@ namespace Fling
 
     void NetReceiveWindow::FillAcks(NetPacketHeader& t_Out, const int64 t_NowNs) const
     {
-        t_Out.Ack = static_cast<uint16>(m_Newest);
+        t_Out.Ack = static_cast<uint32>(m_Newest);
         t_Out.AckBits = 0;
         for (uint64 Bit = 0; Bit < 64 && Bit + 1 < m_Newest; ++Bit)
         {

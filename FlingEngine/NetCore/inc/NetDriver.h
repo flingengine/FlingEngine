@@ -90,8 +90,8 @@ namespace Fling
         void Pump();
 
         /**
-         * Connects to a server. At most one connection of a driver can go to one server: a new one ends the old one
-         * there.
+         * Connects to a server. At most one connection of a driver can go to one server: a new one ends the old one,
+         * with LocalRequest. A try that has no answer yet ends at once.
          */
         std::shared_ptr<NetConnection> Connect(const NetEndpoint& t_Server);
 
@@ -126,6 +126,8 @@ namespace Fling
         void TakeLookups();
         void ReadPacket(NetConnection& t_Connection, std::span<const uint8> t_Data, uint64 t_Sequence);
         void SendTo(NetConnection& t_Connection, int64 t_NowNs);
+        /** One packet, from the streams with a bit in t_MayWrite. False when they wrote nothing, or cannot. */
+        bool FillPacket(NetConnection& t_Connection, uint64 t_MayWrite, int64 t_NowNs);
 
         NetDriverDesc m_Desc;
         std::unique_ptr<NetHost> m_Host;

@@ -171,7 +171,7 @@ One UDP datagram is one **packet**. A packet is at most **1200 bytes** of UDP pa
 ```
  +------+--------------+-------+-----+----------+-----------+-------------------+
  | type | connectionId | seq   | ack | ackBits  | ackDelay  | stream sections   |
- | u8   | u64          | u16   | u16 | u64      | u16       | up to 1161 bytes  |
+ | u8   | u64          | u32   | u32 | u64      | u16       | up to 1157 bytes  |
  +------+--------------+-------+-----+----------+-----------+-------------------+
 ```
 
@@ -179,8 +179,9 @@ One UDP datagram is one **packet**. A packet is at most **1200 bytes** of UDP pa
 its sizes then.
 
 - **Sequence.** Each packet gets a new number, also when it carries old data again. **Packets are never sent
-  again; streams put data again into new packets.** The wire has the low 16 bits. Both sides keep the full
-  64-bit number.
+  again; streams put data again into new packets.** The wire has the low 32 bits. Both sides keep the full
+  64-bit number. 16 bits were not enough: with `--net-timeout 0`, a server sends more than 32768 packets to a client that stands in a debugger for
+  some minutes. After that, neither side could tell new packets from old ones.
 - **Ack.** `ack` is the newest sequence received, and bit n of `ackBits` says that `ack - 1 - n` arrived. So each
   ack is sent up to 64 times, and a lost ack rarely matters. A packet with no ack counts as **lost** as soon as three
   newer packets are acked. To wait until it leaves the window would take about 2 s at 30 packets per second. It may have arrived all the same, only late, so "lost" is
@@ -192,7 +193,8 @@ its sizes then.
 - **`connectionId`** finds the connection. It is random, and 64 bits, so that someone who cannot see the packets cannot guess
   it. A player whose address changes (Wi-Fi to mobile) stays connected: the server sends a challenge to the new
   address, and moves the connection when the answer comes back.
-- An old or repeated sequence is dropped by a replay window of 256 packets.
+- An old or repeated sequence is dropped by a replay window of 128 packets. It cannot be larger: each packet can bring 256 new messages of a
+  channel, and the 16 bits of a message id tell only 32768 apart. With 256 packets, a very late one could bring back an id that by then means a new message.
 
 ### Packet types
 
@@ -222,6 +224,9 @@ its sizes then.
 - One address can have only so many connections (a setting). For IPv6 it is one /56, because one site has all of its addresses.
 - **A client that gives up** during the handshake answers a late `Accepted`, or a heartbeat of the connection that it does not know, with a `Disconnect`. So the server does not keep a player who is not there. If the program of the client ended, only the timeout helps.
 - **A client that starts again** on the same address and port makes its old connection end on the server. So one driver has at most one connection to one server.
+- **A late answer changes nothing.** The server keeps the time of the newest cookie of a connection. An answer with an older one, from a try that the client
+  gave up or from the address that it had before, does not end the connection and does not move it. When one driver tries again to reach the same server, its older try
+  ends at once. An older connection that is open ends when the newer one is accepted.
 - A host name can have several addresses. The requests go to them in turn, and the first one that answers is taken.
 - **`Accepted` can be lost.** The client then sends `ChallengeResponse` again, and the server answers with the same `Accepted`. It does not
   make a second connection.
@@ -370,6 +375,9 @@ handshake and is part of the schema hash. Each has a budget class:
 - `Always`: one packet in each `Send`, also with no budget. Commands. What it spends too much is a debt, of at most one burst (a quarter of a second), so the others do not wait long when the network is good again.
 - `Normal`: while there is budget.
 - `Spare`: only while more than half of the saved budget is left, so that a large payload takes nothing from the next sim frame.
+- **Nobody starves.** `Always` streams alone can need more than the smallest budget: 120 bytes at 60 sim frames per second do. So a stream that could write nothing
+  for a quarter of a second gets a packet of its own, also with no budget. Only one stream gets one in that time: the one that waited longest. Without that, a
+  reliable message or a payload would wait for good, on a connection that looks healthy. There are no such turns while the circuit breaker of section 6 is on.
 
 | Stream | Module | When a packet is lost |
 | --- | --- | --- |

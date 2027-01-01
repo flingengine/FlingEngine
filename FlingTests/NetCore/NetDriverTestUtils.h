@@ -187,6 +187,8 @@ namespace Fling::NetTest
         std::vector<NetEvent> Events;
         /** False: its tick thread hangs. */
         bool IsGameRunning = true;
+        /** False: the whole program stands still, as in a debugger. */
+        bool IsProgramRunning = true;
         /** The time between two sim frames. */
         int64 StepNs = 10 * NsPerMs;
         int64 NextStepNs = 0;
@@ -267,7 +269,7 @@ namespace Fling::NetTest
                 m_Clock.Clock().Advance(PumpNs);
                 for (const std::unique_ptr<Node>& Item : m_Nodes)
                 {
-                    if (Item->Driver != nullptr)
+                    if (Item->Driver != nullptr && Item->IsProgramRunning)
                     {
                         Update(*Item);
                     }

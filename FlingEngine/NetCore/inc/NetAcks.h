@@ -22,14 +22,19 @@ namespace Fling
     class NETCORE_API NetReceiveWindow
     {
     public:
-        /** A packet that is this much older than the newest one is refused. */
-        static constexpr uint32 Size = 256;
+        /**
+         * A packet that is this much older than the newest one is refused. It must be more than the 65 that an ack
+         * names. It must also be at most 32768 / MessageStream::MaxWaiting: each packet can bring that many new
+         * messages, and the 16 bits of their ids tell only 32768 apart. An older packet could bring back an id that
+         * means a new message.
+         */
+        static constexpr uint32 Size = 128;
 
         /** After this many packets, an ack must go out, so that none leaves the 64 bits before it was acked. */
         static constexpr uint32 MaxUnacked = 16;
 
         /** The full number of a packet, or nothing when it is too old or was received before. */
-        std::optional<uint64> Check(uint16 t_Wire) const;
+        std::optional<uint64> Check(uint32 t_Wire) const;
 
         /** Now it will be acked. Call it only when nothing can lose the packet any more. */
         void Record(uint64 t_Sequence, int64 t_NowNs);
