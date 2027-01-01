@@ -232,7 +232,7 @@ folder to that list. No engine change is needed. See "How to add a provider" in
 
 ## `FLING_WITH_NETWORKING`
 
-OFF by default. ON adds the `NetCore` module (`Fling::NetCore`: sockets, transports, the serializer, and later the packet protocol) and
+OFF by default. ON adds the `NetCore` module (`Fling::NetCore`: sockets, transports, the serializer, connections and streams) and
 its tests:
 
 ```bash
