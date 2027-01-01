@@ -195,6 +195,11 @@ namespace Fling
             std::vector<NetEndpoint> Candidates;
             uint32 Attempts = 0;
             NetEndpoint Remote;
+            /**
+             * The server: its own address that this client talks to, and so the one to answer from. The client leaves
+             * it to the OS, because its address can change.
+             */
+            IpAddress Local = IpAddress::Any();
 
             /** Random, from the client. It is the name of this try to connect. */
             uint64 Nonce = 0;
@@ -241,6 +246,7 @@ namespace Fling
         struct Farewell
         {
             NetEndpoint Remote;
+            IpAddress Local = IpAddress::Any();
             std::vector<uint8> Bytes;
             uint32 Left = 0;
             int64 NextNs = 0;
@@ -253,6 +259,9 @@ namespace Fling
             NetEndpoint Remote;
             /** This side asked for a connection, and gave up. The server may have made it. */
             bool IsCancelled = false;
+            /** The server ended it: the id, and the Disconnect packet, for a client that did not get its Accepted. */
+            uint64 ConnectionId = 0;
+            std::vector<uint8> Goodbye;
         };
 
         void TakeCommand(NetCommand& t_Command, int64 t_NowNs);
@@ -263,7 +272,7 @@ namespace Fling
         void OnConnectRequest(const NetEndpoint& t_From, std::span<const uint8> t_Bytes, int64 t_NowNs);
         void OnChallengeResponse(const NetEndpoint& t_From, std::span<const uint8> t_Bytes, int64 t_NowNs);
         void SendChallenge(const NetEndpoint& t_To, uint64 t_Nonce, int64 t_NowNs);
-        void SendAccepted(const Peer& t_Peer);
+        void SendAccepted(const NetEndpoint& t_To, uint64 t_Nonce, uint64 t_ConnectionId);
         void SendDenied(const NetEndpoint& t_To, uint64 t_Nonce, NetDisconnectReason t_Reason);
         uint64 MakeCookie(const NetEndpoint& t_Endpoint, uint64 t_Nonce, uint32 t_Time) const;
         uint32 CookieClock(int64 t_NowNs) const;
@@ -290,16 +299,17 @@ namespace Fling
         /** t_Packet has room for the header at its start. False when the OS takes nothing now. */
         bool SendPacket(Peer& t_Peer, NetPacketType t_Type, PacketId t_Id, std::span<uint8> t_Packet, int64 t_NowNs);
         /** With no connection. What the OS does not take is lost. */
-        void SendRaw(const NetEndpoint& t_To, std::span<const uint8> t_Bytes);
+        void SendRaw(const NetEndpoint& t_To, const IpAddress& t_From, std::span<const uint8> t_Bytes);
 
         void Open(Peer& t_Peer, uint64 t_ConnectionId, int64 t_NowNs);
         void Close(Peer& t_Peer, NetDisconnectReason t_Reason, StringView t_Text, bool t_TellRemote, int64 t_NowNs);
-        /** t_Header has all but the type. */
-        void AddFarewell(const NetEndpoint& t_To,
-                         NetPacketHeader t_Header,
-                         NetDisconnectReason t_Reason,
-                         StringView t_Text,
-                         int64 t_NowNs);
+        /** t_Header has all but the type. Returns the packet. */
+        const std::vector<uint8>& AddFarewell(const NetEndpoint& t_To,
+                                              const IpAddress& t_From,
+                                              NetPacketHeader t_Header,
+                                              NetDisconnectReason t_Reason,
+                                              StringView t_Text,
+                                              int64 t_NowNs);
         void UpdateFarewells(int64 t_NowNs);
 
         Peer* FindByHandle(uint32 t_Handle);
@@ -324,6 +334,9 @@ namespace Fling
         std::vector<ClosedNonce> m_ClosedNonces;
         /** For AllowConnection, at a hash of the network. When the next one comes at the allowed rate. */
         std::array<int64, 1024> m_ConnectTimes{};
+
+        /** The address of this machine that the datagram came to that is read now. */
+        IpAddress m_ArrivedAt = IpAddress::Any();
 
         NetSendWindow::Result m_AckResult;
         std::vector<uint8> m_ReceiveMemory;

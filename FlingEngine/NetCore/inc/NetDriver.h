@@ -77,7 +77,10 @@ namespace Fling
         static std::unique_ptr<NetDriver>
         Create(std::unique_ptr<NetTransport> t_Transport, NetDriverDesc t_Desc, String& t_OutError);
 
-        /** Ends all connections, and tells the other sides. */
+        /**
+         * Ends all connections, and tells the other sides. It waits for the lookup of a host name that still runs, also
+         * when that connection was cancelled: see ~HostResolver.
+         */
         ~NetDriver();
 
         NetDriver(const NetDriver&) = delete;
@@ -139,6 +142,10 @@ namespace Fling
         /** By handle. */
         std::map<uint32, std::shared_ptr<NetConnection>> m_Connections;
         std::vector<NetEvent> m_Events;
+
+        /** When Send was called last, and the time between that and the call before it. */
+        int64 m_LastSendNs = 0;
+        int64 m_StepNs = 0;
 
         /** Where one stream writes, before its part goes into the packet. */
         std::vector<uint8> m_Scratch;

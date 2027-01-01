@@ -66,6 +66,7 @@ namespace Fling
         bool Read(BitReader& t_In, uint64 t_Sequence) override;
         void OnDelivered(PacketId t_Packet) override;
         void OnLost(PacketId t_Packet) override;
+        void OnEnded() override { m_HasEnded = true; }
 
     private:
         struct SentBlock
@@ -104,5 +105,7 @@ namespace Fling
         std::vector<uint8> m_IncomingBytes;
         std::deque<std::vector<uint8>> m_Arrived;
         uint64 m_ArrivedBytes = 0;
+        /** The connection has ended, so Send takes nothing. */
+        bool m_HasEnded = false;
     };
 } // namespace Fling

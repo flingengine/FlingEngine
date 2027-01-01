@@ -12,6 +12,7 @@
 // clang-format off
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <mswsock.h>
 // clang-format on
 
 #include <array>
@@ -100,6 +101,65 @@ namespace Fling
                 Result.Port = ntohs(V4.sin_port);
             }
             return Result;
+        }
+
+        /** Memory for the local address that goes with one datagram. */
+        struct alignas(WSACMSGHDR) LocalMemory
+        {
+            std::array<char, WSA_CMSG_SPACE(sizeof(in6_pktinfo)) + WSA_CMSG_SPACE(sizeof(in_pktinfo))> Bytes;
+        };
+
+        /** Any when the OS did not say. */
+        IpAddress ReadLocal(WSAMSG& t_Message)
+        {
+            IpAddress Result = IpAddress::Any();
+            for (WSACMSGHDR* Part = WSA_CMSG_FIRSTHDR(&t_Message); Part != nullptr;
+                 Part = WSA_CMSG_NXTHDR(&t_Message, Part))
+            {
+                if (Part->cmsg_level == IPPROTO_IPV6 && Part->cmsg_type == IPV6_PKTINFO)
+                {
+                    in6_pktinfo Info;
+                    std::memcpy(&Info, WSA_CMSG_DATA(Part), sizeof(Info));
+                    std::memcpy(Result.Bytes.data(), &Info.ipi6_addr, 16);
+                }
+                else if (Part->cmsg_level == IPPROTO_IP && Part->cmsg_type == IP_PKTINFO)
+                {
+                    in_pktinfo Info;
+                    std::memcpy(&Info, WSA_CMSG_DATA(Part), sizeof(Info));
+                    Result = IpAddress::FromV4(0, 0, 0, 0);
+                    std::memcpy(Result.Bytes.data() + 12, &Info.ipi_addr, 4);
+                }
+            }
+            return Result;
+        }
+
+        /** Makes the OS send from this address. IPv4 has its own form here, also on an IPv6 socket. */
+        void WriteLocal(const IpAddress& t_Local, LocalMemory& t_Memory, WSAMSG& t_Out)
+        {
+            t_Memory.Bytes.fill(0);
+            t_Out.Control.buf = t_Memory.Bytes.data();
+            t_Out.Control.len = static_cast<ULONG>(t_Memory.Bytes.size());
+            WSACMSGHDR* const Part = WSA_CMSG_FIRSTHDR(&t_Out);
+            if (t_Local.IsV4())
+            {
+                in_pktinfo Info{};
+                std::memcpy(&Info.ipi_addr, t_Local.Bytes.data() + 12, 4);
+                Part->cmsg_level = IPPROTO_IP;
+                Part->cmsg_type = IP_PKTINFO;
+                Part->cmsg_len = WSA_CMSG_LEN(sizeof(Info));
+                std::memcpy(WSA_CMSG_DATA(Part), &Info, sizeof(Info));
+                t_Out.Control.len = static_cast<ULONG>(WSA_CMSG_SPACE(sizeof(Info)));
+            }
+            else
+            {
+                in6_pktinfo Info{};
+                std::memcpy(&Info.ipi6_addr, t_Local.Bytes.data(), 16);
+                Part->cmsg_level = IPPROTO_IPV6;
+                Part->cmsg_type = IPV6_PKTINFO;
+                Part->cmsg_len = WSA_CMSG_LEN(sizeof(Info));
+                std::memcpy(WSA_CMSG_DATA(Part), &Info, sizeof(Info));
+                t_Out.Control.len = static_cast<ULONG>(WSA_CMSG_SPACE(sizeof(Info)));
+            }
         }
 
         SocketResult SendError(const int t_Error)
@@ -364,6 +424,10 @@ namespace Fling
     struct UdpSocket::State
     {
         OsSocket Os;
+        /** These two are not in the import library. They know the local address of a datagram. Null: the OS has none.
+         */
+        LPFN_WSARECVMSG ReceiveAt = nullptr;
+        LPFN_WSASENDMSG SendFrom = nullptr;
     };
 
     UdpSocket::UdpSocket(std::unique_ptr<State> t_State) : m_State(std::move(t_State))
@@ -400,6 +464,31 @@ namespace Fling
             return std::nullopt;
         }
 
+        // So that an answer goes out from the address that the client knows. With no such function the OS picks one
+        const SOCKET Handle = Made->Os.Handle;
+        const bool V4Asked = SetOption(Handle, IPPROTO_IP, IP_PKTINFO, 1) == 0;
+        const bool V6Asked = Made->Os.Family == AF_INET6 && SetOption(Handle, IPPROTO_IPV6, IPV6_PKTINFO, 1) == 0;
+        if (V4Asked || V6Asked)
+        {
+            GUID ReceiveId = WSAID_WSARECVMSG;
+            GUID SendId = WSAID_WSASENDMSG;
+            const auto Find = [Handle](GUID& t_Id, void* const t_Out, const DWORD t_Size)
+            {
+                DWORD Size = 0;
+                WSAIoctl(Handle,
+                         SIO_GET_EXTENSION_FUNCTION_POINTER,
+                         &t_Id,
+                         sizeof(t_Id),
+                         t_Out,
+                         t_Size,
+                         &Size,
+                         nullptr,
+                         nullptr);
+            };
+            Find(ReceiveId, &Made->ReceiveAt, sizeof(Made->ReceiveAt));
+            Find(SendId, &Made->SendFrom, sizeof(Made->SendFrom));
+        }
+
         // The OS gives what it allows. A smaller buffer is not an error
         constexpr uint32 MaxBuffer = 1u << 30;
         SetOption(Made->Os.Handle, SOL_SOCKET, SO_SNDBUF, Math::Min(t_Desc.SendBufferBytes, MaxBuffer));
@@ -431,15 +520,37 @@ namespace Fling
                 return Sent;
             }
             // As in Receive, no null buffer
-            const char Nothing = 0;
-            if (sendto(m_State->Os.Handle,
-                       Item.Bytes.empty() ? &Nothing : reinterpret_cast<const char*>(Item.Bytes.data()),
-                       static_cast<int>(Item.Bytes.size()),
-                       0,
-                       reinterpret_cast<const sockaddr*>(&Address),
-                       Length) == SOCKET_ERROR)
+            char Nothing = 0;
+            WSABUF Buffer{static_cast<ULONG>(Item.Bytes.size()),
+                          Item.Bytes.empty() ? &Nothing : reinterpret_cast<char*>(Item.Bytes.data())};
+            int Error = 0;
+            DWORD Written = 0;
+            if (Item.Local != IpAddress::Any() && m_State->SendFrom != nullptr)
             {
-                t_OutResult = SendError(WSAGetLastError());
+                LocalMemory Memory;
+                WSAMSG Message{};
+                Message.name = reinterpret_cast<sockaddr*>(&Address);
+                Message.namelen = Length;
+                Message.lpBuffers = &Buffer;
+                Message.dwBufferCount = 1;
+                WriteLocal(Item.Local, Memory, Message);
+                if (m_State->SendFrom(m_State->Os.Handle, &Message, 0, &Written, nullptr, nullptr) == SOCKET_ERROR)
+                {
+                    Error = WSAGetLastError();
+                }
+            }
+            else if (sendto(m_State->Os.Handle,
+                            Buffer.buf,
+                            static_cast<int>(Buffer.len),
+                            0,
+                            reinterpret_cast<const sockaddr*>(&Address),
+                            Length) == SOCKET_ERROR)
+            {
+                Error = WSAGetLastError();
+            }
+            if (Error != 0)
+            {
+                t_OutResult = SendError(Error);
                 return Sent;
             }
             ++Sent;
@@ -467,13 +578,40 @@ namespace Fling
             // A null buffer is an error even for a length of 0
             char Nothing = 0;
             const int Size = static_cast<int>(Math::Min<std::size_t>(Item.Bytes.size(), MaxDatagramBytes));
-            const int Bytes = recvfrom(m_State->Os.Handle,
-                                       Size > 0 ? reinterpret_cast<char*>(Item.Bytes.data()) : &Nothing,
-                                       Size,
-                                       0,
-                                       reinterpret_cast<sockaddr*>(&Address),
-                                       &Length);
-            const int Error = Bytes == SOCKET_ERROR ? WSAGetLastError() : 0;
+            DWORD Bytes = 0;
+            int Error = 0;
+            IpAddress Local = IpAddress::Any();
+            if (m_State->ReceiveAt != nullptr)
+            {
+                LocalMemory Memory;
+                WSABUF Buffer{static_cast<ULONG>(Size),
+                              Size > 0 ? reinterpret_cast<char*>(Item.Bytes.data()) : &Nothing};
+                WSAMSG Message{};
+                Message.name = reinterpret_cast<sockaddr*>(&Address);
+                Message.namelen = Length;
+                Message.lpBuffers = &Buffer;
+                Message.dwBufferCount = 1;
+                Message.Control.buf = Memory.Bytes.data();
+                Message.Control.len = static_cast<ULONG>(Memory.Bytes.size());
+                const int Result = m_State->ReceiveAt(m_State->Os.Handle, &Message, &Bytes, nullptr, nullptr);
+                Error = Result == SOCKET_ERROR ? WSAGetLastError() : 0;
+                if (Error == 0 && (Message.dwFlags & MSG_TRUNC) != 0)
+                {
+                    Error = WSAEMSGSIZE;
+                }
+                Local = Error == 0 ? ReadLocal(Message) : Local;
+            }
+            else
+            {
+                const int Result = recvfrom(m_State->Os.Handle,
+                                            Size > 0 ? reinterpret_cast<char*>(Item.Bytes.data()) : &Nothing,
+                                            Size,
+                                            0,
+                                            reinterpret_cast<sockaddr*>(&Address),
+                                            &Length);
+                Error = Result == SOCKET_ERROR ? WSAGetLastError() : 0;
+                Bytes = Result == SOCKET_ERROR ? 0 : static_cast<DWORD>(Result);
+            }
             if (Error == WSAECONNRESET || Error == WSAENETRESET)
             {
                 // About a datagram that this socket sent. A limit, so that a flood cannot keep the caller here
@@ -493,6 +631,7 @@ namespace Fling
             }
             // WSAEMSGSIZE: it did not fit, and the rest of it is gone
             Item.Remote = FromSockaddr(Address);
+            Item.Local = Local;
             Item.Bytes = Item.Bytes.first(Error == 0 ? static_cast<std::size_t>(Bytes) : 0);
             ++Received;
         }

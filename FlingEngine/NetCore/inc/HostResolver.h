@@ -57,6 +57,8 @@ namespace Fling
 
         /**
          * Starts to look up t_Host. An address ("1.2.3.4", "::1", "[::1]") needs no lookup and no thread.
+         * Each other one has its own thread until the system answers, which can take many seconds, also after a Cancel.
+         * So do not start one again and again while the last one runs.
          *
          * @return The number of the request, never 0. Its answer comes from Poll, also when it is an error.
          */

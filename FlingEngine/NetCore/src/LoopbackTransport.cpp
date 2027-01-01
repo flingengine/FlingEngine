@@ -98,6 +98,7 @@ namespace Fling
         {
             const LoopbackNetwork::Packet& From = m_Mailbox->Packets.front();
             Datagram& To = t_Datagrams[Received++];
+            To.Local = m_Local.Address;
             To.Remote = From.From;
             To.Bytes = To.Bytes.first(From.Bytes.size() <= To.Bytes.size() ? From.Bytes.size() : 0);
             std::copy_n(From.Bytes.begin(), To.Bytes.size(), To.Bytes.begin());

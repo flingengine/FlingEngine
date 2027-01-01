@@ -755,3 +755,28 @@ TEST_CASE("Sockets on localhost", "[NetCore][UdpSocket][TcpSocket]")
         CHECK(Client.RemoteEndpoint() == NetEndpoint{});
     }
 }
+
+TEST_CASE("A datagram knows the address of this machine that it came to", "[NetCore][UdpSocket]")
+{
+    // All of 127.0.0.0/8 is this machine
+    const IpAddress Second = IpAddress::FromV4(127, 0, 0, 2);
+    const auto Everywhere = OpenUdp(IpAddress::Any());
+    const auto Client = OpenUdp(IpAddress::Loopback());
+    std::vector<uint8> Bytes(10);
+    std::vector<uint8> Buffer(100);
+    SocketResult Result{};
+    const Datagram Question{{Second, Everywhere->LocalEndpoint().Port}, Bytes};
+    REQUIRE(Client->Send({&Question, 1}, Result) == 1);
+    REQUIRE(Everywhere->Wait(Patience));
+    Datagram Arrived{{}, Buffer};
+    REQUIRE(Everywhere->Receive({&Arrived, 1}, Result) == 1);
+    CHECK(Arrived.Local == Second);
+
+    // The other way, from an address that the OS would not pick
+    const Datagram Answer{Client->LocalEndpoint(), Bytes, Second};
+    REQUIRE(Everywhere->Send({&Answer, 1}, Result) == 1);
+    REQUIRE(Client->Wait(Patience));
+    Datagram Back{{}, Buffer};
+    REQUIRE(Client->Receive({&Back, 1}, Result) == 1);
+    CHECK(Back.Remote == Question.Remote);
+}

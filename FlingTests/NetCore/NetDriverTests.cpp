@@ -943,6 +943,7 @@ TEST_CASE("Messages and payloads on a bad network", "[NetCore][NetDriver]")
 
     constexpr uint32 MessageCount = 600;
     std::array<uint32, 3> Next{};
+    int64 NextUnreliableMs = 0;
     Client.OnStep = [&]()
     {
         for (uint32 Channel = 0; Channel < 3; ++Channel)
@@ -952,6 +953,12 @@ TEST_CASE("Messages and payloads on a bad network", "[NetCore][NetDriver]")
             const std::size_t Size = Number == 100      ? MessageStream::MaxMessageBytes
                                      : Number % 50 == 0 ? 700
                                                         : Number % 40;
+            // The unreliable ones come at a rate that the budget can carry. Older ones would be dropped
+            if (Channel == 2 && World.NowMs() < NextUnreliableMs)
+            {
+                continue;
+            }
+            NextUnreliableMs = Channel == 2 ? World.NowMs() + 100 : NextUnreliableMs;
             if (Number < MessageCount && ToServer.Send(Channel, NumberMessage(Number, Size)))
             {
                 ++Next[Channel];

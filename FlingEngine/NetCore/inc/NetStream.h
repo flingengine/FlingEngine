@@ -29,6 +29,9 @@ namespace Fling
         PacketId Packet = 0;
         int64 NowNs = 0;
 
+        /** The time since the NetDriver::Send before this one: long after a hitch. */
+        int64 StepNs = 0;
+
         /** The smoothed round trip. 0 when it is not known yet. */
         int64 PingNs = 0;
 
@@ -77,6 +80,9 @@ namespace Fling
          */
         virtual void OnDelivered(PacketId t_Packet) = 0;
         virtual void OnLost(PacketId t_Packet) = 0;
+
+        /** The connection has ended, and each packet has its report. Nothing is sent or read any more. */
+        virtual void OnEnded() {}
     };
 
     /** Which streams may write when the send budget is small. */
@@ -100,7 +106,7 @@ namespace Fling
 
         NetStreamBudget Budget = NetStreamBudget::Normal;
 
-        /** t_IsIncoming: on the side that accepted the connection, which is the server. */
+        /** t_IsIncoming: on the side that accepted the connection, which is the server. It must give a stream. */
         std::function<std::unique_ptr<NetStream>(bool t_IsIncoming)> Create;
     };
 } // namespace Fling

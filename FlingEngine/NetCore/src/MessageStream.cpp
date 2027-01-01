@@ -1,6 +1,7 @@
 #include "MathUtils.h"
 #include "MessageStream.h"
 #include "NetPacket.h"
+#include "PlatformTime.h"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,9 @@ namespace Fling
 
         /** Empty messages need memory too. */
         constexpr uint64 MessageOverhead = 64;
+
+        /** An unreliable message that waits for longer is not sent any more. */
+        constexpr int64 MaxUnreliableAgeNs = 250'000'000;
 
         /** A longer time between two writes is one in which the stream had to wait for budget. */
         constexpr int64 MaxWriteStepNs = 250'000'000;
@@ -73,7 +77,7 @@ namespace Fling
 
     bool MessageStream::Send(const uint32 t_Channel, const std::span<const uint8> t_Bytes)
     {
-        if (t_Channel >= m_Channels.size() || t_Bytes.size() > MaxMessageBytes)
+        if (m_HasEnded || t_Channel >= m_Channels.size() || t_Bytes.size() > MaxMessageBytes)
         {
             return false;
         }
@@ -89,9 +93,7 @@ namespace Fling
             // Old ones are worth less than this one
             while (IsFull())
             {
-                Item.OutgoingBytes -= static_cast<uint32>(Item.Outgoing.front().Pieces.size()) * PieceBytes;
-                Item.Outgoing.pop_front();
-                ++Item.FirstId;
+                DropOldest(Item);
             }
         }
         else if (IsFull())
@@ -102,8 +104,25 @@ namespace Fling
         OutgoingMessage Message;
         Message.Bytes.assign(t_Bytes.begin(), t_Bytes.end());
         Message.Pieces.resize(Pieces);
+        Message.SinceNs = PlatformTime::NowNanoseconds();
         Item.Outgoing.push_back(std::move(Message));
         Item.OutgoingBytes += Bytes;
+        return true;
+    }
+
+    bool MessageStream::DropOldest(Channel& t_Channel)
+    {
+        // Not the one that is partly sent: what has gone would be for nothing, and a large message would never arrive.
+        // The ones behind it have no number on the wire yet
+        const std::size_t Place =
+            t_Channel.Outgoing.empty() || t_Channel.Outgoing.front().Pieces.front().IsNew() ? 0 : 1;
+        if (Place >= t_Channel.Outgoing.size())
+        {
+            return false;
+        }
+        const auto Oldest = t_Channel.Outgoing.begin() + static_cast<std::ptrdiff_t>(Place);
+        t_Channel.OutgoingBytes -= static_cast<uint32>(Oldest->Pieces.size()) * PieceBytes;
+        t_Channel.Outgoing.erase(Oldest);
         return true;
     }
 
@@ -174,6 +193,19 @@ namespace Fling
                 return StreamWriteResult::Failed;
             }
 
+            if (!IsReliable)
+            {
+                // With the step, because after a hitch this can be the first chance to send it
+                const auto IsOld = [&Item, &t_Info](const std::size_t t_Place)
+                {
+                    return t_Place < Item.Outgoing.size() &&
+                           t_Info.NowNs - Item.Outgoing[t_Place].SinceNs > MaxUnreliableAgeNs + t_Info.StepNs;
+                };
+                while (IsOld(!Item.Outgoing.empty() && !Item.Outgoing.front().Pieces.front().IsNew() ? 1 : 0))
+                {
+                    DropOldest(Item);
+                }
+            }
             for (std::size_t Place = 0; Place < Item.Outgoing.size() && !HasMore; ++Place)
             {
                 OutgoingMessage& Message = Item.Outgoing[Place];
