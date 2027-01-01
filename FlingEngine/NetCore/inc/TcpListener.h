@@ -55,11 +55,11 @@ namespace Fling
         TcpListener& operator=(const TcpListener&) = delete;
 
         /**
-         * The next connection, or nothing.
+         * The next connection, or nothing. The OS can refuse one, for example because the process has too many open
+         * sockets. That connection can be lost, and the listener stays open. Wait can return at once then, so pause
+         * before the next try.
          *
-         * @param t_OutResult  Ok with a connection, WouldBlock when none waits. Failed when the OS refuses, for example
-         *                     because the process has too many open sockets. A connection can be lost then. The
-         * listener stays open. Wait can return at once then, so pause before the next try.
+         * @param t_OutResult  Ok with a connection, WouldBlock when none waits, Failed when the OS refused
          */
         std::optional<TcpSocket> Accept(SocketResult& t_OutResult);
 

@@ -1,6 +1,6 @@
 # NetCore plan: sockets, packets, streams, serializer
 
-Status: C1 (sockets and transports) is done. C2, C3 and C4 are not. Overview, module graph and order of work: [`networking.md`](networking.md). The gameplay side:
+Status: C1 (sockets and transports) and C2 (bits and the serializer) are done. C3 and C4 are not. Overview, module graph and order of work: [`networking.md`](networking.md). The gameplay side:
 [`net-game.md`](net-game.md).
 
 `NetCore` moves bytes between machines. It depends on Core only. It does not know what an entity, a
@@ -25,7 +25,8 @@ FlingEngine/NetCore/
   CMakeLists.txt        fling_add_module(NetCore PUBLIC_DEPS Core)
   inc/                  IpAddress.h, NetEndpoint.h, UdpSocket.h, TcpSocket.h, TcpListener.h,
                         NetTransport.h, NetDriver.h, NetConnection.h,
-                        NetStream.h, BitWriter.h, BitReader.h, NetSerializer.h, HttpClient.h, ...
+                        NetStream.h, BitWriter.h, BitReader.h, Quantize.h, NetNameTable.h, NetSerializer.h,
+                        HttpClient.h, ...
   src/Platform/         SocketWindows.cpp, SocketPosix.cpp, HttpWinHttp.cpp, HttpCurl.cpp
 ```
 
@@ -427,20 +428,32 @@ struct NetSerializer<ChatMessage>
 | --- | --- |
 | `Bool` | 1 |
 | `Bits(value, n)`, `Ranged(value, min, max)` | n, or as few as the range needs |
+| `Enum(value, last)` | As few as 0 to `last` needs |
 | `VarUint`, `VarInt` | Groups of 8. Small numbers are short |
 | `Float` | 32, exact |
-| `Quantized(value, min, max, step)` | As few as the range needs |
+| `Quantized(value, range)` | As few as the range needs. A `QuantizedRange` is made once, from min, max and step |
 | `Vec3Quantized`, `QuatSmallest3` | For example 3 x 16, and 2 + 3 x 10 |
 | `Name` | Its 64-bit hash the first time, then a short id once the other side has acked it (like Iris's net tokens) |
 | `Text(value, max)`, `Array(value, max)`, `Bytes(value, max)` | A length, then the data |
 
+- **There is one way to write a value**, and the reader accepts no other. So a value that was read and is written again gives the same bits.
+  Three are free: the size of a `DeltaInt`, the full form of a name, and `Changed`, which a writer can also set for a value that did not change.
+- **The writer checks too.** A value that its call does not allow sets an error on the writer, so our own bug does not
+  close the connection of the other side. A quantized value outside of its range is not an error: it is moved into the range.
+- An element of an `Array` has at least one bit. So the bits that are left limit the count, whatever the packet says.
+- The ids of names (`NetNameTable.h`) are for one direction of one connection, at most 4096. When a packet is acked, the other side must have
+  read every name in it, before it reads a later packet. So data that can be skipped (an update for an entity that the client does not know), data that
+  waits (a message behind a lost one, section 5), and bits that are copied to several connections must not use them: they send the hash.
+- An `Object` or `Delta` can be at most 32 deep in others, so a type that contains itself cannot use all of the stack.
+
 **Delta calls** take the value and a baseline that both sides have: `Changed(value, baseline)` writes one bit, and
-`DeltaInt(value, baseline, sizes)` writes a small difference in few bits. A type can add
+`DeltaInt(value, baseline, sizes)` writes a small difference in few bits. `DeltaRanged` is the same with a minimum and a maximum that the reader checks: use it for quantized numbers. A type can add
 `SerializeDelta(ar, value, baseline)` next to `Serialize`. Which baseline to use is NetGame's work
 ([`net-game.md`](net-game.md) section 8, "Delta serialization").
 
-Quantizers use only `+ - * /` and `floor`, so each platform gets the same bits, and
-`Quantize(Dequantize(q)) == q` always. NetGame depends on that rule. A `float` cannot hold it when the values are large next to the
+Quantizers use only `+ - * /`, `floor`, and `sqrt` for rotations. All are exact to the last bit, so each platform gets the same bits, and
+`Quantize(Dequantize(q)) == q` always. For a rotation with two parts that are nearly equal, the encoder looks for a code that
+has this rule, and the reader refuses the others. NetGame depends on that rule. A `float` cannot hold it when the values are large next to the
 step, so a range is an error at registration if its largest absolute value, or its size, is more than 2^22 steps. With steps of 0.001 m, that is about 4 km from the origin. A signed range has a **symmetric** mode, whose middle step is exactly 0.
 
 NetGame does not ask for such a function per component: it makes the serializer from the reflected fields. Only

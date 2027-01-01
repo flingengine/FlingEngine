@@ -72,9 +72,10 @@ namespace Fling
          * Copies bytes that have arrived. One Send of the other side can arrive in pieces, or together with the next
          * one.
          *
-         * @param t_OutResult  Ok when there were bytes (or the buffer is empty), WouldBlock when there are none yet.
-         *                     Closed when the other side has finished and all of its bytes were received. Failed when
-         * the connection broke, so bytes can be missing. After Failed it never becomes Closed.
+         * Closed means that the other side has finished, and all of its bytes were received. Failed means that the
+         * connection broke, so bytes can be missing. After Failed it never becomes Closed.
+         *
+         * @param t_OutResult  Ok when there were bytes (or the buffer is empty), WouldBlock when there are none yet
          * @return How many bytes were copied
          */
         std::size_t Receive(std::span<uint8> t_Buffer, SocketResult& t_OutResult);

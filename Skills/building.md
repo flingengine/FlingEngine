@@ -237,8 +237,8 @@ folder to that list. No engine change is needed. See "How to add a provider" in
 
 ## `FLING_WITH_NETWORKING`
 
-For a multiplayer game. OFF by default. ON puts the `NetCore` module (`Fling::NetCore`: sockets, transports, and later
-the packet protocol) in shipping builds too:
+For a multiplayer game. OFF by default. ON puts the `NetCore` module (`Fling::NetCore`: sockets, transports, the
+serializer, and later the packet protocol) in shipping builds too:
 
 ```bash
 cmake -B build -DFLING_WITH_NETWORKING=ON
