@@ -29,6 +29,7 @@
 #include <memory>
 #include <new>
 #include <sstream>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -962,6 +963,18 @@ namespace Fling
             }
             t_OutError = C.Writer && !IsCapturing() ? C.Writer->GetError() : String{};
             return t_OutError.empty();
+        }
+
+        void FlushCapture()
+        {
+            for (const ThreadTrack* Each = g_Tracks.load(std::memory_order_acquire); Each != nullptr; Each = Each->Next)
+            {
+                const uint64 Head = Each->Head.load(std::memory_order_acquire);
+                while (IsCapturing() && Each->Tail.load(std::memory_order_acquire) < Head)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+            }
         }
 
         void SetTotalsEnabled(const bool t_On)

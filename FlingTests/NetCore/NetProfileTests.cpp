@@ -48,12 +48,24 @@ namespace
             REQUIRE(ProfilerBackend::WaitForCapture(Error));
             ProfileCapture Capture;
             REQUIRE(ProfileCapture::Load(m_Path, Capture, Error));
+            REQUIRE(Capture.DroppedEvents() == 0);
             return Capture;
         }
 
     private:
         String m_Path;
     };
+
+    /** World.Run, but the capture loses no event: the time here is not real, so the writer must get time to follow. */
+    void RunRecorded(NetWorld& t_World, const int64 t_Ms)
+    {
+        constexpr int64 PartMs = 500;
+        for (int64 Done = 0; Done < t_Ms; Done += PartMs)
+        {
+            t_World.Run(std::min(PartMs, t_Ms - Done));
+            ProfilerBackend::FlushCapture();
+        }
+    }
 
     const ProfileNetStats::Stream& StreamOf(const ProfileNetStats& t_Net, const StringView t_Name)
     {
@@ -93,14 +105,13 @@ TEST_CASE("A profile capture has the traffic of the connections", "[NetCore][Net
         {
             std::ignore = static_cast<MessageStream&>(Ends[0]->Stream(0)).Send(0, std::vector<uint8>(20));
         };
-        World.Run(10'000);
+        RunRecorded(World, 10'000);
         REQUIRE(Ends[0]->IsOpen());
         Ends[1] = Server.Driver->Connections().front();
         Server.Cable->OnSend = {};
         Client.Cable->OnSend = {};
         // What the drivers say at their end is not counted here, so the capture ends first
         const ProfileCapture Capture = File.Load();
-        REQUIRE(Capture.DroppedEvents() == 0);
         const ProfileNetStats Net = ProfileNetwork(Capture);
 
         CHECK(Net.Sent.Packets == WirePackets);
@@ -158,9 +169,9 @@ TEST_CASE("A profile capture says why a packet was not used", "[NetCore][NetProf
     Node& Server = World.AddServer({});
     Node& Client = World.Add({}, {}, &Sim);
     Client.Driver->Connect(World.ServerEndpoint());
-    World.Run(3000);
+    RunRecorded(World, 3000);
     Client.Driver.reset();
-    World.Run(3000);
+    RunRecorded(World, 3000);
     const ProfileNetStats Net = ProfileNetwork(File.Load());
     CHECK(Server.Driver->Connections().empty());
     REQUIRE(Net.Refused.contains("Duplicate"));
@@ -178,7 +189,7 @@ TEST_CASE("A profile capture says why a connection ended", "[NetCore][NetProfile
     Node& Server = World.AddServer(Desc);
     Node& Client = World.Add(Desc);
     const auto Connection = Client.Driver->Connect(World.ServerEndpoint());
-    World.Run(1000);
+    RunRecorded(World, 1000);
     REQUIRE(Connection->IsOpen());
     REQUIRE(static_cast<MessageStream&>(Connection->Stream(0)).Send(0, std::vector<uint8>(20)));
     const auto Cut = [](std::vector<uint8>&)
@@ -187,7 +198,7 @@ TEST_CASE("A profile capture says why a connection ended", "[NetCore][NetProfile
     };
     Server.Cable->OnSend = Cut;
     Client.Cable->OnSend = Cut;
-    World.Run(15'000);
+    RunRecorded(World, 15'000);
     REQUIRE(Connection->DisconnectReason() == NetDisconnectReason::TimedOut);
     const ProfileNetStats Net = ProfileNetwork(File.Load());
     REQUIRE(Net.Links.size() == 2);
@@ -220,7 +231,7 @@ TEST_CASE("A profile capture says why a handshake was refused", "[NetCore][NetPr
         return true;
     };
     Client.Driver->Connect(World.ServerEndpoint());
-    World.Run(2000);
+    RunRecorded(World, 2000);
     const ProfileCapture Capture = File.Load();
     const ProfileNetStats Net = ProfileNetwork(Capture);
     REQUIRE(Net.Refused.contains("Malformed"));
@@ -241,7 +252,7 @@ TEST_CASE("A capture without the network has no scope for each packet", "[NetCor
         Desc.Streams.push_back(MessageStream::Describe("Quiet", {NetChannelMode::Unreliable}));
         World.AddServer(Desc);
         World.Add(Desc).Driver->Connect(World.ServerEndpoint());
-        World.Run(200);
+        RunRecorded(World, 200);
     }
     Profiler::StopCapture();
     String Error;

@@ -72,6 +72,13 @@ namespace Fling::ProfilerBackend
      */
     CORE_API bool WaitForCapture(String& t_OutError);
 
+    /**
+     * Wait until the writer has taken every event that was recorded before this call. For a program that runs faster
+     * than real time, such as a test: it can fill the buffer of a thread before the writer wakes, and then events are
+     * lost. Returns at once when no capture records.
+     */
+    CORE_API void FlushCapture();
+
     /** --profile: totals for each scope in memory, with no file. Independent of captures. */
     CORE_API void SetTotalsEnabled(bool t_On);
     CORE_API void ResetTotals();

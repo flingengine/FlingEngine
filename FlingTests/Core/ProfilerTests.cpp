@@ -316,6 +316,30 @@ TEST_CASE("A full buffer drops events and counts them", "[Profiler]")
     REQUIRE(Capture.Samples.size() + Capture.DroppedEvents() == Count);
 }
 
+TEST_CASE("A flush lets a capture keep more events than a buffer holds", "[Profiler]")
+{
+    // Four buffers of 65536 events, each part less than one buffer
+    constexpr int PartCount = 8;
+    constexpr int PerPart = 32'768;
+    const TempCapture File("flush");
+    const ProfileCapture Capture = Record(File,
+                                          []()
+                                          {
+                                              for (int Part = 0; Part < PartCount; ++Part)
+                                              {
+                                                  for (int i = 0; i < PerPart; ++i)
+                                                  {
+                                                      FLING_PROFILE_COUNTER("ProfilerTest.Flush", i);
+                                                  }
+                                                  ProfilerBackend::FlushCapture();
+                                              }
+                                          });
+    CHECK(Capture.DroppedEvents() == 0);
+    CHECK(Capture.Samples.size() == size_t{PartCount} * PerPart);
+    // No capture: it returns at once
+    ProfilerBackend::FlushCapture();
+}
+
 TEST_CASE("Allocations belong to the scope that made them", "[Profiler]")
 {
     const TempCapture File("memory");
