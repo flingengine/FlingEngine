@@ -1,7 +1,13 @@
 # Audio
 
-The `Audio` module (`FlingEngine/Audio`) plays sound effects and music. Gameplay says what it wants to hear in
-components, and the engine does the rest. The reasons for the design are in [`Plans/audio.md`](../Plans/audio.md).
+Gameplay says what it wants to hear in components, and the engine does the rest. There are two modules:
+
+| Module | What is in it | Who uses it |
+| --- | --- | --- |
+| `AudioGame` (`FlingEngine/AudioGame`) | `AudioComponents.h`: emitters, cues, music, pauses and volumes, with their systems. `AudioScene` turns them into voices | Gameplay |
+| `AudioCore` (`FlingEngine/AudioCore`) | `AudioEngine` (voices, and the life of the audio thread), `AudioClip` (files), the mixer, the decoders and the devices of each platform. It knows no world and no entity | `AudioGame` and `Application`. Gameplay only for `AudioClip::Load` |
+
+The reasons for the design are in [`Plans/audio.md`](../Plans/audio.md).
 
 - Files: WAV, MP3 and Ogg Vorbis, mono or stereo. Paths are relative to the assets folder.
 - Devices: WASAPI on Windows. PulseAudio (PipeWire too), then ALSA, on Linux. With no device the
@@ -21,10 +27,10 @@ components, and the engine does the rest. The reasons for the design are in [`Pl
 #include "AudioComponents.h"
 
 // A shot, at a place in the world
-ctx.Queue<AudioCues>().Push(AudioCue{.Clip = "Audio/Shot.wav", .Position = Muzzle});
+ctx.Queue<AudioCues>().Push({.Clip = "Audio/Shot.wav", .Position = Muzzle});
 
-// A menu click: not in the world, and heard while the effects are paused
-ctx.Queue<AudioCues>().Push(AudioCue{.Clip = "Audio/Click.wav", .Bus = AudioBus::Ui, .SpatialBlend = 0.0f});
+// A menu click. With no Position it is not in the world, and on the Ui bus it is heard while the effects are paused
+ctx.Queue<AudioCues>().Push({.Clip = "Audio/Click.wav", .Bus = AudioBus::Ui});
 
 // Other music, with a crossfade of two seconds. An empty Clip fades the music out
 BackgroundMusic& Music = ctx.Singleton<BackgroundMusic>();
@@ -34,8 +40,9 @@ Music.FadeSeconds = 2.0f;
 
 - `AudioEmitter::SpatialBlend` goes from 0 (plain 2D) to 1 (in the world). Change it over time to
   blend, for example when a player gets into the car whose radio plays.
-- An emitter plays when it appears, because `Playing` is true. `Playing = false` stops it, and true
-  again plays it from the start. Add 1 to `PlayCount` to play it again from the start.
+- An emitter plays when it appears. `State` changes that: `AudioState::Paused` holds the place, and `Stopped` ends the
+  sound. To play it again from the start, add 1 to `RestartCount`. Do not set `Stopped` and then `Playing` for that: a
+  frame does not show each tick, so it can miss it.
 - A sound past its `MaxDistance` is silent. One that starts there does not play. A loop gives its voice back, and
   starts again when it is back in range.
 - At most 64 sounds play at the same time, and music has four more voices. A sound that finds no
@@ -50,11 +57,12 @@ replay would not agree. Gameplay that must wait for a sound counts ticks.
 
 ## Load the clips
 
-A clip loads the first time that it plays, on the main thread, so a large one can make a frame slow. Load the
-clips of your cues before that, in `Game::Init`:
+The clip of an emitter loads when the emitter appears, so with the level. The clip of a cue loads when the cue first
+plays, on the main thread, so a large one can make a frame slow. Load the clips of your cues before that, in
+`Game::Init`:
 
 ```cpp
-AudioClip::Load("Audio/Shot.wav", AudioLoadMode::Decode);
+AudioClip::Load("Audio/Shot.wav");
 ```
 
 - A cue whose clip was not loaded still plays, and a warning is in the log.
@@ -73,7 +81,7 @@ ctx.Singleton<AudioPause>().Effects = false;
 ctx.Singleton<MusicOverlay>().Clip = "";
 
 // Hold only one emitter
-ctx.Get<AudioEmitter>(Generator).Paused = true;
+ctx.Get<AudioEmitter>(Generator).State = AudioState::Paused;
 ```
 
 - A sound is held while its emitter **or** its bus is paused. So closing the menu does not start an
@@ -102,8 +110,17 @@ the product of two parts:
 | The user, the other buses | `[Audio] MusicVolume`, `EffectsVolume`, `UiVolume` | At start |
 | Gameplay, each bus | The singleton `AudioVolume` (`Write<AudioVolume>`) | At run time, from a fixed system |
 
-Use `AudioVolume` for a settings menu made of gameplay code, or to lower the music while somebody speaks.
-Every change of volume ramps, so it does not click.
+`AudioVolume` has one value for each bus, so let **one** system of the game own it. That system sets the whole value in
+each tick, from the state of the game. For example, a settings menu and music that is lower while somebody speaks:
+
+```cpp
+// Speech is a component of the game. It goes down and up over some ticks, so the change is slow
+Speech.MusicLevel = MoveTowards(Speech.MusicLevel, Speech.Active ? 0.3f : 1.0f, 2.0f * Time.Delta);
+ctx.Singleton<AudioVolume>().Music = Settings.Music * Speech.MusicLevel;
+```
+
+- Do not add to `AudioVolume` or read it. A rollback leaves it alone, so a tick that runs again would add two times.
+- A change takes 10 ms, so it does not click. A longer fade is the work of the game, as above.
 
 ## Run with no sound
 
@@ -130,8 +147,8 @@ server that hangs, the game cannot close. `auto` avoids it.
 Each frame writes the time of that frame, so two runs with `--exec direct` give the same file. Add
 `--replay-input Sandbox/Tests/Input/audio_demo.input.jsonl` to press the keys of the demo.
 
-`AudioTests` mixes offline. `AudioTestUtil.h` makes clips of a sine and measures them. The
-devices themselves have one test, which CTest does not run: `AudioTests "[device]"` plays two seconds of a tone.
+`AudioCoreTests` and `AudioGameTests` mix offline. `AudioTestUtil.h` makes clips of a sine and measures them. The
+devices themselves have one test, which CTest does not run: `AudioCoreTests "[device]"` plays two seconds of a tone.
 Set `FLING_AUDIO_BACKEND` to pick the device.
 
 ## Measure the cost
@@ -175,8 +192,11 @@ FlingProf scope /tmp/audio.flingprof Audio.Block
 
 - State goes to the frame side in the published tick, and one-shots go in a queue, because a frame can skip a tick.
 - Nothing goes from the frame side back to the tick.
-- `AudioScene` compares the snapshot with the voices that play. It is the only code that loads clips.
+- `AudioScene` compares the snapshot with the voices that play. It is the only code of the engine that loads clips.
+- `AudioEngine` starts the audio thread with `Thread::Create`, as "Audio Thread", and ends it with `Kill`. With
+  `Threaded = false` there is no thread, and `AudioOfflineRenderer` mixes as much as the time that went by. Headless runs,
+  `--dump-audio` and the tests use that.
 - The audio thread never touches the world, never waits for the main thread and never frees a clip. When you
   change `AudioMixer::Render`, do not add a heap allocation (a test counts them).
 - A rollback does not play the cues of a tick again (`AudioCueLink::LastTickSent`).
-- A new platform is one new file in `Audio/src/Backends/`, an `AudioDevice`, and its place in `AudioOutput.cpp`.
+- A new platform is one new file in `AudioCore/src/Backends/`, an `AudioDevice`, and its place in `AudioOutput.cpp`.
