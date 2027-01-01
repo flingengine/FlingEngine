@@ -336,6 +336,13 @@ TEST_CASE("The ping follows its samples", "[NetCore][NetAcks]")
     CHECK(Ping.PingNs() == 90 * Ms);
     CHECK(Ping.JitterNs() == 20 * Ms);
     CHECK(Ping.LowestNs() == 80 * Ms);
+    // A queue that fills slowly is not jitter, also when the ping is far behind it
+    NetPing Queue;
+    for (int64 Count = 0; Count < 100; ++Count)
+    {
+        Queue.Add((40 + 4 * Count) * Ms, Count * 30 * Ms);
+    }
+    CHECK(Queue.JitterNs() < 5 * Ms);
 
     // The low one is forgotten after 10 to 15 s
     for (int64 Second = 1; Second <= 9; ++Second)

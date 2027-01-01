@@ -10,6 +10,7 @@ namespace Fling
     /**
      * How many bytes per second one connection may send. The rate grows slowly while packets arrive, and drops by a
      * third when too many are lost, or when the round trip gets much longer, because then a queue fills on the way.
+     * The loss is judged over many packets, so that bad luck with a few of them does not count.
      */
     class NETCORE_API NetSendBudget
     {
@@ -46,6 +47,11 @@ namespace Fling
         int64 m_PeriodStartNs;
         uint64 m_SentBytes = 0;
         uint32 m_Delivered = 0;
+
+        /** What became of the last packets, for the loss. This runs on over more than one change. */
+        uint32 m_Known = 0;
         uint32 m_Lost = 0;
+        /** The last packets lost too much, so the rate does not grow. */
+        bool m_IsHeld = false;
     };
 } // namespace Fling

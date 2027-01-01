@@ -437,6 +437,8 @@ namespace Fling
     {
         FLING_PROFILE_SCOPE("NetDriver.Send");
         const int64 Now = PlatformTime::NowNanoseconds();
+        m_StepNs = Now - m_LastSendNs;
+        m_LastSendNs = Now;
         for (const auto& [Handle, Item] : m_Connections)
         {
             if (Item->IsOpen() && !Item->m_IsEnding)
@@ -527,6 +529,7 @@ namespace Fling
         NetWriteInfo Info;
         Info.Packet = ++t_Connection.m_LastPacket;
         Info.NowNs = t_NowNs;
+        Info.StepNs = m_StepNs;
         Info.PingNs = static_cast<int64>(static_cast<double>(t_Connection.m_Stats.PingMs) * 1'000'000.0);
         Info.HeartbeatNs = static_cast<int64>(m_Desc.Settings.HeartbeatMs) * 1'000'000;
         Info.TimeoutNs = static_cast<int64>(m_Desc.Settings.TimeoutMs) * 1'000'000;

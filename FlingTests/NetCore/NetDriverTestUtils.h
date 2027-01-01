@@ -44,7 +44,7 @@ namespace Fling::NetTest
                 std::vector<uint8> Bytes(Item.Bytes.begin(), Item.Bytes.end());
                 if (!m_Wire->OnSend || m_Wire->OnSend(Bytes))
                 {
-                    const Datagram Changed{Item.Remote, Bytes};
+                    const Datagram Changed{Item.Remote, Bytes, Item.Local};
                     Path().Send({&Changed, 1}, t_OutResult);
                 }
             }

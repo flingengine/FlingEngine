@@ -139,6 +139,22 @@ namespace Fling
     {
     }
 
+    SimulatedTransport::~SimulatedTransport()
+    {
+        FlushSend(std::numeric_limits<int64>::max() - 1);
+    }
+
+    void SimulatedTransport::SetSettings(const NetSimSettings& t_Settings)
+    {
+        m_Settings = t_Settings;
+        for (Direction* const Way : {&m_Outgoing, &m_Incoming})
+        {
+            // Else the first new datagrams wait for the last one of the old settings
+            Way->LastDueNs = 0;
+            Way->PipeFreeNs = 0;
+        }
+    }
+
     void SimulatedTransport::Direction::Add(const NetSimSettings& t_Settings,
                                             const int64 t_NowNs,
                                             const Datagram& t_Datagram)
@@ -180,7 +196,7 @@ namespace Fling
             LastDueNs = DueNs;
         }
 
-        HeldDatagram Copy{t_Datagram.Remote, {t_Datagram.Bytes.begin(), t_Datagram.Bytes.end()}};
+        HeldDatagram Copy{t_Datagram.Remote, {t_Datagram.Bytes.begin(), t_Datagram.Bytes.end()}, t_Datagram.Local};
         if (Duplicated)
         {
             Held.emplace(std::pair(DueNs + DuplicateNs, NextOrder + 1), Copy);
@@ -199,7 +215,7 @@ namespace Fling
         while (m_Outgoing.NextDueNs() <= t_NowNs)
         {
             HeldDatagram& First = m_Outgoing.Held.begin()->second;
-            const Datagram Item{First.Remote, First.Bytes};
+            const Datagram Item{First.Remote, First.Bytes, First.Local};
             SocketResult Ignored = SocketResult::Ok;
             m_Inner->Send({&Item, 1}, Ignored);
             m_Outgoing.Held.erase(m_Outgoing.Held.begin());
@@ -252,6 +268,7 @@ namespace Fling
             const HeldDatagram& From = m_Incoming.Held.begin()->second;
             Datagram& To = t_Datagrams[Received++];
             To.Remote = From.Remote;
+            To.Local = From.Local;
             To.Bytes = To.Bytes.first(From.Bytes.size() <= To.Bytes.size() ? From.Bytes.size() : 0);
             std::copy_n(From.Bytes.begin(), To.Bytes.size(), To.Bytes.begin());
             m_Incoming.Held.erase(m_Incoming.Held.begin());

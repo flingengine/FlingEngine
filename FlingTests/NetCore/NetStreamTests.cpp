@@ -145,17 +145,45 @@ TEST_CASE("The send budget follows the network", "[NetCore][NetStream]")
     Rate = Budget.BytesPerSecond();
     // Not used, so it proves nothing
     CHECK(Step(20, 0, 40, 100) == Rate);
-    // 10% is what some networks have all the time
-    CHECK(Step(18, 2, 40, 100) == Rate);
+    // Bad luck with a few packets changes nothing. But it does not grow on them
+    CHECK(Step(17, 3, 40, 1'000'000) == Rate + MaxPacketBytes);
+    Rate = Budget.BytesPerSecond();
+    // The 100 packets of before are full with the first of these. Then 100 packets with 10% loss, which some networks
+    // have all the time
+    for (uint32 Count = 0; Count < 6; ++Count)
+    {
+        Step(18, 2, 40, 1'000'000);
+    }
+    CHECK(Budget.BytesPerSecond() == Rate + 6 * MaxPacketBytes);
+    // 15% is too much, which takes 100 packets to know. It does not grow on the way
+    Rate = Budget.BytesPerSecond();
+    for (uint32 Count = 0; Count < 4; ++Count)
+    {
+        CHECK(Step(17, 3, 40, 1'000'000) == Rate);
+    }
     CHECK(Step(17, 3, 40, 1'000'000) == Rate - Rate / 3);
     Rate = Budget.BytesPerSecond();
-    // Too few packets to say anything
+    // It does not grow either until 20 packets say that it is better
+    CHECK(Step(19, 0, 40, 1'000'000) == Rate);
+    CHECK(Step(19, 0, 40, 1'000'000) == Rate + MaxPacketBytes);
+    for (uint32 Count = 0; Count < 4; ++Count)
+    {
+        Step(20, 0, 40, 100);
+    }
+    Rate = Budget.BytesPerSecond();
+    // Half of the packets lost shows at once, but not with 9 of them
     CHECK(Step(4, 5, 40, 100) == Rate);
+    CHECK(Step(5, 6, 40, 100) == Rate - Rate / 3);
     Step(20, 0, 40, 100);
     Rate = Budget.BytesPerSecond();
-    for (uint32 Count = 0; Count < 12; ++Count)
+    // A queue that fills
+    for (int64 PingMs = 40; PingMs < 300; PingMs += 10)
     {
-        Step(20, 0, 300, 1'000'000);
+        Step(20, 0, PingMs, 100);
+    }
+    for (uint32 Count = 0; Count < 10; ++Count)
+    {
+        Step(20, 0, 300, 100);
     }
     CHECK(Budget.BytesPerSecond() < Rate);
     for (uint32 Count = 0; Count < 20; ++Count)

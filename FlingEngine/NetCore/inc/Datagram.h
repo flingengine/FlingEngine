@@ -31,5 +31,12 @@ namespace Fling
     {
         NetEndpoint Remote;
         std::span<uint8> Bytes;
+
+        /**
+         * The address of this machine. Receive: the one that the datagram came to. Send: the one to send it from, or
+         * IpAddress::Any to let the OS pick. A server on a machine with several addresses must answer from the one that
+         * the client knows, or the client and its router drop the answer.
+         */
+        IpAddress Local = IpAddress::Any();
     };
 } // namespace Fling

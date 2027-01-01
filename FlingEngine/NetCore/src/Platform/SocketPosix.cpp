@@ -76,6 +76,76 @@ namespace Fling
             return Result;
         }
 
+        /** Memory for the local address that goes with one datagram. */
+        struct alignas(cmsghdr) LocalMemory
+        {
+            std::array<char, CMSG_SPACE(sizeof(in6_pktinfo)) + CMSG_SPACE(sizeof(in_pktinfo))> Bytes;
+        };
+
+        /** Asks the OS for the local address of each datagram. */
+        bool AskForLocal(const int t_Handle, const int t_Family)
+        {
+            const int On = 1;
+            return t_Family == AF_INET6 ? setsockopt(t_Handle, IPPROTO_IPV6, IPV6_RECVPKTINFO, &On, sizeof(On)) == 0
+                                        : setsockopt(t_Handle, IPPROTO_IP, IP_PKTINFO, &On, sizeof(On)) == 0;
+        }
+
+        /** Any when the OS did not say. */
+        IpAddress ReadLocal(msghdr& t_Message)
+        {
+            IpAddress Result = IpAddress::Any();
+            for (cmsghdr* Part = CMSG_FIRSTHDR(&t_Message); Part != nullptr; Part = CMSG_NXTHDR(&t_Message, Part))
+            {
+                if (Part->cmsg_level == IPPROTO_IPV6 && Part->cmsg_type == IPV6_PKTINFO)
+                {
+                    in6_pktinfo Info;
+                    std::memcpy(&Info, CMSG_DATA(Part), sizeof(Info));
+                    std::memcpy(Result.Bytes.data(), &Info.ipi6_addr, 16);
+                }
+                else if (Part->cmsg_level == IPPROTO_IP && Part->cmsg_type == IP_PKTINFO)
+                {
+                    in_pktinfo Info;
+                    std::memcpy(&Info, CMSG_DATA(Part), sizeof(Info));
+                    Result = IpAddress::FromV4(0, 0, 0, 0);
+                    std::memcpy(Result.Bytes.data() + 12, &Info.ipi_spec_dst, 4);
+                }
+            }
+            return Result;
+        }
+
+        /** Makes the OS send from this address. An IPv6 socket takes an IPv4 address in its IPv6 form. */
+        void WriteLocal(const IpAddress& t_Local, const int t_Family, LocalMemory& t_Memory, msghdr& t_Out)
+        {
+            if (t_Local == IpAddress::Any() || (t_Family == AF_INET && !t_Local.IsV4()))
+            {
+                return;
+            }
+            t_Memory.Bytes.fill(0);
+            t_Out.msg_control = t_Memory.Bytes.data();
+            t_Out.msg_controllen = t_Memory.Bytes.size();
+            cmsghdr* const Part = CMSG_FIRSTHDR(&t_Out);
+            if (t_Family == AF_INET6)
+            {
+                in6_pktinfo Info{};
+                std::memcpy(&Info.ipi6_addr, t_Local.Bytes.data(), 16);
+                Part->cmsg_level = IPPROTO_IPV6;
+                Part->cmsg_type = IPV6_PKTINFO;
+                Part->cmsg_len = CMSG_LEN(sizeof(Info));
+                std::memcpy(CMSG_DATA(Part), &Info, sizeof(Info));
+                t_Out.msg_controllen = CMSG_SPACE(sizeof(Info));
+            }
+            else
+            {
+                in_pktinfo Info{};
+                std::memcpy(&Info.ipi_spec_dst, t_Local.Bytes.data() + 12, 4);
+                Part->cmsg_level = IPPROTO_IP;
+                Part->cmsg_type = IP_PKTINFO;
+                Part->cmsg_len = CMSG_LEN(sizeof(Info));
+                std::memcpy(CMSG_DATA(Part), &Info, sizeof(Info));
+                t_Out.msg_controllen = CMSG_SPACE(sizeof(Info));
+            }
+        }
+
         SocketResult SendError(const int t_Error)
         {
             switch (t_Error)
@@ -265,15 +335,21 @@ namespace Fling
             return std::nullopt;
         }
 
-        // Do not split a datagram on the way: one that is too big fails with TooBig. The IPv4 option also holds for the
-        // IPv4 traffic of an IPv6 socket.
-        const int Discover = IP_PMTUDISC_DO;
-        const int DiscoverV6 = IPV6_PMTUDISC_DO;
+        // Do not split a datagram on the way: one that is too big for the network of this machine fails with TooBig.
+        // Not IP_PMTUDISC_DO: that believes every message about a smaller limit, and anyone can send a false one. The
+        // IPv4 option also holds for the IPv4 traffic of an IPv6 socket.
+        const int Discover = IP_PMTUDISC_PROBE;
+        const int DiscoverV6 = IPV6_PMTUDISC_PROBE;
         if (setsockopt(Made->Os.Handle, IPPROTO_IP, IP_MTU_DISCOVER, &Discover, sizeof(Discover)) != 0 ||
             (Made->Os.Family == AF_INET6 &&
              setsockopt(Made->Os.Handle, IPPROTO_IPV6, IPV6_MTU_DISCOVER, &DiscoverV6, sizeof(DiscoverV6)) != 0))
         {
             t_OutError = ErrorText("could not set \"don't fragment\"", errno);
+            return std::nullopt;
+        }
+        if (!AskForLocal(Made->Os.Handle, Made->Os.Family))
+        {
+            t_OutError = ErrorText("could not ask for the local address of each datagram", errno);
             return std::nullopt;
         }
 
@@ -300,6 +376,7 @@ namespace Fling
             std::array<mmsghdr, BatchSize> Messages{};
             std::array<iovec, BatchSize> Buffers{};
             std::array<sockaddr_storage, BatchSize> Addresses;
+            std::array<LocalMemory, BatchSize> Locals;
 
             // Up to the first that this socket cannot send to
             const std::size_t Wanted = Math::Min(t_Datagrams.size() - Sent, BatchSize);
@@ -317,6 +394,7 @@ namespace Fling
                 Messages[Count].msg_hdr.msg_namelen = Length;
                 Messages[Count].msg_hdr.msg_iov = &Buffers[Count];
                 Messages[Count].msg_hdr.msg_iovlen = 1;
+                WriteLocal(Item.Local, m_State->Os.Family, Locals[Count], Messages[Count].msg_hdr);
             }
             if (Count == 0)
             {
@@ -355,6 +433,7 @@ namespace Fling
             std::array<mmsghdr, BatchSize> Messages{};
             std::array<iovec, BatchSize> Buffers{};
             std::array<sockaddr_storage, BatchSize> Addresses;
+            std::array<LocalMemory, BatchSize> Locals;
             const std::size_t Count = Math::Min(t_Datagrams.size() - Received, BatchSize);
             for (std::size_t Index = 0; Index < Count; ++Index)
             {
@@ -364,6 +443,8 @@ namespace Fling
                 Messages[Index].msg_hdr.msg_namelen = sizeof(sockaddr_storage);
                 Messages[Index].msg_hdr.msg_iov = &Buffers[Index];
                 Messages[Index].msg_hdr.msg_iovlen = 1;
+                Messages[Index].msg_hdr.msg_control = Locals[Index].Bytes.data();
+                Messages[Index].msg_hdr.msg_controllen = Locals[Index].Bytes.size();
             }
 
             const int Taken =
@@ -386,6 +467,7 @@ namespace Fling
                 Datagram& Item = t_Datagrams[Received + Index];
                 const bool Cut = (Messages[Index].msg_hdr.msg_flags & MSG_TRUNC) != 0;
                 Item.Remote = FromSockaddr(Addresses[Index]);
+                Item.Local = ReadLocal(Messages[Index].msg_hdr);
                 Item.Bytes = Item.Bytes.first(Cut ? 0 : Messages[Index].msg_len);
             }
             Received += static_cast<std::size_t>(Taken);

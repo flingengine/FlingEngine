@@ -63,7 +63,7 @@ namespace Fling
 
     bool BulkStream::Send(std::vector<uint8> t_Bytes)
     {
-        if (!m_MaySend || t_Bytes.size() > m_MaxBytes)
+        if (m_HasEnded || !m_MaySend || t_Bytes.size() > m_MaxBytes)
         {
             return false;
         }
