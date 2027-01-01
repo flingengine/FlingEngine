@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <catch2/catch_all.hpp>
 #include <chrono>
 #include <deque>
@@ -651,6 +652,39 @@ TEST_CASE("Of two tries to reach one server, the newer one stays", "[NetCore][Ne
     CHECK(Server.Driver->Connections().size() == 1);
 }
 
+TEST_CASE("A slow name lookup does not end a newer connection", "[NetCore][NetProtocol]")
+{
+    NetWorld World;
+    Node& Server = World.AddServer({});
+    NetDriverDesc Desc;
+    const auto IsFound = std::make_shared<std::atomic<bool>>(false);
+    Desc.LookupHost = [IsFound](StringView, String&) -> std::vector<IpAddress>
+    {
+        while (!*IsFound)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return {IpAddress::Loopback()};
+    };
+    Node& Client = World.Add(std::move(Desc));
+    const auto First = Client.Driver->Connect("server.example", NetWorld::ServerPort);
+    const auto Second = Client.Driver->Connect(World.ServerEndpoint());
+    World.Run(200);
+    CHECK(First->Status() == Status::Resolving);
+    CHECK(Second->Status() == Status::Connected);
+    *IsFound = true;
+    // The lookup has a real thread
+    for (uint32 Count = 0; Count < 5000 && First->Status() == Status::Resolving; ++Count)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        World.Run(1);
+    }
+    World.Run(1000);
+    CHECK(First->DisconnectReason() == Reason::LocalRequest);
+    CHECK(Second->Status() == Status::Connected);
+    CHECK(Server.StatusList() == std::vector{Status::Connected});
+}
+
 // Not in CTest, because it uses the network of the OS and takes some minutes: NetCoreTests "[NetSoakUdp]"
 TEST_CASE("Everything arrives once over real sockets, with real threads", "[.][NetSoakUdp]")
 {
@@ -726,4 +760,14 @@ TEST_CASE("Everything arrives once over real sockets, with real threads", "[.][N
     CHECK(ToServer.Sent[0] > 100);
     ToServer.Check();
     ToClient.Check();
+    Connection->Disconnect();
+    OnServer->Disconnect();
+    for (uint32 Step = 0; Step < 100 && (Connection->IsOpen() || OnServer->IsOpen()); ++Step)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        Server->Receive();
+        Client->Receive();
+    }
+    CheckReports(*FromServer, *FromClient, true, false);
+    CheckReports(*FromClient, *FromServer, true, false);
 }

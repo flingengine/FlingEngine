@@ -191,13 +191,21 @@ namespace Fling
             New->StartNs = t_NowNs;
             New->NextTryNs = t_NowNs;
             // An older try to the same server ends now. The answers of two tries would cross, and the server could end
-            // the one that this side keeps
+            // the one that this side keeps. This one can be the older one, when the lookup of its host name took long
             for (auto& [Handle, Item] : m_Peers)
             {
                 const bool IsTry = Item->Now == Phase::Requesting || Item->Now == Phase::Responding;
-                if (IsTry && std::ranges::find_first_of(Item->Candidates, New->Candidates) != Item->Candidates.end())
+                const bool IsOpen = Item->Now == Phase::Open && !Item->IsIncoming;
+                if (IsTry && Handle < New->Handle &&
+                    std::ranges::find_first_of(Item->Candidates, New->Candidates) != Item->Candidates.end())
                 {
                     Close(*Item, NetDisconnectReason::LocalRequest, {}, false, t_NowNs);
+                }
+                else if ((IsTry || IsOpen) && Handle > New->Handle &&
+                         std::ranges::find(New->Candidates, Item->Remote) != New->Candidates.end())
+                {
+                    Close(*New, NetDisconnectReason::LocalRequest, {}, false, t_NowNs);
+                    return;
                 }
             }
             m_Peers.emplace(t_Command.Handle, std::move(New));
@@ -565,13 +573,13 @@ namespace Fling
         {
             return;
         }
-        // The server keeps one connection for this address, so an older one is dead there. It still has it when this
-        // side has a new address, so it is told
+        // The server keeps one connection for this address, so an older one is dead there. Only when this side has a
+        // new address does the server keep the older one too, until its timeout
         for (auto& [Handle, Item] : m_Peers)
         {
             if (!Item->IsIncoming && Item->Now == Phase::Open && Item->Remote == t_From)
             {
-                Close(*Item, NetDisconnectReason::LocalRequest, {}, true, t_NowNs);
+                Close(*Item, NetDisconnectReason::LocalRequest, {}, false, t_NowNs);
             }
         }
         NetNotice Notice;
