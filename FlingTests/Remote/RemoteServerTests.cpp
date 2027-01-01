@@ -526,7 +526,7 @@ TEST_CASE("Remote session: the file holds the secret, for this user, for this ru
     RemoteServer Second(Fixture.Commands);
     String Error;
     REQUIRE_FALSE(Second.Start({.Port = Fixture.Session.Port, .SessionFolder = {}}, Error));
-    REQUIRE_THAT(Error, ContainsSubstring("cannot listen on 127.0.0.1"));
+    REQUIRE_THAT(Error, ContainsSubstring("could not open a TCP listener on 127.0.0.1"));
 
     Fixture.Server.Stop();
     REQUIRE_FALSE(std::filesystem::exists(PathFromUtf8(Path)));

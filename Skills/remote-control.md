@@ -101,7 +101,8 @@ With no request, nothing measurable: two empty queues to look at on each tick. T
 bound what a busy client costs. They do not make it free: each frame and each tick can lose about
 1 ms, and one long command or read is never cut in two.
 
-- The sockets, the check of a request and the text of an answer are on a thread of their own.
+- The sockets, the check of a request and the text of an answer are on a thread of their own. It
+  sleeps until a client or an answer needs it (`TcpListener::WaitForAny` in NetCore).
 - `RemoteServer::Pump` starts no new command after 1 ms of a frame (`MaxPumpTimeNs`).
 - A client that has 32 requests with no answer, or 1 MB of answers that it did not read, must wait:
   the server leaves its next requests in the socket. Nothing is lost.

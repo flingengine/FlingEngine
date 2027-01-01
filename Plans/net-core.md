@@ -108,6 +108,8 @@ them**: one lost TCP segment holds back everything after it.
 - Nothing blocks except `Wait`. `Connect` only starts, and `FinishConnect` tells how it went. The caller has its own time limit.
 - `Receive` tells a clean end (`Closed`) from a broken connection (`Failed`), after which bytes can be missing.
 - `TcpListener` accepts connections from this machine only, unless it gets another address.
+- `TcpListener::WaitForAny` lets one thread serve many connections: it sleeps until one of them, a new connection or a `Wake`
+  needs it. The server of `Remote` (the `fling` tool) works this way.
 - There is no encryption. A connection over the internet needs TLS, which is a decision of its own.
 
 ### Transports

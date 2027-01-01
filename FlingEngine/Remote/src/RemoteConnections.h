@@ -4,8 +4,8 @@
 #include "FlingTypes.h"
 #include "Json.h"
 #include "RemoteProtocol.h"
-#include "Socket.h"
 #include "Strings/String.h"
+#include "TcpListener.h"
 #include "Threading/Mutex.h"
 #include "Threading/ThreadQueue.h"
 #include "Threading/ThreadSafety.h"
@@ -15,6 +15,8 @@
 #include <cstddef>
 #include <deque>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace Fling
@@ -35,7 +37,7 @@ namespace Fling
     {
     public:
         /** @param t_Commands  Must not change while this exists: the thread checks the requests against it. */
-        RemoteConnections(Socket t_Listener, String t_Token, const DevCommands& t_Commands);
+        RemoteConnections(TcpListener t_Listener, String t_Token, const DevCommands& t_Commands);
 
         RemoteConnections(const RemoteConnections&) = delete;
         RemoteConnections& operator=(const RemoteConnections&) = delete;
@@ -44,7 +46,7 @@ namespace Fling
         void Run();
 
         /** Any thread. Run returns soon after, and sends the replies that it has first. */
-        void RequestStop() { m_StopRequested.store(true, std::memory_order_release); }
+        void RequestStop();
 
         /** Main thread: run the requests in order. Start no new one after t_MaxNs. One always runs. */
         void RunRequests(int64 t_MaxNs);
@@ -55,7 +57,8 @@ namespace Fling
         struct Client
         {
             uint64 Id = 0;
-            Socket Connection;
+            /** Nothing once it is closed. */
+            std::optional<TcpSocket> Connection;
             String Received;
             String ToSend;
             bool HasSaidHello = false;
@@ -82,8 +85,15 @@ namespace Fling
             Json Result;
         };
 
-        /** The replies on their way to the thread. Shared, because a reply can outlive the server. */
-        using Outbox = ThreadQueue<Reply>;
+        /** What a reply needs to get to the thread. Shared, because a reply can outlive the server. */
+        struct Outbox
+        {
+            explicit Outbox(TcpListener t_Listener) : Listener(std::move(t_Listener)) {}
+
+            ThreadQueue<Reply> Replies;
+            /** Only the thread of the server uses it. The others call its Wake, which ends the wait of that thread. */
+            TcpListener Listener;
+        };
 
         void TakeReplies();
         void AcceptClients();
@@ -93,7 +103,7 @@ namespace Fling
         static bool CanServe(const Client& t_Client);
 
         /** One turn of a client: a bounded part of what it sent, so that the others and a stop get their turn. */
-        void Serve(Client& t_Client, const Socket::WaitItem& t_Ready);
+        void Serve(Client& t_Client);
         static void ReadFrom(Client& t_Client);
         void HandleLines(Client& t_Client);
         void HandleLine(Client& t_Client, StringView t_Line);
@@ -104,7 +114,6 @@ namespace Fling
         static void
         Refuse(Client& t_Client, const Json& t_Id, int32 t_Code, StringView t_Message, bool t_Close = false);
 
-        Socket m_Listener;
         const String m_Token;
         const DevCommands& m_Commands;
         /** After a failed accept, such as no more file handles: do not try again before this. */
@@ -115,6 +124,6 @@ namespace Fling
         ThreadQueue<RemoteRequest> m_Requests;
         /** Main thread only: the requests that had no time in the last frame. */
         std::deque<RemoteRequest> m_WaitingRequests;
-        std::shared_ptr<Outbox> m_Replies = std::make_shared<Outbox>();
+        const std::shared_ptr<Outbox> m_Outbox;
     };
 } // namespace Fling

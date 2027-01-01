@@ -12,7 +12,7 @@
 #   --toolset 2022|2026   Visual Studio compiler (default 2026)
 #   --config <type>       Debug or Release (default Debug)
 #   --target <name>       Build one CMake target
-#   --networking          Build with FLING_WITH_NETWORKING=ON, so NetCore is compiled
+#   --networking          Build with FLING_WITH_NETWORKING=ON, for a shipping build with NetCore
 #   --test                Also run CTest under Wine
 #   --jobs <n>            Parallel compile jobs
 #   --rebuild-image       Download the toolchain again

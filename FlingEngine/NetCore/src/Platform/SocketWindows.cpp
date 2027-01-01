@@ -307,18 +307,23 @@ namespace Fling
                 // comes after the look sets it again, or was there for the look to see.
                 WSAResetEvent(SocketEvent);
                 const bool Ready = IsReady(Handle, t_For);
+                Sleep(Ready ? std::chrono::nanoseconds(0) : t_Timeout);
+                return Ready || IsReady(Handle, t_For);
+            }
 
+            /** Sleeps until SocketEvent, a wake, or the end of the time. */
+            void Sleep(const std::chrono::nanoseconds t_Timeout) const
+            {
                 // Rounded up to milliseconds, so a short wait does not become a spin
                 constexpr int64 MsNs = 1'000'000;
                 const int64 Nanoseconds = Math::Clamp<int64>(t_Timeout.count(), 0, 3'600'000 * MsNs);
-                const DWORD Milliseconds = Ready ? 0 : static_cast<DWORD>((Nanoseconds + MsNs - 1) / MsNs);
+                const DWORD Milliseconds = static_cast<DWORD>((Nanoseconds + MsNs - 1) / MsNs);
                 const std::array<WSAEVENT, 2> Events = {WakeEvent, SocketEvent};
                 const DWORD Result = WSAWaitForMultipleEvents(2, Events.data(), FALSE, Milliseconds, FALSE);
                 if (Result == WSA_WAIT_EVENT_0)
                 {
                     WSAResetEvent(WakeEvent);
                 }
-                return Ready || IsReady(Handle, t_For);
             }
 
             NetEndpoint LocalEndpoint() const
@@ -527,8 +532,10 @@ namespace Fling
         bool Broken = false;
         /** Connecting ended, and neither FinishConnect nor Wait has told the caller. */
         bool ConnectNews = false;
-        /** What sets the event of the socket now. */
-        long Events = TcpEvents;
+        /** The event that the OS sets for this socket: its own, or the one of a listener (WaitForAny). */
+        WSAEVENT Event = WSA_INVALID_EVENT;
+        /** What sets that event. */
+        long Events = 0;
         /** FinishSending was called while it connected. */
         bool FinishWhenConnected = false;
 
@@ -566,6 +573,40 @@ namespace Fling
                     shutdown(Os.Handle, SD_SEND);
                 }
             }
+        }
+
+        /** True when a wait must not sleep: connecting ended and the caller does not know it yet, or it failed. */
+        bool HasNews()
+        {
+            UpdateConnect();
+            const bool IsOver = Connection != SocketResult::WouldBlock && Connection != SocketResult::Ok;
+            return std::exchange(ConnectNews, false) || IsOver;
+        }
+
+        /** Makes the OS set this event for what the wait is for. If that fails, a wait ends at its time. */
+        void SelectFor(const TcpWait t_For, const WSAEVENT t_Event)
+        {
+            // To wait for room only, leave FD_READ out. With unread bytes, each look of IsBroken would set it again,
+            // and the wait would never sleep
+            const bool RoomOnly = Connection == SocketResult::Ok && t_For == TcpWait::Send;
+            const long Wanted = RoomOnly ? TcpEvents & ~FD_READ : TcpEvents;
+            if ((Event != t_Event || Events != Wanted) && WSAEventSelect(Os.Handle, t_Event, Wanted) == 0)
+            {
+                Event = t_Event;
+                Events = Wanted;
+            }
+        }
+
+        /** What to look for. */
+        WaitFor LookFor(const TcpWait t_For) const
+        {
+            if (Connection == SocketResult::WouldBlock)
+            {
+                return WaitFor::Connect;
+            }
+            return t_For == TcpWait::Receive ? WaitFor::Read
+                   : t_For == TcpWait::Send  ? WaitFor::Write
+                                             : WaitFor::ReadOrWrite;
         }
     };
 
@@ -722,34 +763,12 @@ namespace Fling
         {
             return false;
         }
-        m_State->UpdateConnect();
-        if (m_State->ConnectNews)
+        if (m_State->HasNews())
         {
-            m_State->ConnectNews = false;
             return true;
         }
-        switch (m_State->Connection)
-        {
-        case SocketResult::WouldBlock:
-            return m_State->Os.Wait(t_Timeout, WaitFor::Connect);
-        case SocketResult::Ok:
-        {
-            // To wait for room only, leave FD_READ out. With unread bytes, each look of IsBroken would set it again,
-            // and the wait would never sleep
-            const long Events = t_For == TcpWait::Send ? TcpEvents & ~FD_READ : TcpEvents;
-            String Ignored;
-            if (Events != m_State->Events && m_State->Os.Select(Events, Ignored))
-            {
-                m_State->Events = Events;
-            }
-            return m_State->Os.Wait(t_Timeout,
-                                    t_For == TcpWait::Receive ? WaitFor::Read
-                                    : t_For == TcpWait::Send  ? WaitFor::Write
-                                                              : WaitFor::ReadOrWrite);
-        }
-        default:
-            return true;
-        }
+        m_State->SelectFor(t_For, m_State->Os.SocketEvent);
+        return m_State->Os.Wait(t_Timeout, m_State->LookFor(t_For));
     }
 
     void TcpSocket::Wake()
@@ -847,6 +866,46 @@ namespace Fling
     bool TcpListener::Wait(const std::chrono::nanoseconds t_Timeout)
     {
         return m_State != nullptr && m_State->Os.Wait(t_Timeout, WaitFor::Read);
+    }
+
+    bool TcpListener::WaitForAny(const std::chrono::nanoseconds t_Timeout,
+                                 const std::span<TcpWaitItem> t_Sockets,
+                                 const bool t_ForConnections)
+    {
+        if (m_State == nullptr)
+        {
+            return false;
+        }
+
+        // All sockets set the event of the listener. With an event for each, the OS can wait for 64 only. As in
+        // OsSocket::Wait: clear the event, then look, then sleep
+        const OsSocket& Os = m_State->Os;
+        WSAResetEvent(Os.SocketEvent);
+        const bool Connection = t_ForConnections && IsReady(Os.Handle, WaitFor::Read);
+        bool AnyReady = Connection;
+        for (TcpWaitItem& Item : t_Sockets)
+        {
+            TcpSocket::State* const Socket = Item.Socket->m_State.get();
+            Item.IsReady = Socket != nullptr && Socket->HasNews();
+            if (Socket != nullptr && !Item.IsReady)
+            {
+                Socket->SelectFor(Item.For, Os.SocketEvent);
+                Item.IsReady = IsReady(Socket->Os.Handle, Socket->LookFor(Item.For));
+            }
+            AnyReady = AnyReady || Item.IsReady;
+        }
+
+        Os.Sleep(AnyReady ? std::chrono::nanoseconds(0) : t_Timeout);
+        if (AnyReady)
+        {
+            return Connection;
+        }
+        for (TcpWaitItem& Item : t_Sockets)
+        {
+            TcpSocket::State* const Socket = Item.Socket->m_State.get();
+            Item.IsReady = Socket != nullptr && IsReady(Socket->Os.Handle, Socket->LookFor(Item.For));
+        }
+        return t_ForConnections && IsReady(Os.Handle, WaitFor::Read);
     }
 
     void TcpListener::Wake()

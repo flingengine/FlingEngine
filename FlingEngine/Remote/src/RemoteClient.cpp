@@ -1,7 +1,10 @@
 #include "RemoteClient.h"
 #include "RemoteProtocol.h"
-#include "Socket.h"
+#include "TcpSocket.h"
 
+#include <array>
+#include <optional>
+#include <span>
 #include <utility>
 
 namespace Fling
@@ -12,8 +15,31 @@ namespace Fling
     bool RemoteClient::Open(const uint16 t_Port, String& t_OutError)
     {
         m_Received.clear();
-        m_Socket = std::make_unique<Socket>(Socket::Connect(t_Port, t_OutError));
-        return m_Socket->IsOpen();
+        m_Socket.reset();
+        std::optional<TcpSocket> Made = TcpSocket::Connect({IpAddress::Loopback(), t_Port}, t_OutError);
+        if (!Made)
+        {
+            return false;
+        }
+        const auto GiveUp = std::chrono::steady_clock::now() + m_Timeout;
+        SocketResult Result = Made->FinishConnect(t_OutError);
+        while (Result == SocketResult::WouldBlock)
+        {
+            const auto Left = GiveUp - std::chrono::steady_clock::now();
+            if (Left.count() <= 0)
+            {
+                t_OutError = "could not connect to " + Made->RemoteEndpoint().ToString() + " in time";
+                return false;
+            }
+            Made->Wait(Left);
+            Result = Made->FinishConnect(t_OutError);
+        }
+        if (Result != SocketResult::Ok)
+        {
+            return false;
+        }
+        m_Socket = std::make_unique<TcpSocket>(std::move(*Made));
+        return true;
     }
 
     bool RemoteClient::Connect(const RemoteSession& t_Session, String& t_OutError)
@@ -42,24 +68,23 @@ namespace Fling
 
     bool RemoteClient::Send(const StringView t_Text)
     {
-        size_t Sent = 0;
+        std::span<const uint8> Rest(reinterpret_cast<const uint8*>(t_Text.data()), t_Text.size());
         const auto GiveUp = std::chrono::steady_clock::now() + m_Timeout;
-        while (m_Socket && m_Socket->IsOpen() && Sent < t_Text.size())
+        while (m_Socket && !Rest.empty())
         {
-            size_t Written = 0;
-            const Socket::IoResult Result = m_Socket->Write(t_Text.data() + Sent, t_Text.size() - Sent, Written);
-            Sent += Written;
-            if (Result == Socket::IoResult::Closed || std::chrono::steady_clock::now() > GiveUp)
+            SocketResult Result = SocketResult::Ok;
+            Rest = Rest.subspan(m_Socket->Send(Rest, Result));
+            const auto Left = GiveUp - std::chrono::steady_clock::now();
+            if ((Result != SocketResult::Ok && Result != SocketResult::WouldBlock) || Left.count() <= 0)
             {
                 return false;
             }
-            if (Result == Socket::IoResult::WouldBlock)
+            if (Result == SocketResult::WouldBlock)
             {
-                std::vector<Socket::WaitItem> Items{{.Target = m_Socket.get(), .ToWrite = true}};
-                Socket::Wait(Items, std::chrono::milliseconds(50));
+                m_Socket->Wait(Left, TcpWait::Send);
             }
         }
-        return Sent == t_Text.size();
+        return Rest.empty();
     }
 
     bool RemoteClient::ReadLine(String& t_OutLine)
@@ -75,21 +100,20 @@ namespace Fling
                 return true;
             }
             Search = m_Received.size();
-            const auto Left =
-                std::chrono::duration_cast<std::chrono::milliseconds>(GiveUp - std::chrono::steady_clock::now());
-            if (!m_Socket || !m_Socket->IsOpen() || Left.count() <= 0)
+            const auto Left = GiveUp - std::chrono::steady_clock::now();
+            if (!m_Socket || Left.count() <= 0)
             {
                 return false;
             }
-            std::vector<Socket::WaitItem> Items{{.Target = m_Socket.get()}};
-            Socket::Wait(Items, Left);
-            char Buffer[16 * 1024];
-            size_t Got = 0;
-            if (m_Socket->Read(Buffer, sizeof(Buffer), Got) == Socket::IoResult::Closed)
+            m_Socket->Wait(Left);
+            std::array<uint8, 16 * 1024> Buffer;
+            SocketResult Result = SocketResult::Ok;
+            const size_t Got = m_Socket->Receive(Buffer, Result);
+            m_Received.append(reinterpret_cast<const char*>(Buffer.data()), Got);
+            if (Result != SocketResult::Ok && Result != SocketResult::WouldBlock)
             {
-                m_Socket->Close();
+                m_Socket.reset();
             }
-            m_Received.append(Buffer, Got);
         }
     }
 
@@ -131,9 +155,8 @@ namespace Fling
             Result.Error = Error.GetString("message", "the game gave an error with no message");
             return Result;
         }
-        Result.Error = m_Socket && m_Socket->IsOpen()
-                           ? "the game did not answer in " + std::to_string(m_Timeout.count() / 1000) + " s"
-                           : String("the game closed the connection");
+        Result.Error = m_Socket ? "the game did not answer in " + std::to_string(m_Timeout.count() / 1000) + " s"
+                                : String("the game closed the connection");
         return Result;
     }
 } // namespace Fling

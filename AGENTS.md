@@ -22,8 +22,8 @@ platform setup (Vulkan SDK, GLFW, etc.).
   `cmake -B build -DCMAKE_BUILD_TYPE=Debug`, then build with your generator
   (e.g. `cmake --build build --parallel`).
 - `-DDEFINE_SHIPPING=ON` strips dev-only code gated behind `#ifdef FLING_SHIPPING`.
-- `-DFLING_WITH_NETWORKING=ON` adds the `NetCore` module and its tests (OFF by default). Use it for any change
-  in `FlingEngine/NetCore`: the default build does not compile that folder.
+- `-DFLING_WITH_NETWORKING=ON` (OFF by default) keeps the `NetCore` module in shipping builds. Other builds always
+  have it, because remote control uses its sockets.
 - The build compiles shaders to `build/Shaders` (`fling_add_shaders`). Do not
   commit `.spv` files. It also generates the C++ side of each shader program.
   Shaders, `.surface` files (the look of a material) and live changes to both:
@@ -34,7 +34,7 @@ platform setup (Vulkan SDK, GLFW, etc.).
 
 - Tests use Catch2 3. Each module that owns tests has an executable
   (`CoreTests`, `ResourcesTests`, `EngineTests`, `GraphicsTests`, `PhysicsTests`,
-  `RemoteTests`, `ApplicationTests`, `EditorTests`, and `NetCoreTests` with `FLING_WITH_NETWORKING`) built from `FlingTests/<Module>/`. Each links only that module.
+  `NetCoreTests`, `RemoteTests`, `ApplicationTests`, `EditorTests`) built from `FlingTests/<Module>/`. Each links only that module.
   `SandboxExampleTests` (`FlingTests/SandboxExample/`) tests the Sandbox look
   camera and stasis; it links `Fling::Engine` and compiles those Sandbox systems.
 - Run them with CTest, e.g. `ctest --test-dir build` (add `-C <Debug|Release>` for

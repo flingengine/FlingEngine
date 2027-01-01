@@ -11,8 +11,6 @@ fling_add_module(Remote
 		Core
 		Resources	# Requests and replies are Json
 		Engine
+	PRIVATE_DEPS
+		NetCore		# The sockets
 )
-
-if(WIN32)
-	target_link_libraries(Remote PRIVATE ws2_32)
-endif()

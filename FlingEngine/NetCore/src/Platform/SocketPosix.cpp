@@ -20,6 +20,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include <utility>
+#include <vector>
 
 namespace Fling
 {
@@ -132,6 +133,17 @@ namespace Fling
             return Handle;
         }
 
+        /** Sleeps until one of the events, or the end of the time. False when nothing happened. */
+        bool Poll(const std::span<pollfd> t_Handles, const std::chrono::nanoseconds t_Timeout)
+        {
+            constexpr int64 SecondNs = 1'000'000'000;
+            const int64 Nanoseconds = Math::Clamp<int64>(t_Timeout.count(), 0, 3600 * SecondNs);
+            timespec Timeout{};
+            Timeout.tv_sec = static_cast<time_t>(Nanoseconds / SecondNs);
+            Timeout.tv_nsec = static_cast<long>(Nanoseconds % SecondNs);
+            return ppoll(t_Handles.data(), t_Handles.size(), &Timeout, nullptr) > 0;
+        }
+
         /** A socket and what wakes its Wait. Closes both. */
         struct OsSocket
         {
@@ -191,25 +203,24 @@ namespace Fling
             /** Sleeps until one of the events (POLLIN, POLLOUT) or an error, a wake, or the end of the time. */
             bool Wait(const std::chrono::nanoseconds t_Timeout, const short t_Events) const
             {
-                constexpr int64 SecondNs = 1'000'000'000;
-                const int64 Nanoseconds = Math::Clamp<int64>(t_Timeout.count(), 0, 3600 * SecondNs);
-                timespec Timeout{};
-                Timeout.tv_sec = static_cast<time_t>(Nanoseconds / SecondNs);
-                Timeout.tv_nsec = static_cast<long>(Nanoseconds % SecondNs);
-
                 std::array<pollfd, 2> Handles{};
                 Handles[0] = {Handle, t_Events, 0};
                 Handles[1] = {WakeHandle, POLLIN, 0};
-                if (ppoll(Handles.data(), Handles.size(), &Timeout, nullptr) <= 0)
+                if (!Poll(Handles, t_Timeout))
                 {
                     return false;
                 }
                 if (Handles[1].revents != 0)
                 {
-                    eventfd_t Ignored = 0;
-                    eventfd_read(WakeHandle, &Ignored);
+                    ClearWake();
                 }
                 return Handles[0].revents != 0;
+            }
+
+            void ClearWake() const
+            {
+                eventfd_t Ignored = 0;
+                eventfd_read(WakeHandle, &Ignored);
             }
 
             NetEndpoint LocalEndpoint() const
@@ -467,6 +478,24 @@ namespace Fling
                 }
             }
         }
+
+        /** True when a wait must not sleep: connecting ended and the caller does not know it yet, or it failed. */
+        bool HasNews()
+        {
+            UpdateConnect();
+            const bool IsOver = Connection != SocketResult::WouldBlock && Connection != SocketResult::Ok;
+            return std::exchange(ConnectNews, false) || IsOver;
+        }
+
+        /** What to poll for. */
+        short EventsFor(const TcpWait t_For) const
+        {
+            if (Connection == SocketResult::WouldBlock)
+            {
+                return POLLOUT;
+            }
+            return t_For == TcpWait::Receive ? POLLIN : t_For == TcpWait::Send ? POLLOUT : POLLIN | POLLOUT;
+        }
     };
 
     TcpSocket::TcpSocket(std::unique_ptr<State> t_State) : m_State(std::move(t_State))
@@ -613,24 +642,7 @@ namespace Fling
         {
             return false;
         }
-        m_State->UpdateConnect();
-        if (m_State->ConnectNews)
-        {
-            m_State->ConnectNews = false;
-            return true;
-        }
-        switch (m_State->Connection)
-        {
-        case SocketResult::WouldBlock:
-            return m_State->Os.Wait(t_Timeout, POLLOUT);
-        case SocketResult::Ok:
-            return m_State->Os.Wait(t_Timeout,
-                                    t_For == TcpWait::Receive ? POLLIN
-                                    : t_For == TcpWait::Send  ? POLLOUT
-                                                              : POLLIN | POLLOUT);
-        default:
-            return true;
-        }
+        return m_State->HasNews() || m_State->Os.Wait(t_Timeout, m_State->EventsFor(t_For));
     }
 
     void TcpSocket::Wake()
@@ -742,6 +754,46 @@ namespace Fling
     bool TcpListener::Wait(const std::chrono::nanoseconds t_Timeout)
     {
         return m_State != nullptr && m_State->Os.Wait(t_Timeout, POLLIN);
+    }
+
+    bool TcpListener::WaitForAny(const std::chrono::nanoseconds t_Timeout,
+                                 const std::span<TcpWaitItem> t_Sockets,
+                                 const bool t_ForConnections)
+    {
+        if (m_State == nullptr)
+        {
+            return false;
+        }
+
+        // The wake, the listener, then the sockets. ppoll skips a handle of -1
+        std::vector<pollfd> Handles;
+        Handles.reserve(t_Sockets.size() + 2);
+        Handles.push_back({m_State->Os.WakeHandle, POLLIN, 0});
+        Handles.push_back({t_ForConnections ? m_State->Os.Handle : -1, POLLIN, 0});
+        bool AnyNews = false;
+        for (TcpWaitItem& Item : t_Sockets)
+        {
+            TcpSocket::State* const Socket = Item.Socket->m_State.get();
+            Item.IsReady = Socket != nullptr && Socket->HasNews();
+            AnyNews = AnyNews || Item.IsReady;
+            Handles.push_back({Socket != nullptr ? Socket->Os.Handle : -1,
+                               Socket != nullptr ? Socket->EventsFor(Item.For) : short{0},
+                               0});
+        }
+
+        if (!Poll(Handles, AnyNews ? std::chrono::nanoseconds(0) : t_Timeout))
+        {
+            return false;
+        }
+        if (Handles[0].revents != 0)
+        {
+            m_State->Os.ClearWake();
+        }
+        for (std::size_t i = 0; i < t_Sockets.size(); ++i)
+        {
+            t_Sockets[i].IsReady = t_Sockets[i].IsReady || Handles[i + 2].revents != 0;
+        }
+        return Handles[1].revents != 0;
     }
 
     void TcpListener::Wake()

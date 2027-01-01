@@ -2,8 +2,10 @@
 #include "RemoteConnections.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <exception>
+#include <span>
 #include <utility>
 
 namespace Fling
@@ -31,10 +33,8 @@ namespace Fling
 
         constexpr std::chrono::milliseconds AcceptRetry{100};
 
-        // The thread sleeps in the wait for the sockets, which a reply from another thread does not
-        // end. So it looks for replies often while a client waits for one, and seldom when none does
-        constexpr std::chrono::milliseconds BusyWait{2};
-        constexpr std::chrono::milliseconds IdleWait{50};
+        /** How often to look at the deadlines. Everything else ends the wait. */
+        constexpr std::chrono::milliseconds MaxWait{100};
 
         /** Every reply has the version and the id of its request (null if it had none that can be read). */
         String ErrorLine(const Json& t_Id, const int32 t_Code, const StringView t_Message)
@@ -108,9 +108,15 @@ namespace Fling
         }
     } // namespace
 
-    RemoteConnections::RemoteConnections(Socket t_Listener, String t_Token, const DevCommands& t_Commands)
-        : m_Listener(std::move(t_Listener)), m_Token(std::move(t_Token)), m_Commands(t_Commands)
+    RemoteConnections::RemoteConnections(TcpListener t_Listener, String t_Token, const DevCommands& t_Commands)
+        : m_Token(std::move(t_Token)), m_Commands(t_Commands), m_Outbox(std::make_shared<Outbox>(std::move(t_Listener)))
     {
+    }
+
+    void RemoteConnections::RequestStop()
+    {
+        m_StopRequested.store(true, std::memory_order_release);
+        m_Outbox->Listener.Wake();
     }
 
     void RemoteConnections::RunRequests(const int64 t_MaxNs)
@@ -131,44 +137,45 @@ namespace Fling
 
     void RemoteConnections::Run()
     {
-        std::vector<Socket::WaitItem> Items;
+        std::vector<TcpWaitItem> Items;
         while (!m_StopRequested.load(std::memory_order_acquire))
         {
-            std::chrono::milliseconds Wait = IdleWait;
+            std::chrono::milliseconds Wait = MaxWait;
             Items.clear();
-            for (const Client& Each : m_Clients)
+            for (Client& Each : m_Clients)
             {
                 const bool bCanServe = CanServe(Each);
-                Items.push_back({.Target = &Each.Connection, .ToRead = bCanServe, .ToWrite = !Each.ToSend.empty()});
                 if (bCanServe && Each.HasLine())
                 {
                     // The rest of its last turn
                     Wait = std::chrono::milliseconds(0);
                 }
-                else if (Each.InFlight > 0)
+                // A client with neither waits for its answers, and those wake the thread
+                if (bCanServe || !Each.ToSend.empty())
                 {
-                    Wait = std::min(Wait, BusyWait);
+                    Items.push_back({.Socket = &*Each.Connection,
+                                     .For = !bCanServe            ? TcpWait::Send
+                                            : Each.ToSend.empty() ? TcpWait::Receive
+                                                                  : TcpWait::ReceiveOrSend});
                 }
             }
-            Items.push_back({.Target = &m_Listener, .ToRead = Clock::now() >= m_AcceptAfter});
-            Socket::Wait(Items, Wait);
+            const bool bHasNew = m_Outbox->Listener.WaitForAny(Wait, Items, Clock::now() >= m_AcceptAfter);
 
             TakeReplies();
-            for (size_t i = 0; i < m_Clients.size(); ++i)
+            for (Client& Each : m_Clients)
             {
                 try
                 {
-                    Serve(m_Clients[i], Items[i]);
+                    Serve(Each);
                 }
                 catch (const std::exception&)
                 {
                     // Such as no memory for what this client wants. It must not end the game
-                    m_Clients[i].Connection.Close();
+                    Each.Connection.reset();
                 }
             }
-            std::erase_if(m_Clients, [](const Client& t_Client) { return !t_Client.Connection.IsOpen(); });
-            // Last: the items above are for the clients that were there before
-            if (Items.back().CanRead)
+            std::erase_if(m_Clients, [](const Client& t_Client) { return !t_Client.Connection; });
+            if (bHasNew)
             {
                 AcceptClients();
             }
@@ -179,12 +186,11 @@ namespace Fling
             Flush(Each);
         }
         m_Clients.clear();
-        m_Listener.Close();
     }
 
     void RemoteConnections::TakeReplies()
     {
-        m_Replies->Drain(
+        m_Outbox->Replies.Drain(
             [this](Reply& t_Reply)
             {
                 const auto Found =
@@ -207,7 +213,7 @@ namespace Fling
                 }
                 catch (const std::exception&)
                 {
-                    Found->Connection.Close();
+                    Found->Connection.reset();
                 }
             });
     }
@@ -224,10 +230,11 @@ namespace Fling
     {
         for (int i = 0; i < MaxAccepts; ++i)
         {
-            Socket Connection = m_Listener.Accept();
-            if (!Connection.IsOpen())
+            SocketResult Result = SocketResult::Ok;
+            std::optional<TcpSocket> Connection = m_Outbox->Listener.Accept(Result);
+            if (!Connection)
             {
-                if (i == 0)
+                if (Result == SocketResult::Failed)
                 {
                     m_AcceptAfter = Clock::now() + AcceptRetry;
                 }
@@ -249,19 +256,13 @@ namespace Fling
 
     bool RemoteConnections::CanServe(const Client& t_Client)
     {
-        return t_Client.Connection.IsOpen() && !t_Client.CloseAfterSend && t_Client.InFlight < MaxInFlight &&
+        return t_Client.Connection && !t_Client.CloseAfterSend && t_Client.InFlight < MaxInFlight &&
                t_Client.ToSend.size() < MaxUnsentBytes;
     }
 
-    void RemoteConnections::Serve(Client& t_Client, const Socket::WaitItem& t_Ready)
+    void RemoteConnections::Serve(Client& t_Client)
     {
-        if (t_Ready.CanRead && t_Ready.HasFailed && !CanServe(t_Client))
-        {
-            // Nobody is there to read the answers
-            t_Client.Connection.Close();
-            return;
-        }
-        if (t_Ready.CanRead && CanServe(t_Client))
+        if (CanServe(t_Client))
         {
             ReadFrom(t_Client);
         }
@@ -269,28 +270,27 @@ namespace Fling
         Flush(t_Client);
         if (Clock::now() >= t_Client.Deadline)
         {
-            t_Client.Connection.Close();
+            t_Client.Connection.reset();
         }
     }
 
     void RemoteConnections::ReadFrom(Client& t_Client)
     {
-        char Buffer[16 * 1024];
+        std::array<uint8, 16 * 1024> Buffer;
         // Not past a whole line: the lines that are here go first, also when the connection ends after them
         for (size_t Total = 0; Total < MaxReadBytes && !t_Client.HasLine();)
         {
-            size_t Got = 0;
-            const Socket::IoResult Result = t_Client.Connection.Read(Buffer, sizeof(Buffer), Got);
-            if (Result == Socket::IoResult::WouldBlock)
+            SocketResult Result = SocketResult::Ok;
+            const size_t Got = t_Client.Connection->Receive(Buffer, Result);
+            if (Result != SocketResult::Ok)
             {
+                if (Result != SocketResult::WouldBlock)
+                {
+                    t_Client.Connection.reset();
+                }
                 return;
             }
-            if (Result == Socket::IoResult::Closed)
-            {
-                t_Client.Connection.Close();
-                return;
-            }
-            t_Client.Received.append(Buffer, Got);
+            t_Client.Received.append(reinterpret_cast<const char*>(Buffer.data()), Got);
             Total += Got;
         }
     }
@@ -378,18 +378,19 @@ namespace Fling
         }
         ++t_Client.InFlight;
         DevReply OnReply(
-            [Replies = std::weak_ptr<Outbox>(m_Replies), ClientId = t_Client.Id, Id, bAnswers](
+            [Box = std::weak_ptr<Outbox>(m_Outbox), ClientId = t_Client.Id, Id, bAnswers](
                 const bool t_Ok, const DevError t_Code, String t_Message, Json t_Result)
             {
-                if (const std::shared_ptr<Outbox> Target = Replies.lock())
+                if (const std::shared_ptr<Outbox> Target = Box.lock())
                 {
-                    Target->Push(Reply{ClientId,
-                                       Id,
-                                       bAnswers,
-                                       t_Ok,
-                                       static_cast<int32>(t_Code),
-                                       std::move(t_Message),
-                                       std::move(t_Result)});
+                    Target->Replies.Push(Reply{ClientId,
+                                               Id,
+                                               bAnswers,
+                                               t_Ok,
+                                               static_cast<int32>(t_Code),
+                                               std::move(t_Message),
+                                               std::move(t_Result)});
+                    Target->Listener.Wake();
                 }
             });
         m_Requests.Push(RemoteRequest{Command, std::move(Params), std::move(OnReply)});
@@ -438,26 +439,21 @@ namespace Fling
 
     void RemoteConnections::Flush(Client& t_Client)
     {
-        size_t Sent = 0;
-        while (t_Client.Connection.IsOpen() && Sent < t_Client.ToSend.size())
+        if (t_Client.Connection && !t_Client.ToSend.empty())
         {
-            size_t Written = 0;
-            const Socket::IoResult Result =
-                t_Client.Connection.Write(t_Client.ToSend.data() + Sent, t_Client.ToSend.size() - Sent, Written);
-            Sent += Written;
-            if (Result == Socket::IoResult::WouldBlock)
+            SocketResult Result = SocketResult::Ok;
+            const std::span<const uint8> Bytes(reinterpret_cast<const uint8*>(t_Client.ToSend.data()),
+                                               t_Client.ToSend.size());
+            t_Client.ToSend.erase(0, t_Client.Connection->Send(Bytes, Result));
+            if (Result != SocketResult::Ok && Result != SocketResult::WouldBlock)
             {
-                break;
-            }
-            if (Result == Socket::IoResult::Closed)
-            {
-                t_Client.Connection.Close();
+                // Nobody is there to read the answers
+                t_Client.Connection.reset();
             }
         }
-        t_Client.ToSend.erase(0, Sent);
         if (t_Client.CloseAfterSend && t_Client.ToSend.empty())
         {
-            t_Client.Connection.Close();
+            t_Client.Connection.reset();
         }
     }
 } // namespace Fling

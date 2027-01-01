@@ -10,7 +10,7 @@
 
 namespace Fling
 {
-    class Socket;
+    class TcpSocket;
 
     /** The outcome of RemoteClient::Call. */
     struct RemoteResult
@@ -59,7 +59,8 @@ namespace Fling
         bool ReadLine(String& t_OutLine);
 
     private:
-        std::unique_ptr<Socket> m_Socket;
+        /** Null when there is no connection. */
+        std::unique_ptr<TcpSocket> m_Socket;
         String m_Received;
         int64 m_NextId = 1;
         std::chrono::milliseconds m_Timeout{15000};

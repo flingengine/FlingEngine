@@ -3,9 +3,11 @@
 #include "RemoteConnections.h"
 #include "RemoteServer.h"
 #include "RemoteSession.h"
+#include "TcpListener.h"
 #include "Threading/Thread.h"
 
 #include <filesystem>
+#include <optional>
 
 namespace Fling
 {
@@ -21,12 +23,13 @@ namespace Fling
     bool RemoteServer::Start(const RemoteServerDesc& t_Desc, String& t_OutError)
     {
         Stop();
-        uint16 Port = 0;
-        Socket Listener = Socket::Listen(t_Desc.Port, Port, t_OutError);
-        if (!Listener.IsOpen())
+        std::optional<TcpListener> Listener =
+            TcpListener::Open({.Local = {IpAddress::Loopback(), t_Desc.Port}}, t_OutError);
+        if (!Listener)
         {
             return false;
         }
+        const uint16 Port = Listener->LocalEndpoint().Port;
         const RemoteSession Session{Port, RemoteSession::MakeToken()};
         const String Path = RemoteSession::PathFor(
             t_Desc.SessionFolder.empty() ? RemoteSession::DefaultFolder() : t_Desc.SessionFolder, Port);
@@ -36,7 +39,7 @@ namespace Fling
         }
         m_Port = Port;
         m_SessionPath = Path;
-        m_Connections = std::make_unique<RemoteConnections>(std::move(Listener), Session.Token, m_Commands);
+        m_Connections = std::make_unique<RemoteConnections>(std::move(*Listener), Session.Token, m_Commands);
         m_Thread = Thread::Create(ThreadDesc{.Name = "Remote Control"},
                                   [Connections = m_Connections.get()]() { Connections->Run(); });
         if (!m_Thread)

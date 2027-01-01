@@ -238,8 +238,8 @@ if( WITH_EDITOR_FLAG )
 	fling_add_isolation_test( EditorHeaders        Fling::Editor    "BaseEditor.h"      VISIBLE )
 endif()
 
-# With FLING_WITH_NETWORKING OFF there is no NetCore target, and Fling::GameStack never links it.
-# In every build, so CI checks both values of the option.
+# A shipping build has a NetCore target only with FLING_WITH_NETWORKING. Other builds always have it, for Remote.
+# Fling::GameStack never links it. In every build, so CI checks each case that it builds.
 function( fling_collect_links TARGET OUTPUT )
 	set( _seen ${${OUTPUT}} )
 	get_target_property( _alias ${TARGET} ALIASED_TARGET )
@@ -261,12 +261,13 @@ function( fling_collect_links TARGET OUTPUT )
 	endif()
 	set( ${OUTPUT} ${_seen} PARENT_SCOPE )
 endfunction()
-set( _stack_links "" )
+# Not through Remote: it is a dev tool, it is not in shipping builds, and it links NetCore PRIVATE
+set( _stack_links Remote )
 fling_collect_links( FlingGameStack _stack_links )
 list( JOIN _stack_links "," _stack_links )
 add_test( NAME "Networking: only built when it is asked for"
 	COMMAND ${CMAKE_COMMAND}
-		-DWITH_NETWORKING=$<BOOL:${FLING_WITH_NETWORKING}>
+		-DWITH_NETWORKING=$<OR:$<BOOL:${FLING_WITH_NETWORKING}>,$<NOT:$<BOOL:${DEFINE_SHIPPING}>>>
 		-DHAS_NETCORE=$<TARGET_EXISTS:NetCore>
 		-DHAS_NETCORE_TESTS=$<TARGET_EXISTS:NetCoreTests>
 		-DGAME_STACK=${_stack_links}

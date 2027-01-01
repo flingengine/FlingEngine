@@ -2,8 +2,8 @@
 # See Plans/module-split-plan.md for the module graph.
 add_subdirectory( Core )
 
-# Not part of Fling::GameStack: a multiplayer game links it itself
-if( FLING_WITH_NETWORKING )
+# Not part of Fling::GameStack: a multiplayer game links it itself. Remote, a dev tool, uses its sockets
+if( FLING_WITH_NETWORKING OR NOT DEFINE_SHIPPING )
     add_subdirectory( NetCore )
 endif()
 

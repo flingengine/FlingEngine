@@ -25,8 +25,9 @@ touching CMake targets or cross-folder includes.
   Core, so every target sees them.
 - `FlingEngine/NetCore`: the `NetCore` module (depends on Core only): IP addresses,
   UDP sockets, host lookup and transports. It does not know what an entity, a component
-  or a sim frame is. Only `.cpp` files in `src/Platform/` include OS headers. It is built only with
-  `FLING_WITH_NETWORKING=ON`, and it is not in `Fling::GameStack`. See
+  or a sim frame is. Only `.cpp` files in `src/Platform/` include OS headers. Shipping builds have it only
+  with `FLING_WITH_NETWORKING=ON`. Other builds always have it, because `Remote` uses its sockets.
+  A game that needs it links it: `Fling::GameStack` does not give it. See
   [`Plans/net-core.md`](../Plans/net-core.md).
 - `FlingEngine/Resources`: the `Resources` module (depends on Core): config
   files, JSON, file loading, `ResourceManager`. GPU resources (`Texture`,
@@ -63,7 +64,7 @@ touching CMake targets or cross-folder includes.
   files. The only code that includes SPIRV-Cross. `Tools/ShaderGen` (the build tool)
   uses it, and Graphics links it in development builds only, for live shader changes.
   See [`shaders.md`](shaders.md).
-- `FlingEngine/Remote`: the `Remote` module (depends on Engine): the server of
+- `FlingEngine/Remote`: the `Remote` module (depends on Engine, and PRIVATE on NetCore): the server of
   `--remote`, its client, and the commands for the world. Graphics and Application link it
   PRIVATE, and each module registers its own commands. `FlingEngine/FlingCli` is the `fling`
   tool. Shipping builds have neither. See [`remote-control.md`](remote-control.md).

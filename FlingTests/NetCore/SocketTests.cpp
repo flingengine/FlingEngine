@@ -636,6 +636,99 @@ TEST_CASE("Sockets on localhost", "[NetCore][UdpSocket][TcpSocket]")
         CHECK(std::chrono::steady_clock::now() - Start < Patience);
     }
 
+    SECTION("TCP: one wait for a listener and many connections")
+    {
+        // More than the 64 events that one wait of Windows can take
+        constexpr std::size_t Count = 70;
+        TcpListener Listener = OpenListener(IpAddress::Loopback());
+        std::vector<TcpSocket> Clients;
+        std::vector<TcpSocket> Accepted;
+        String Error;
+        for (std::size_t i = 0; i < Count; ++i)
+        {
+            Clients.push_back(StartConnect(Listener.LocalEndpoint()));
+            CHECK(Listener.WaitForAny(Patience, {}));
+            Accepted.push_back(WaitForAccept(Listener));
+            REQUIRE(WaitForConnect(Clients.back(), Error) == SocketResult::Ok);
+        }
+        std::vector<TcpWaitItem> Items;
+        for (TcpSocket& Each : Accepted)
+        {
+            Items.push_back({.Socket = &Each});
+        }
+        const auto WhoIsReady = [&]
+        {
+            std::vector<std::size_t> Ready;
+            for (std::size_t i = 0; i < Items.size(); ++i)
+            {
+                if (Items[i].IsReady)
+                {
+                    Ready.push_back(i);
+                }
+            }
+            return Ready;
+        };
+        // A wait can return early, so wait until something is ready
+        const auto WaitUntilReady = [&]
+        {
+            const auto GiveUp = std::chrono::steady_clock::now() + Patience;
+            do
+            {
+                CHECK_FALSE(Listener.WaitForAny(Patience, Items));
+            } while (WhoIsReady().empty() && std::chrono::steady_clock::now() < GiveUp);
+            return WhoIsReady();
+        };
+
+        std::array<uint8, 1> OneByte{};
+        // The first and the last one, and again while the bytes are not received
+        const std::array<uint8, 2> Bytes{1, 2};
+        for (const std::size_t Index : {std::size_t{0}, Count - 1})
+        {
+            REQUIRE(Clients[Index].Send(Bytes, Result) == Bytes.size());
+            CHECK(WaitUntilReady() == std::vector<std::size_t>{Index});
+            CHECK(Accepted[Index].Receive(OneByte, Result) == 1);
+            CHECK(WaitUntilReady() == std::vector<std::size_t>{Index});
+            CHECK(Accepted[Index].Receive(OneByte, Result) == 1);
+        }
+        CHECK_FALSE(Listener.WaitForAny(1ms, Items));
+        CHECK(WhoIsReady().empty());
+
+        // Each socket has its own reason to wait
+        Items[3].For = TcpWait::Send;
+        CHECK(WaitUntilReady() == std::vector<std::size_t>{3});
+        Items[3].For = TcpWait::Receive;
+
+        // A wake from another thread, before the time is over
+        const auto Start = std::chrono::steady_clock::now();
+        std::thread Waker(
+            [&]
+            {
+                std::this_thread::sleep_for(20ms);
+                Listener.Wake();
+            });
+        CHECK_FALSE(Listener.WaitForAny(Patience, Items));
+        Waker.join();
+        CHECK(WhoIsReady().empty());
+        CHECK(std::chrono::steady_clock::now() - Start < Patience);
+
+        // A new connection, and none when the caller does not want to know
+        const TcpSocket Late = StartConnect(Listener.LocalEndpoint());
+        CHECK(Listener.Wait(Patience));
+        CHECK_FALSE(Listener.WaitForAny(1ms, Items, false));
+        CHECK(Listener.WaitForAny(Patience, Items));
+        CHECK(WhoIsReady().empty());
+
+        // The end of a connection. After this wait, the socket can wait alone again
+        Clients.pop_back();
+        REQUIRE(Listener.WaitForAny(Patience, Items));
+        CHECK(Accepted.back().Wait(Patience));
+        CHECK(ReceiveBytes(Accepted.back(), 1, Result).empty());
+        CHECK(Result == SocketResult::Closed);
+        REQUIRE(Clients[1].Send(Bytes, Result) == Bytes.size());
+        CHECK(Accepted[1].Wait(Patience));
+        CHECK_FALSE(Accepted[2].Wait(1ms));
+    }
+
     SECTION("TCP: a socket and a listener that were moved from are closed")
     {
         TcpListener First = OpenListener(IpAddress::Loopback());
