@@ -56,7 +56,7 @@ namespace Fling
             const bool bLeaves = Path.has_root_path() || std::find(Path.begin(), Path.end(), "..") != Path.end();
             if (bLeaves || !t_Level.starts_with("Levels/") || !t_Level.ends_with(".json"))
             {
-                return "\"level\" must be Levels/<name>.json, in the Assets folder, not '" + String(t_Level) + "'";
+                return "\"file\" must be Levels/<name>.json, in the Assets folder, not '" + String(t_Level) + "'";
             }
             return {};
         }
@@ -99,7 +99,7 @@ namespace Fling
                 return;
             }
             Json Out = Json::Object();
-            Out.Set("level", t_Level);
+            Out.Set("file", t_Level);
             Out.SetUInt64("entityCount", t_World.GetPresentedStorage().EntityCount());
             t_Reply.Result(Out);
         }
@@ -111,7 +111,7 @@ namespace Fling
                 t_Reply.Error(DevError::NotPossible, Locked);
                 return;
             }
-            const String Level = t_Params.GetString("level");
+            const String Level = t_Params.GetString("file");
             String Error = CheckLevelPath(Level);
             const bool bExists = Error.empty() && AssetExists(Level);
             if (bExists && !t_Params.GetBool("overwrite"))
@@ -129,7 +129,7 @@ namespace Fling
                 return;
             }
             Json Out = Json::Object();
-            Out.Set("level", Level);
+            Out.Set("file", Level);
             Out.Set("replaced", bExists);
             Out.SetUInt64("entityCount", t_World.GetPresentedStorage().EntityCount());
             t_Reply.Result(Out);
@@ -421,19 +421,19 @@ namespace Fling
                           Step(t_Params.GetUInt64("ticks", 1), t_Reply);
                       }});
 
-        const DevParam Level{
-            .Name = "level", .Required = true, .Description = "Levels/<name>.json, in the Assets folder"};
+        const DevParam File{
+            .Name = "file", .Required = true, .Description = "Levels/<name>.json, in the Assets folder"};
         Commands.Add({.Name = "open",
                       .Description = "Open a level (Levels/EmptyLevel.json for a new one). What is not saved is lost",
-                      .Params = {Level},
+                      .Params = {File},
                       .Run = [this](const Json& t_Params, const DevReply& t_Reply)
                       {
-                          OpenLevel(*m_World, t_Params.GetString("level"), t_Reply);
+                          OpenLevel(*m_World, t_Params.GetString("file"), t_Reply);
                       }});
 
         Commands.Add({.Name = "save",
                       .Description = "Save the level. Not in play: what play did would be in it",
-                      .Params = {Level,
+                      .Params = {File,
                                  {.Name = "overwrite",
                                   .Kind = DevParamKind::Flag,
                                   .Description = "replace the file if it exists"}},

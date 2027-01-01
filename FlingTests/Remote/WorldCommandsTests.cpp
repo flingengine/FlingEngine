@@ -339,8 +339,8 @@ TEST_CASE("Remote world: a level that is built in Edit is saved, and opens again
             std::filesystem::remove(PathFromUtf8(Path), Ignored);
         }
     } const Cleanup{File};
-    const String Save = R"({"level":")" + Level + R"("})";
-    const String Replace = R"({"level":")" + Level + R"(","overwrite":true})";
+    const String Save = R"({"file":")" + Level + R"("})";
+    const String Replace = R"({"file":")" + Level + R"(","overwrite":true})";
 
     RemoteWorld Remote(ExecMode::Threaded, /* t_Play */ false);
     const RemoteResult Batch = Remote.Call("batch",
@@ -386,17 +386,17 @@ TEST_CASE("Remote world: a level that is built in Edit is saved, and opens again
     REQUIRE(Remote.Call("get", R"({"entity":"Wall_2"})").Ok());
     REQUIRE(Remote.Call("entities", R"({"with":"Lamp,Parent"})").Value.GetInt("total") == 3);
 
-    for (const char* Bad : {R"({"level":"../outside.json"})",
-                            R"({"level":"/tmp/x.json"})",
-                            R"({"level":"Levels/x.txt"})",
-                            R"({"level":"Levels/../x.json"})",
-                            R"({"level":"x.json"})"})
+    for (const char* Bad : {R"({"file":"../outside.json"})",
+                            R"({"file":"/tmp/x.json"})",
+                            R"({"file":"Levels/x.txt"})",
+                            R"({"file":"Levels/../x.json"})",
+                            R"({"file":"x.json"})"})
     {
         CAPTURE(Bad);
         REQUIRE_THAT(Remote.ErrorOf("save", Bad), ContainsSubstring("must be Levels/<name>.json"));
         REQUIRE_THAT(Remote.ErrorOf("open", Bad), ContainsSubstring("must be Levels/<name>.json"));
     }
-    REQUIRE_THAT(Remote.ErrorOf("open", R"({"level":"Levels/NoSuchLevel.json"})"),
+    REQUIRE_THAT(Remote.ErrorOf("open", R"({"file":"Levels/NoSuchLevel.json"})"),
                  ContainsSubstring("there is no level"));
 }
 
