@@ -685,7 +685,7 @@ therefore sends a `ResyncEntity` request (the entity's number and epoch) in each
 | Exact `float` | 32 bits. A difference of floats does not give the exact bits back |
 | Rotation | Smallest three. Differences of its integers when the largest part is the same one |
 | `bool` | None: the changed bit says it |
-| Enum, `Name`, `Entity` | The new value (a short id for the last two) |
+| Enum, `Name`, `Entity` | The new value (a short id for an `Entity`). A `Name` is its 64-bit hash, not an id of NetCore's name table: a client can skip an update, and its bits are copied to other clients ([`net-core.md`](net-core.md) section 7) |
 | Array | The length, one bit per element, then the changed elements |
 | Custom | `NetSerializer<T>::SerializeDelta(ar, value, baseline)` if it exists, else the whole value |
 

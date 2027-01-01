@@ -736,11 +736,11 @@ namespace Fling
         {
             // To wait for room only, leave FD_READ out. With unread bytes, each look of IsBroken would set it again,
             // and the wait would never sleep
-            const long Events = t_For == TcpWait::Send ? TcpEvents & ~FD_READ : TcpEvents;
+            const long Wanted = t_For == TcpWait::Send ? TcpEvents & ~FD_READ : TcpEvents;
             String Ignored;
-            if (Events != m_State->Events && m_State->Os.Select(Events, Ignored))
+            if (Wanted != m_State->Events && m_State->Os.Select(Wanted, Ignored))
             {
-                m_State->Events = Events;
+                m_State->Events = Wanted;
             }
             return m_State->Os.Wait(t_Timeout,
                                     t_For == TcpWait::Receive ? WaitFor::Read
