@@ -7,8 +7,8 @@ namespace Fling
     {
         t_Out.Bits(static_cast<uint8>(Type), 8);
         t_Out.Bits(ConnectionId, 64);
-        t_Out.Bits(Sequence, 16);
-        t_Out.Bits(Ack, 16);
+        t_Out.Bits(Sequence, 32);
+        t_Out.Bits(Ack, 32);
         t_Out.Bits(AckBits, 64);
         t_Out.Bits(AckDelay, 16);
     }
@@ -28,8 +28,8 @@ namespace Fling
         NetPacketHeader Result;
         Result.Type = static_cast<NetPacketType>(Type);
         Result.ConnectionId = In.Bits(64);
-        Result.Sequence = static_cast<uint16>(In.Bits(16));
-        Result.Ack = static_cast<uint16>(In.Bits(16));
+        Result.Sequence = static_cast<uint32>(In.Bits(32));
+        Result.Ack = static_cast<uint32>(In.Bits(32));
         Result.AckBits = In.Bits(64);
         Result.AckDelay = static_cast<uint16>(In.Bits(16));
         return Result;

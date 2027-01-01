@@ -796,7 +796,8 @@ TEST_CASE("A bad packet ends the connection", "[NetCore][NetDriver]")
     {
         Change = [](std::vector<uint8>& t_Bytes)
         {
-            t_Bytes[12] = static_cast<uint8>(t_Bytes[12] + 0x40);
+            // The top byte of the ack
+            t_Bytes[16] = static_cast<uint8>(t_Bytes[16] + 0x40);
         };
     }
     SECTION("a stream that does not exist")

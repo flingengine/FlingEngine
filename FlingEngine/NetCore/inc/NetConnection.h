@@ -177,6 +177,8 @@ namespace Fling
 
         std::vector<StreamSlot> m_Streams;
         PacketId m_LastPacket = 0;
+        /** When the streams that need budget could last write. */
+        int64 m_LastBudgetNs = 0;
         /** By id. */
         std::deque<FilledPacket> m_Filled;
 

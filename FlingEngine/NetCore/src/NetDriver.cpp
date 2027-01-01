@@ -26,6 +26,12 @@ namespace Fling
 
         constexpr std::size_t MaxCandidates = 8;
 
+        /**
+         * After so long with no budget, all streams may write one packet. Else the streams that always write could use
+         * up a small budget, and a reliable message would never leave.
+         */
+        constexpr int64 MaxStarvedNs = 250'000'000;
+
         class NetThread final : public Runnable
         {
         public:
@@ -453,8 +459,10 @@ namespace Fling
         for (bool IsFirst = true;; IsFirst = false)
         {
             const int64 Credit = Shared.CreditBytes.load(std::memory_order_relaxed);
-            const bool HasBudget = Credit > 0 && !IsBlocked;
-            const bool HasSpare = HasBudget && Credit > Shared.ReserveBytes.load(std::memory_order_relaxed);
+            const bool IsStarved = IsFirst && t_NowNs - t_Connection.m_LastBudgetNs >= MaxStarvedNs;
+            const bool HasBudget = (Credit > 0 || IsStarved) && !IsBlocked;
+            const bool HasSpare =
+                HasBudget && (IsStarved || Credit > Shared.ReserveBytes.load(std::memory_order_relaxed));
             if (!HasBudget && !IsFirst)
             {
                 return;
@@ -473,6 +481,11 @@ namespace Fling
             else
             {
                 return;
+            }
+
+            if (HasBudget)
+            {
+                t_Connection.m_LastBudgetNs = t_NowNs;
             }
 
             NetWriteInfo Info;

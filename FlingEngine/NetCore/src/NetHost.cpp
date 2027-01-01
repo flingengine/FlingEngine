@@ -376,8 +376,17 @@ namespace Fling
             return;
         }
 
+        const auto IsOlderThan = [Time](const Peer& t_Peer)
+        {
+            return static_cast<int32>(Time - t_Peer.CookieTime) < 0;
+        };
         if (Peer* Known = FindByNonce(Nonce); Known != nullptr && Known->IsIncoming)
         {
+            if (IsOlderThan(*Known))
+            {
+                return;
+            }
+            Known->CookieTime = Time;
             // The Accepted was lost, or the client has a new address
             if (Known->Remote != t_From)
             {
@@ -398,6 +407,19 @@ namespace Fling
         }
         if (std::ranges::find(m_ClosedNonces, Nonce, &ClosedNonce::Nonce) != m_ClosedNonces.end())
         {
+            return;
+        }
+
+        const bool IsLate = std::ranges::any_of(m_Peers,
+                                                [&](const auto& t_Item)
+                                                {
+                                                    const Peer& Item = *t_Item.second;
+                                                    return Item.IsIncoming && Item.Now == Phase::Open &&
+                                                           Item.Remote == t_From && IsOlderThan(Item);
+                                                });
+        if (IsLate)
+        {
+            // From a try that the client gave up before it made the connection that is open now
             return;
         }
 
@@ -434,6 +456,7 @@ namespace Fling
         New->Shared = std::make_shared<NetPeerShared>();
         New->Remote = t_From;
         New->Nonce = Nonce;
+        New->CookieTime = Time;
         NetNotice Notice;
         Notice.What = NetNotice::Kind::Accepted;
         Notice.Handle = New->Handle;
@@ -742,7 +765,7 @@ namespace Fling
         NetPacketHeader Header;
         Header.Type = t_Type;
         Header.ConnectionId = t_Peer.ConnectionId;
-        Header.Sequence = static_cast<uint16>(t_Peer.Sent.NextSequence());
+        Header.Sequence = static_cast<uint32>(t_Peer.Sent.NextSequence());
         t_Peer.Received.FillAcks(Header, t_NowNs);
         BitWriter Out(t_Packet.first(PacketHeaderBytes));
         Header.Write(Out);
@@ -940,7 +963,7 @@ namespace Fling
             {
                 NetPacketHeader Header;
                 Header.ConnectionId = t_Peer.ConnectionId;
-                Header.Sequence = static_cast<uint16>(t_Peer.Sent.NextSequence());
+                Header.Sequence = static_cast<uint32>(t_Peer.Sent.NextSequence());
                 t_Peer.Received.FillAcks(Header, t_NowNs);
                 AddFarewell(t_Peer.Remote, Header, t_Reason, t_Text, t_NowNs);
             }

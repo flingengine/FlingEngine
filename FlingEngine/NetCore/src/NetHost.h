@@ -199,6 +199,7 @@ namespace Fling
             /** Random, from the client. It is the name of this try to connect. */
             uint64 Nonce = 0;
             uint64 Cookie = 0;
+            /** The server: of the newest answer. An older one is late, and changes nothing. */
             uint32 CookieTime = 0;
             uint64 ConnectionId = 0;
 

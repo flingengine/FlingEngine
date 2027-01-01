@@ -26,7 +26,7 @@ namespace
 
     bool Receive(NetReceiveWindow& t_Window, const uint64 t_Sequence, const int64 t_NowNs = 0)
     {
-        const std::optional<uint64> Full = t_Window.Check(static_cast<uint16>(t_Sequence));
+        const std::optional<uint64> Full = t_Window.Check(static_cast<uint32>(t_Sequence));
         if (Full.has_value())
         {
             CHECK(*Full == t_Sequence);
@@ -41,15 +41,15 @@ TEST_CASE("The packet header", "[NetCore][NetAcks]")
     NetPacketHeader Header;
     Header.Type = NetPacketType::Payload;
     Header.ConnectionId = 0x1122334455667788ull;
-    Header.Sequence = 0x99AA;
-    Header.Ack = 0xBBCC;
+    Header.Sequence = 0x778899AA;
+    Header.Ack = 0x99AABBCC;
     Header.AckBits = 0xDDEEFF0011223344ull;
     Header.AckDelay = 0x5566;
     std::array<uint8, MaxPacketBytes + 1> Buffer{};
     BitWriter Out(Buffer);
     Header.Write(Out);
     REQUIRE(Out.BitCount() == PacketHeaderBytes * 8);
-    CHECK(MaxPacketDataBytes == 1161);
+    CHECK(MaxPacketDataBytes == 1157);
     // Little-endian, after the type
     CHECK(Buffer[1] == 0x88);
     CHECK(Buffer[9] == 0xAA);
@@ -74,17 +74,26 @@ TEST_CASE("The packet header", "[NetCore][NetAcks]")
     }
 }
 
-TEST_CASE("A sequence of 16 bits becomes the full one", "[NetCore][NetAcks]")
+TEST_CASE("The low bits of a sequence become the full one", "[NetCore][NetAcks]")
 {
-    CHECK(ExpandSequence(5, 3) == 5);
-    CHECK(ExpandSequence(3, 5) == 3);
-    CHECK(ExpandSequence(0, 0xFFFF) == 0x10000);
-    CHECK(ExpandSequence(0xFFFF, 0x10000) == 0xFFFF);
-    CHECK(ExpandSequence(1, 0x5FFFE) == 0x60001);
-    CHECK(ExpandSequence(0xFFFE, 0x60001) == 0x5FFFE);
+    const auto Expand16 = [](const uint32 t_Wire, const uint64 t_Near)
+    {
+        return ExpandSequence(static_cast<uint16>(t_Wire), t_Near);
+    };
+    CHECK(Expand16(5, 3) == 5);
+    CHECK(Expand16(3, 5) == 3);
+    CHECK(Expand16(0, 0xFFFF) == 0x10000);
+    CHECK(Expand16(0xFFFF, 0x10000) == 0xFFFF);
+    CHECK(Expand16(1, 0x5FFFE) == 0x60001);
+    CHECK(Expand16(0xFFFE, 0x60001) == 0x5FFFE);
     // Before the first packet
-    CHECK(ExpandSequence(0, 0) == 0);
-    CHECK(ExpandSequence(0xFFFF, 3) == 0);
+    CHECK(Expand16(0, 0) == 0);
+    CHECK(Expand16(0xFFFF, 3) == 0);
+
+    CHECK(ExpandSequence(uint32{50'000}, 3) == 50'000);
+    CHECK(ExpandSequence(uint32{2}, 0xFFFFFFFFull) == 0x100000002ull);
+    CHECK(ExpandSequence(0xFFFFFFFEu, 0x100000001ull) == 0xFFFFFFFEull);
+    CHECK(ExpandSequence(0xFFFFFFFFu, 3) == 0);
 }
 
 TEST_CASE("The receive window refuses old and repeated packets", "[NetCore][NetAcks]")
@@ -104,10 +113,10 @@ TEST_CASE("The receive window refuses old and repeated packets", "[NetCore][NetA
 
     CHECK(Receive(Window, 300));
     CHECK(AcksOf(Window).AckBits == 0);
-    // 45 is the oldest that is taken. 44 also has the slot of 300
-    CHECK_FALSE(Receive(Window, 44));
-    CHECK(Receive(Window, 45));
-    CHECK_FALSE(Receive(Window, 45));
+    // 173 is the oldest that is taken. 172 also has the slot of 300
+    CHECK_FALSE(Receive(Window, 172));
+    CHECK(Receive(Window, 173));
+    CHECK_FALSE(Receive(Window, 173));
     CHECK(Receive(Window, 299));
     CHECK(Receive(Window, 236));
     CHECK(AcksOf(Window).AckBits == (uint64{1} | uint64{1} << 63));
@@ -119,6 +128,17 @@ TEST_CASE("The receive window refuses old and repeated packets", "[NetCore][NetA
             REQUIRE(Receive(Window, Sequence));
             REQUIRE_FALSE(Receive(Window, Sequence));
         }
+    }
+
+    SECTION("over the end of 32 bits")
+    {
+        REQUIRE(Receive(Window, 0x7FFF'FFFF));
+        for (uint64 Sequence = 0xFFFF'FF00; Sequence < 0x1'0000'0100; Sequence += 1 + Sequence % 3)
+        {
+            REQUIRE(Receive(Window, Sequence));
+            REQUIRE_FALSE(Receive(Window, Sequence));
+        }
+        CHECK(AcksOf(Window).Ack < 0x100);
     }
 
     SECTION("the delay of the newest one, and when an ack must go")
@@ -265,7 +285,7 @@ TEST_CASE("Each packet is reported exactly once", "[NetCore][NetAcks]")
         }
         for (; !Going.empty() && Going.begin()->first <= Now; Going.erase(Going.begin()))
         {
-            const std::optional<uint64> Full = Receiver.Check(static_cast<uint16>(Going.begin()->second));
+            const std::optional<uint64> Full = Receiver.Check(static_cast<uint32>(Going.begin()->second));
             if (Full.has_value())
             {
                 REQUIRE(*Full == Going.begin()->second);
