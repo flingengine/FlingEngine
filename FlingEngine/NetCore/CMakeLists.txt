@@ -7,5 +7,5 @@ fling_add_module(NetCore
 )
 
 if(WIN32)
-	target_link_libraries(NetCore PRIVATE ws2_32)
+	target_link_libraries(NetCore PRIVATE ws2_32 bcrypt)
 endif()
