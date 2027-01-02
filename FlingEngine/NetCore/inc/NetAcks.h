@@ -55,6 +55,8 @@ namespace Fling
 
         /** One bit for each of the last packets, at the sequence modulo Size. */
         std::array<uint64, Size / 64> m_Bits{};
+        /** The AckBits: bit 0 is the packet before the newest one. */
+        uint64 m_Recent = 0;
         uint64 m_Newest = 0;
         int64 m_NewestNs = 0;
         uint32 m_Unacked = 0;

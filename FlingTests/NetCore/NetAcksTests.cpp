@@ -1,3 +1,4 @@
+#include "MathUtils.h"
 #include "NetAcks.h"
 #include "NetPacket.h"
 #include "SimRandom.h"
@@ -6,6 +7,7 @@
 #include <array>
 #include <catch2/catch_all.hpp>
 #include <map>
+#include <random>
 #include <set>
 #include <vector>
 
@@ -354,4 +356,55 @@ TEST_CASE("The ping follows its samples", "[NetCore][NetAcks]")
     CHECK(Ping.LowestNs() == 100 * Ms);
     Ping.Add(300 * Ms, 60'000 * Ms);
     CHECK(Ping.LowestNs() == 300 * Ms);
+}
+
+TEST_CASE("The ack bits name each of the last packets that arrived", "[NetCore][NetAcks]")
+{
+    std::mt19937 Random(3);
+    uint32 Wrong = 0;
+    for (uint32 Round = 0; Round < 200; ++Round)
+    {
+        NetReceiveWindow Window;
+        std::set<uint64> Arrived;
+        uint64 Next = 1;
+        if (Round % 4 == 0)
+        {
+            // The 32 bits of the packet go round soon
+            Next = (uint64{1} << 32) - 100;
+            Window.Record(Next, 0);
+            Arrived.insert(Next);
+            ++Next;
+        }
+        for (uint32 Step = 0; Step < 300; ++Step)
+        {
+            // Mostly the next one. Sometimes a gap, around the 64 that an ack has, or a late one
+            const uint32 Kind = Random() % 16;
+            uint64 Sequence = Next;
+            if (Kind == 0)
+            {
+                Sequence += Random() % 140;
+            }
+            else if (Kind < 5)
+            {
+                Sequence -= Math::Min<uint64>(Next - 1, Random() % 80);
+            }
+            if (Window.Check(static_cast<uint32>(Sequence)) != Sequence)
+            {
+                continue;
+            }
+            Window.Record(Sequence, 0);
+            Arrived.insert(Sequence);
+            Next = Math::Max(Next, Sequence + 1);
+
+            NetPacketHeader Header;
+            Window.FillAcks(Header, 0);
+            uint64 Expected = 0;
+            for (uint64 Bit = 0; Bit < 64 && Bit + 1 < *Arrived.rbegin(); ++Bit)
+            {
+                Expected |= uint64{Arrived.contains(*Arrived.rbegin() - 1 - Bit)} << Bit;
+            }
+            Wrong += Header.AckBits != Expected || Header.Ack != static_cast<uint32>(*Arrived.rbegin()) ? 1 : 0;
+        }
+    }
+    CHECK(Wrong == 0);
 }

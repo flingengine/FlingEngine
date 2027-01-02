@@ -39,8 +39,15 @@ namespace Fling
                 const uint64 Slot = (t_Sequence - Step) % Size;
                 m_Bits[Slot / 64] &= ~(uint64{1} << (Slot % 64));
             }
+            const uint64 Moved = t_Sequence - m_Newest;
+            m_Recent = Moved < 64 ? m_Recent << Moved : 0;
+            m_Recent |= m_Newest != 0 && Moved <= 64 ? uint64{1} << (Moved - 1) : 0;
             m_Newest = t_Sequence;
             m_NewestNs = t_NowNs;
+        }
+        else if (const uint64 Back = m_Newest - t_Sequence; Back >= 1 && Back <= 64)
+        {
+            m_Recent |= uint64{1} << (Back - 1);
         }
         const uint64 Slot = t_Sequence % Size;
         m_Bits[Slot / 64] |= uint64{1} << (Slot % 64);
@@ -50,11 +57,7 @@ namespace Fling
     void NetReceiveWindow::FillAcks(NetPacketHeader& t_Out, const int64 t_NowNs) const
     {
         t_Out.Ack = static_cast<uint32>(m_Newest);
-        t_Out.AckBits = 0;
-        for (uint64 Bit = 0; Bit < 64 && Bit + 1 < m_Newest; ++Bit)
-        {
-            t_Out.AckBits |= uint64{Has(m_Newest - 1 - Bit)} << Bit;
-        }
+        t_Out.AckBits = m_Recent;
         const int64 Steps = Math::Max<int64>(t_NowNs - m_NewestNs, 0) / AckDelayStepNs;
         t_Out.AckDelay = static_cast<uint16>(Math::Min<int64>(Steps, NetPacketHeader::MaxAckDelay));
     }
@@ -143,7 +146,9 @@ namespace Fling
                 t_Out.RoundTripNs = Math::Max<int64>(t_NowNs - Newest->SentNs - Held, 0);
             }
         }
-        for (uint64 Bit = 0; Bit < 64; ++Bit)
+        // Most of the 64 are of packets that this side has forgotten, because it knew already
+        const uint64 Known = Ack > m_FirstSequence ? Math::Min<uint64>(Ack - m_FirstSequence, 64) : 0;
+        for (uint64 Bit = 0; Bit < Known; ++Bit)
         {
             Packet* Found = (t_Header.AckBits >> Bit & 1) != 0 ? Find(Ack - 1 - Bit) : nullptr;
             if (Found != nullptr && Found->Now == State::Pending)

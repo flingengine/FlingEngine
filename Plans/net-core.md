@@ -450,6 +450,17 @@ data by sim frame number.
 - A profile capture with `--profile-net` has each packet, and what each stream wrote in it. `FlingProf net` shows the bandwidth by stream, the
   latency and the CPU time ([`Skills/profiling.md`](../Skills/profiling.md#the-network)).
 
+### What a server costs
+
+`NetCoreTests "[NetCost]"` measures it. On one core of a Linux server, for each client and sim frame at 60 Hz, with 300 bytes of state out and 40 bytes in:
+the net thread 4.9 us, `NetDriver::Receive` 0.26 us and `NetDriver::Send` 0.34 us.
+
+- Nearly all time of the net thread is in the kernel, which sends one datagram in about 3.5 us.
+- **No batches over several connections.** One `sendmmsg` with 32 datagrams saves only 9% for each, and each connection would need a way to take a packet back that the
+  OS did not take. Windows has no such call for other addresses.
+- **A request with a false address costs nearly the same on a full server.** It finds its nonce in a tree, not in a list of all clients: 0.36 us with 400 clients, where the list took 2.6 us.
+  A client with a real address and a good cookie still makes the server go through all its clients, when it makes a new connection.
+
 ## 7. Bits and the serializer
 
 `BitWriter` and `BitReader` pack bits into a fixed buffer, in little-endian order on every platform.

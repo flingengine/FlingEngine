@@ -384,8 +384,9 @@ namespace Fling
         std::size_t Sent = 0;
         while (Sent < t_Datagrams.size())
         {
-            std::array<mmsghdr, BatchSize> Messages{};
-            std::array<iovec, BatchSize> Buffers{};
+            // Not cleared here: most calls send only one
+            std::array<mmsghdr, BatchSize> Messages;
+            std::array<iovec, BatchSize> Buffers;
             std::array<sockaddr_storage, BatchSize> Addresses;
             std::array<LocalMemory, BatchSize> Locals;
 
@@ -401,6 +402,7 @@ namespace Fling
                     break;
                 }
                 Buffers[Count] = {Item.Bytes.data(), Item.Bytes.size()};
+                Messages[Count] = {};
                 Messages[Count].msg_hdr.msg_name = &Addresses[Count];
                 Messages[Count].msg_hdr.msg_namelen = Length;
                 Messages[Count].msg_hdr.msg_iov = &Buffers[Count];
@@ -441,8 +443,8 @@ namespace Fling
         t_OutResult = SocketResult::WouldBlock;
         while (Received < t_Datagrams.size())
         {
-            std::array<mmsghdr, BatchSize> Messages{};
-            std::array<iovec, BatchSize> Buffers{};
+            std::array<mmsghdr, BatchSize> Messages;
+            std::array<iovec, BatchSize> Buffers;
             std::array<sockaddr_storage, BatchSize> Addresses;
             std::array<LocalMemory, BatchSize> Locals;
             const std::size_t Count = Math::Min(t_Datagrams.size() - Received, BatchSize);
@@ -450,6 +452,7 @@ namespace Fling
             {
                 const std::span<uint8> Bytes = t_Datagrams[Received + Index].Bytes;
                 Buffers[Index] = {Bytes.data(), Bytes.size()};
+                Messages[Index] = {};
                 Messages[Index].msg_hdr.msg_name = &Addresses[Index];
                 Messages[Index].msg_hdr.msg_namelen = sizeof(sockaddr_storage);
                 Messages[Index].msg_hdr.msg_iov = &Buffers[Index];

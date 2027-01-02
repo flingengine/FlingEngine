@@ -23,7 +23,10 @@ namespace Fling
         /** Sends up to all datagrams, in order. Returns how many were taken. See UdpSocket::Send. */
         virtual uint32 Send(std::span<const Datagram> t_Datagrams, SocketResult& t_OutResult) = 0;
 
-        /** Fills up to all datagrams with what has arrived. Returns how many. See UdpSocket::Receive. */
+        /**
+         * Fills up to all datagrams with what has arrived. Returns how many. Fewer than all means that nothing more is
+         * there, or that an error stopped it: then Wait returns at once. See UdpSocket::Receive.
+         */
         virtual uint32 Receive(std::span<Datagram> t_Datagrams, SocketResult& t_OutResult) = 0;
 
         /** Sleeps until there may be something to do, at most t_Timeout. See UdpSocket::Wait. */

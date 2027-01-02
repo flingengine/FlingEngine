@@ -461,7 +461,8 @@ namespace Fling
         {
             t_Message.Bytes.resize(Start + t_Bytes.size());
         }
-        std::ranges::copy(t_Bytes, t_Message.Bytes.begin() + static_cast<std::ptrdiff_t>(Start));
+        // Not std::ranges::copy, which GCC makes a loop over single bytes
+        std::copy(t_Bytes.begin(), t_Bytes.end(), t_Message.Bytes.begin() + static_cast<std::ptrdiff_t>(Start));
         return true;
     }
 

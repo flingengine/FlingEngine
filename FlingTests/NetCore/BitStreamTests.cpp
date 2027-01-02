@@ -2,8 +2,10 @@
 #include "BitWriter.h"
 #include "SimRandom.h"
 
+#include <algorithm>
 #include <array>
 #include <catch2/catch_all.hpp>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -197,4 +199,84 @@ TEST_CASE("A read past the end gives 0, and the error stays", "[NetCore][BitStre
         CHECK(Reader.Section(1).HasFailed());
         CHECK(Reader.HasFailed());
     }
+}
+
+// The fast code moves whole words. This is what it must do, one bit at a time
+TEST_CASE("Bits and bytes at each offset are the same as one bit at a time", "[NetCore][BitStream]")
+{
+    std::mt19937 Random(5);
+    uint32 Wrong = 0;
+    for (uint32 Round = 0; Round < 4000; ++Round)
+    {
+        // The exact size, so that a sanitizer sees a byte too much. What was there before must not matter
+        struct Piece
+        {
+            uint64 Value = 0;
+            uint32 Bits = 0;
+            std::vector<uint8> Bytes;
+        };
+        std::vector<Piece> Pieces(1 + Random() % 8);
+        std::vector<bool> Expected;
+        for (Piece& Item : Pieces)
+        {
+            if (Random() % 2 == 0)
+            {
+                Item.Bits = Random() % 65;
+                // Also with bits above the count, which must not get in
+                Item.Value = uint64{Random()} << 32 | Random();
+                for (uint32 Bit = 0; Bit < Item.Bits; ++Bit)
+                {
+                    Expected.push_back((Item.Value >> Bit & 1) != 0);
+                }
+                continue;
+            }
+            Item.Bytes.resize(Random() % 40);
+            for (uint8& Byte : Item.Bytes)
+            {
+                Byte = static_cast<uint8>(Random());
+                for (uint32 Bit = 0; Bit < 8; ++Bit)
+                {
+                    Expected.push_back((Byte >> Bit & 1) != 0);
+                }
+            }
+        }
+        const std::size_t Used = (Expected.size() + 7) / 8;
+        std::vector<uint8> Memory(Used + (Round % 2 == 0 ? 0 : 10));
+        std::ranges::generate(Memory, [&Random]() { return static_cast<uint8>(Random()); });
+        const std::vector<uint8> Before = Memory;
+        BitWriter Out(Memory);
+        for (const Piece& Item : Pieces)
+        {
+            Out.Bits(Item.Value, Item.Bits);
+            Out.Bytes(Item.Bytes);
+        }
+        Wrong += Out.HasOverflowed() || Out.BitCount() != Expected.size() ? 1 : 0;
+        for (std::size_t Bit = 0; Bit < Used * 8; ++Bit)
+        {
+            const bool IsSet = Bit < Expected.size() && Expected[Bit];
+            Wrong += ((Memory[Bit / 8] >> (Bit % 8) & 1) != 0) != IsSet ? 1 : 0;
+        }
+        for (std::size_t Byte = Used; Byte < Memory.size(); ++Byte)
+        {
+            Wrong += Memory[Byte] != Before[Byte] ? 1 : 0;
+        }
+
+        // What has no room changes nothing, and neither does all that comes after it
+        const std::vector<uint8> Written = Memory;
+        Out.Bytes(std::vector<uint8>(Memory.size() - Used + 1, 0xFF));
+        Out.Bits(1, 1);
+        Wrong += !Out.HasOverflowed() || Out.BitCount() != Expected.size() || Memory != Written ? 1 : 0;
+
+        BitReader In(Memory, Expected.size());
+        for (const Piece& Item : Pieces)
+        {
+            const uint64 Mask = Item.Bits == 64 ? ~uint64{0} : (uint64{1} << Item.Bits) - 1;
+            Wrong += In.Bits(Item.Bits) != (Item.Value & Mask) ? 1 : 0;
+            std::vector<uint8> Bytes(Item.Bytes.size());
+            In.Bytes(Bytes);
+            Wrong += Bytes != Item.Bytes ? 1 : 0;
+        }
+        Wrong += In.HasFailed() || In.BitsLeft() != 0 ? 1 : 0;
+    }
+    CHECK(Wrong == 0);
 }

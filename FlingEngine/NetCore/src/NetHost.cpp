@@ -5,6 +5,7 @@
 #include "PlatformTime.h"
 
 #include <algorithm>
+#include <cstring>
 #include <limits>
 #include <utility>
 
@@ -178,6 +179,7 @@ namespace Fling
             }
         }
         m_Peers.clear();
+        m_ByNonce.clear();
         for (const Farewell& Item : m_Farewells)
         {
             for (uint32 Count = 0; Count < Item.Left; ++Count)
@@ -218,6 +220,7 @@ namespace Fling
                     return;
                 }
             }
+            m_ByNonce.emplace(std::pair(false, New->Nonce), New.get());
             m_Peers.emplace(t_Command.Handle, std::move(New));
             return;
         }
@@ -271,8 +274,9 @@ namespace Fling
                 NetProfile::OnReceived(
                     m_Arrival, static_cast<NetPacketType>(Item.Bytes.empty() ? 0 : Item.Bytes[0]), Item.Bytes.size());
             }
-            if (Received == 0)
+            if (Received < ReceiveBatch)
             {
+                // That was all. What comes now ends the next Wait, and the next Pump reads it
                 return;
             }
         }
@@ -366,7 +370,7 @@ namespace Fling
             SendDenied(t_From, Nonce, NetDisconnectReason::VersionMismatch);
             return;
         }
-        if (Peer* Own = FindByNonce(Nonce); Own != nullptr && !Own->IsIncoming)
+        if (Peer* Own = FindByNonce(false, Nonce); Own != nullptr)
         {
             m_Arrival.RefusedFor = "FromItself";
             F_LOG_ERROR("A NetDriver cannot connect to itself. Use one for the server and one for the client");
@@ -432,7 +436,7 @@ namespace Fling
 
         // The cookie is younger than 10 s, so its full time is known, also when the 32 bits have gone round
         const int64 AnswerMs = (t_NowNs - m_StartNs) / NsPerMs - (CookieClock(t_NowNs) - Time);
-        if (Peer* Known = FindByNonce(Nonce); Known != nullptr && Known->IsIncoming)
+        if (Peer* Known = FindByNonce(true, Nonce); Known != nullptr)
         {
             if (AnswerMs < Known->AnswerMs)
             {
@@ -545,6 +549,7 @@ namespace Fling
         m_Notices.Push(std::move(Notice));
         Open(*New, NextSecret(), t_NowNs);
         SendAccepted(t_From, Nonce, New->ConnectionId);
+        m_ByNonce.emplace(std::pair(true, Nonce), New.get());
         m_Peers.emplace(New->Handle, std::move(New));
     }
 
@@ -585,8 +590,8 @@ namespace Fling
         const uint64 Nonce = In.Bits(64);
         const uint32 Time = static_cast<uint32>(In.Bits(32));
         const uint64 Cookie = In.Bits(64);
-        Peer* Found = FindByNonce(Nonce);
-        if (In.HasFailed() || In.BitsLeft() != 0 || Found == nullptr || Found->IsIncoming)
+        Peer* Found = FindByNonce(false, Nonce);
+        if (In.HasFailed() || In.BitsLeft() != 0 || Found == nullptr)
         {
             m_Arrival.RefusedFor = "LateHandshake";
             return;
@@ -614,7 +619,7 @@ namespace Fling
         const uint64 Nonce = In.Bits(64);
         const uint64 ConnectionId = In.Bits(64);
         const std::size_t FactsSize = In.Bits(16);
-        Peer* Found = FindByNonce(Nonce);
+        Peer* Found = FindByNonce(false, Nonce);
         const auto Cancelled = std::ranges::find(m_ClosedNonces, Nonce, &ClosedNonce::Nonce);
         if (!In.HasFailed() && Cancelled != m_ClosedNonces.end() && Cancelled->IsCancelled &&
             Cancelled->Remote == t_From)
@@ -659,11 +664,11 @@ namespace Fling
         BitReader In(t_Bytes.subspan(1));
         const uint64 Nonce = In.Bits(64);
         const auto Reason = static_cast<NetDisconnectReason>(In.Bits(8));
-        Peer* Found = FindByNonce(Nonce);
+        Peer* Found = FindByNonce(false, Nonce);
         const bool IsKnown =
             Reason == NetDisconnectReason::ServerFull || Reason == NetDisconnectReason::VersionMismatch;
-        if (In.HasFailed() || In.BitsLeft() != 0 || !IsKnown || Found == nullptr || Found->IsIncoming ||
-            Found->Now == Phase::Open || std::ranges::find(Found->Candidates, t_From) == Found->Candidates.end())
+        if (In.HasFailed() || In.BitsLeft() != 0 || !IsKnown || Found == nullptr || Found->Now == Phase::Open ||
+            std::ranges::find(Found->Candidates, t_From) == Found->Candidates.end())
         {
             m_Arrival.RefusedFor = "LateHandshake";
             return;
@@ -778,7 +783,7 @@ namespace Fling
                 m_Arrival.RefusedFor = "GameHangs";
                 return;
             }
-            std::ranges::copy(t_Bytes, Buffer->Bytes.begin());
+            std::memcpy(Buffer->Bytes.data(), t_Bytes.data(), t_Bytes.size());
             Buffer->Size = static_cast<uint32>(t_Bytes.size());
             NetNotice Notice;
             Notice.What = NetNotice::Kind::Packet;
@@ -911,7 +916,7 @@ namespace Fling
     {
         // Datagram is for both directions, so its bytes can be changed. Send does not
         std::array<uint8, MaxPacketBytes> Copy;
-        std::ranges::copy(t_Bytes, Copy.begin());
+        std::memcpy(Copy.data(), t_Bytes.data(), t_Bytes.size());
         const Datagram Item{t_To, std::span(Copy).first(t_Bytes.size()), t_From};
         SocketResult Result = SocketResult::Ok;
         FLING_PROFILE_SCOPE_ID(NetProfile::SocketSendScope(), 0);
@@ -1110,6 +1115,7 @@ namespace Fling
         {
             m_ClosedNonces.push_back({t_Peer.Nonce, t_NowNs + CookieLifeMs * NsPerMs, t_Peer.Remote, true, 0, {}});
         }
+        m_ByNonce.erase({t_Peer.IsIncoming, t_Peer.Nonce});
         NetProfile::OnEnded(t_Peer.Shared->ProfileLink, ToString(t_Reason), t_Peer.Sent);
         t_Peer.Now = Phase::Ended;
         NetNotice Notice;
@@ -1176,16 +1182,10 @@ namespace Fling
         return Found != m_Peers.end() && Found->second->Now != Phase::Ended ? Found->second.get() : nullptr;
     }
 
-    NetHost::Peer* NetHost::FindByNonce(const uint64 t_Nonce)
+    NetHost::Peer* NetHost::FindByNonce(const bool t_IsIncoming, const uint64 t_Nonce)
     {
-        for (auto& [Handle, Item] : m_Peers)
-        {
-            if (Item->Nonce == t_Nonce && Item->Now != Phase::Ended)
-            {
-                return Item.get();
-            }
-        }
-        return nullptr;
+        const auto Found = m_ByNonce.find({t_IsIncoming, t_Nonce});
+        return Found != m_ByNonce.end() ? Found->second : nullptr;
     }
 
     uint64 NetHost::NextSecret()
