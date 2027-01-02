@@ -251,6 +251,7 @@ namespace Fling
             {
                 m_IncomingBytes.resize(Start + Bytes.size());
             }
+            // Not std::ranges::copy, which GCC makes a loop over single bytes
             std::copy(Bytes.begin(), Bytes.end(), m_IncomingBytes.begin() + static_cast<std::ptrdiff_t>(Start));
             while (!m_Received.empty() && m_Received.front())
             {

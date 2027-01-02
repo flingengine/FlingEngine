@@ -240,8 +240,10 @@ TEST_CASE("Bits and bytes at each offset are the same as one bit at a time", "[N
                 }
             }
         }
-        std::vector<uint8> Memory((Expected.size() + 7) / 8);
+        const std::size_t Used = (Expected.size() + 7) / 8;
+        std::vector<uint8> Memory(Used + (Round % 2 == 0 ? 0 : 10));
         std::ranges::generate(Memory, [&Random]() { return static_cast<uint8>(Random()); });
+        const std::vector<uint8> Before = Memory;
         BitWriter Out(Memory);
         for (const Piece& Item : Pieces)
         {
@@ -249,11 +251,21 @@ TEST_CASE("Bits and bytes at each offset are the same as one bit at a time", "[N
             Out.Bytes(Item.Bytes);
         }
         Wrong += Out.HasOverflowed() || Out.BitCount() != Expected.size() ? 1 : 0;
-        for (std::size_t Bit = 0; Bit < Memory.size() * 8; ++Bit)
+        for (std::size_t Bit = 0; Bit < Used * 8; ++Bit)
         {
             const bool IsSet = Bit < Expected.size() && Expected[Bit];
             Wrong += ((Memory[Bit / 8] >> (Bit % 8) & 1) != 0) != IsSet ? 1 : 0;
         }
+        for (std::size_t Byte = Used; Byte < Memory.size(); ++Byte)
+        {
+            Wrong += Memory[Byte] != Before[Byte] ? 1 : 0;
+        }
+
+        // What has no room changes nothing, and neither does all that comes after it
+        const std::vector<uint8> Written = Memory;
+        Out.Bytes(std::vector<uint8>(Memory.size() - Used + 1, 0xFF));
+        Out.Bits(1, 1);
+        Wrong += !Out.HasOverflowed() || Out.BitCount() != Expected.size() || Memory != Written ? 1 : 0;
 
         BitReader In(Memory, Expected.size());
         for (const Piece& Item : Pieces)

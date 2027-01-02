@@ -1,6 +1,7 @@
 #include "BitReader.h"
 #include "BitWriter.h"
 #include "BulkStream.h"
+#include "MathUtils.h"
 #include "MessageStream.h"
 #include "NetDriver.h"
 #include "NetDriverTestUtils.h"
@@ -171,7 +172,7 @@ namespace
             {
                 t_Work();
             }
-            Best = std::min(Best, static_cast<double>(NsSince(Start)) / Calls);
+            Best = Math::Min(Best, static_cast<double>(NsSince(Start)) / Calls);
         }
         return Best;
     }

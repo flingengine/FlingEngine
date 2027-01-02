@@ -276,7 +276,7 @@ namespace Fling
             }
             if (Received < ReceiveBatch)
             {
-                // That was all. What comes now ends the next Wait
+                // That was all. What comes now ends the next Wait, and the next Pump reads it
                 return;
             }
         }

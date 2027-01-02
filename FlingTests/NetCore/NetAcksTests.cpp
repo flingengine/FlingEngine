@@ -367,6 +367,14 @@ TEST_CASE("The ack bits name each of the last packets that arrived", "[NetCore][
         NetReceiveWindow Window;
         std::set<uint64> Arrived;
         uint64 Next = 1;
+        if (Round % 4 == 0)
+        {
+            // The 32 bits of the packet go round soon
+            Next = (uint64{1} << 32) - 100;
+            Window.Record(Next, 0);
+            Arrived.insert(Next);
+            ++Next;
+        }
         for (uint32 Step = 0; Step < 300; ++Step)
         {
             // Mostly the next one. Sometimes a gap, around the 64 that an ack has, or a late one
@@ -395,7 +403,7 @@ TEST_CASE("The ack bits name each of the last packets that arrived", "[NetCore][
             {
                 Expected |= uint64{Arrived.contains(*Arrived.rbegin() - 1 - Bit)} << Bit;
             }
-            Wrong += Header.AckBits != Expected || Header.Ack != *Arrived.rbegin() ? 1 : 0;
+            Wrong += Header.AckBits != Expected || Header.Ack != static_cast<uint32>(*Arrived.rbegin()) ? 1 : 0;
         }
     }
     CHECK(Wrong == 0);
