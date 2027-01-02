@@ -82,7 +82,8 @@ platform setup (Vulkan SDK, GLFW, etc.).
   `--null-render`, `--offscreen` and a window), then run `FlingProf summary <file> --json`: frame, tick
   and GPU times, the slowest scopes and frames, allocations, and entity counts. `FlingProf`
   shows one frame, compares two builds (`diff`) and checks that the systems ran in the declared
-  order (`check-order`). `--profile` only prints a table of scopes at exit. Every ECS system
+  order (`check-order`). With `--profile-net` the capture has the network too, and `FlingProf net` shows bandwidth by
+  stream, latency and CPU time. `--profile` only prints a table of scopes at exit. Every ECS system
   is timed; add `FLING_PROFILE_SCOPE("Name")` and `FLING_PROFILE_COUNTER("Name", Value)` from
   `Profiler.h` (Core) to engine or game code. Shipping builds compile it all out. Measure
   a Release build. Detail: [`Skills/profiling.md`](Skills/profiling.md).

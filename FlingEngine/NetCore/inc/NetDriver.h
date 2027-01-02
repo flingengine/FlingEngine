@@ -17,6 +17,11 @@
 
 namespace Fling
 {
+    namespace NetProfile
+    {
+        struct StreamNames;
+    }
+
     class NetHost;
     class Thread;
 
@@ -149,5 +154,7 @@ namespace Fling
 
         /** Where one stream writes, before its part goes into the packet. */
         std::vector<uint8> m_Scratch;
+        /** As in NetDriverDesc::Streams. */
+        std::vector<NetProfile::StreamNames> m_ProfileNames;
     };
 } // namespace Fling

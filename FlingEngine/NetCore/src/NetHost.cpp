@@ -43,6 +43,9 @@ namespace Fling
 
         constexpr int64 ChallengeStepNs = 100 * NsPerMs;
 
+        /** The time between two samples of the state of a connection, for the profiler. */
+        constexpr int64 ProfileStepNs = 100 * NsPerMs;
+
         constexpr std::size_t ReceiveBatch = 32;
         /** So that a flood cannot keep the net thread from sending. */
         constexpr std::size_t MaxBatchesPerPump = 64;
@@ -118,6 +121,7 @@ namespace Fling
 
     void NetHost::Pump()
     {
+        FLING_PROFILE_SCOPE("NetHost.Pump");
         const int64 CommandNs = PlatformTime::NowNanoseconds();
         m_Commands.Drain([this, CommandNs](NetCommand& t_Command) { TakeCommand(t_Command, CommandNs); });
         // Before the timers, so that after a stop of this thread the packets that wait count first
@@ -253,12 +257,19 @@ namespace Fling
                 Batch[Index].Bytes = std::span(m_ReceiveMemory).subspan(Index * MaxPacketBytes, MaxPacketBytes);
             }
             SocketResult Result = SocketResult::Ok;
-            const uint32 Received = m_Transport->Receive(Batch, Result);
+            uint32 Received = 0;
+            {
+                FLING_PROFILE_SCOPE_ID(NetProfile::SocketReceiveScope(), 0);
+                Received = m_Transport->Receive(Batch, Result);
+            }
             const int64 Now = PlatformTime::NowNanoseconds();
             for (const Datagram& Item : std::span(Batch).first(Received))
             {
                 m_ArrivedAt = Item.Local;
+                m_Arrival = NetProfile::OnDatagram();
                 OnDatagram(Item.Remote, Item.Bytes, Now);
+                NetProfile::OnReceived(
+                    m_Arrival, static_cast<NetPacketType>(Item.Bytes.empty() ? 0 : Item.Bytes[0]), Item.Bytes.size());
             }
             if (Received == 0)
             {
@@ -271,6 +282,7 @@ namespace Fling
     {
         if (t_Bytes.empty())
         {
+            m_Arrival.RefusedFor = "Malformed";
             return;
         }
         switch (static_cast<NetPacketType>(t_Bytes[0]))
@@ -335,6 +347,7 @@ namespace Fling
         // There is no limit to the rate here: false requests could use it up, and lock a real player out
         if (!m_Desc.AcceptsConnections || t_Bytes.size() != MaxPacketBytes)
         {
+            m_Arrival.RefusedFor = m_Desc.AcceptsConnections ? "Malformed" : "NotAServer";
             return;
         }
         BitReader In(t_Bytes.subspan(1));
@@ -344,15 +357,18 @@ namespace Fling
         const uint64 Schema = In.Bits(64);
         if (Magic != RequestMagic)
         {
+            m_Arrival.RefusedFor = "Malformed";
             return;
         }
         if (Version != NetProtocolVersion || Schema != m_Desc.Schema)
         {
+            m_Arrival.RefusedFor = "VersionMismatch";
             SendDenied(t_From, Nonce, NetDisconnectReason::VersionMismatch);
             return;
         }
         if (Peer* Own = FindByNonce(Nonce); Own != nullptr && !Own->IsIncoming)
         {
+            m_Arrival.RefusedFor = "FromItself";
             F_LOG_ERROR("A NetDriver cannot connect to itself. Use one for the server and one for the client");
             Close(*Own, NetDisconnectReason::NoAnswer, {}, false, t_NowNs);
             return;
@@ -401,6 +417,7 @@ namespace Fling
     {
         if (!m_Desc.AcceptsConnections || t_Bytes.size() != MaxPacketBytes)
         {
+            m_Arrival.RefusedFor = m_Desc.AcceptsConnections ? "Malformed" : "NotAServer";
             return;
         }
         BitReader In(t_Bytes.subspan(1));
@@ -409,6 +426,7 @@ namespace Fling
         const uint64 Cookie = In.Bits(64);
         if (CookieClock(t_NowNs) - Time >= CookieLifeMs || Cookie != MakeCookie(t_From, Nonce, Time))
         {
+            m_Arrival.RefusedFor = "BadCookie";
             return;
         }
 
@@ -418,6 +436,7 @@ namespace Fling
         {
             if (AnswerMs < Known->AnswerMs)
             {
+                m_Arrival.RefusedFor = "LateHandshake";
                 return;
             }
             Known->AnswerMs = AnswerMs;
@@ -426,12 +445,14 @@ namespace Fling
             {
                 if (t_NowNs < Known->NextMoveNs)
                 {
+                    m_Arrival.RefusedFor = "TooManyAttempts";
                     return;
                 }
                 Known->NextMoveNs = t_NowNs + ChallengeStepNs;
                 if (!IsSameSite(Known->Remote.Address, t_From.Address) &&
                     CountFrom(t_From.Address) >= m_Desc.MaxConnectionsPerAddress)
                 {
+                    m_Arrival.RefusedFor = "TooManyConnections";
                     return;
                 }
                 Known->Remote = t_From;
@@ -457,6 +478,10 @@ namespace Fling
                 SendAccepted(t_From, Nonce, Closed->ConnectionId);
                 m_Farewells.push_back({t_From, m_ArrivedAt, Closed->Goodbye, RepeatedFarewellCount, t_NowNs});
             }
+            else
+            {
+                m_Arrival.RefusedFor = "LateHandshake";
+            }
             return;
         }
 
@@ -469,6 +494,7 @@ namespace Fling
                                                 });
         if (IsLate)
         {
+            m_Arrival.RefusedFor = "LateHandshake";
             // From a try that the client gave up before it made the connection that is open now. Or from the same
             // millisecond: then nobody knows, and a client that still wants to connect soon has a newer cookie
             return;
@@ -491,6 +517,7 @@ namespace Fling
         }
         if (Count >= m_Desc.MaxConnections || CountFrom(t_From.Address) >= m_Desc.MaxConnectionsPerAddress)
         {
+            m_Arrival.RefusedFor = "ServerFull";
             SendDenied(t_From, Nonce, NetDisconnectReason::ServerFull);
             return;
         }
@@ -498,6 +525,7 @@ namespace Fling
         if (!AllowConnection(t_From.Address, t_NowNs))
         {
             // The client asks again soon
+            m_Arrival.RefusedFor = "TooManyAttempts";
             return;
         }
 
@@ -560,6 +588,7 @@ namespace Fling
         Peer* Found = FindByNonce(Nonce);
         if (In.HasFailed() || In.BitsLeft() != 0 || Found == nullptr || Found->IsIncoming)
         {
+            m_Arrival.RefusedFor = "LateHandshake";
             return;
         }
         if (Found->Now == Phase::Requesting && std::ranges::find(Found->Candidates, t_From) != Found->Candidates.end())
@@ -570,6 +599,7 @@ namespace Fling
         }
         else if (Found->Now != Phase::Open || Found->Remote != t_From)
         {
+            m_Arrival.RefusedFor = "LateHandshake";
             return;
         }
         Found->Cookie = Cookie;
@@ -601,6 +631,7 @@ namespace Fling
             Found->Now != Phase::Responding || Found->Remote != t_From || ConnectionId == 0 ||
             m_ById.contains(ConnectionId))
         {
+            m_Arrival.RefusedFor = "LateHandshake";
             return;
         }
         // The server keeps one connection for this address, so an older one is dead there. Only when this side has a
@@ -634,6 +665,7 @@ namespace Fling
         if (In.HasFailed() || In.BitsLeft() != 0 || !IsKnown || Found == nullptr || Found->IsIncoming ||
             Found->Now == Phase::Open || std::ranges::find(Found->Candidates, t_From) == Found->Candidates.end())
         {
+            m_Arrival.RefusedFor = "LateHandshake";
             return;
         }
         Close(*Found, Reason, {}, false, t_NowNs);
@@ -647,22 +679,28 @@ namespace Fling
         const std::optional<NetPacketHeader> Header = NetPacketHeader::Read(t_Bytes);
         if (!Header.has_value())
         {
+            m_Arrival.RefusedFor = "Malformed";
             return;
         }
         const auto Found = m_ById.find(Header->ConnectionId);
         if (Found == m_ById.end())
         {
+            m_Arrival.RefusedFor = "UnknownConnection";
             EndCancelled(t_From, Header->ConnectionId, t_NowNs);
             return;
         }
         Peer& Item = *Found->second;
+        m_Arrival.Link = Item.Shared->ProfileLink;
         const std::optional<uint64> Sequence = Item.Received.Check(Header->Sequence);
         if (!Sequence.has_value())
         {
+            m_Arrival.RefusedFor = "Duplicate";
             return;
         }
+        m_Arrival.Sequence = *Sequence;
         if (Item.Remote != t_From)
         {
+            m_Arrival.RefusedFor = "OtherAddress";
             // Maybe the client has a new address. It must show that it gets what is sent there
             if (Item.IsIncoming && t_NowNs >= Item.NextChallengeNs)
             {
@@ -678,6 +716,7 @@ namespace Fling
                                                                          : Data.size() <= MaxPacketDataBytes;
         if (!IsSizeGood || !Item.Sent.ReadAcks(*Header, t_NowNs, m_AckResult))
         {
+            m_Arrival.RefusedFor = "BadData";
             Close(Item, NetDisconnectReason::BadData, {}, true, t_NowNs);
             return;
         }
@@ -736,6 +775,7 @@ namespace Fling
             else
             {
                 // The tick thread hangs. With no ack, the other side sees a loss, which is true
+                m_Arrival.RefusedFor = "GameHangs";
                 return;
             }
             std::ranges::copy(t_Bytes, Buffer->Bytes.begin());
@@ -806,6 +846,7 @@ namespace Fling
         t_Peer.DeliveredPackets += m_AckResult.DeliveredCount;
         t_Peer.LostPackets += m_AckResult.LostCount;
         t_Peer.Budget.OnAcks(m_AckResult, t_Peer.Ping, t_NowNs);
+        NetProfile::OnAcks(t_Peer.Shared->ProfileLink, m_AckResult);
 
         NetNotice Notice;
         Notice.Handle = t_Peer.Handle;
@@ -845,10 +886,16 @@ namespace Fling
 
         const Datagram Item{t_Peer.Remote, t_Packet, t_Peer.Local};
         SocketResult Result = SocketResult::Ok;
-        if (m_Transport->Send({&Item, 1}, Result) == 0 && Result == SocketResult::WouldBlock)
+        uint32 SentCount = 0;
+        {
+            FLING_PROFILE_SCOPE_ID(NetProfile::SocketSendScope(), 0);
+            SentCount = m_Transport->Send({&Item, 1}, Result);
+        }
+        if (SentCount == 0 && Result == SocketResult::WouldBlock)
         {
             return false;
         }
+        NetProfile::OnSent(t_Peer.Shared->ProfileLink, t_Type, t_Id, t_Packet.size());
         // After any other error it counts as sent, and is found to be lost like every other packet
         t_Peer.Sent.Add(t_Id, t_Packet.size(), t_NowNs);
         t_Peer.Received.OnAcksSent();
@@ -867,7 +914,11 @@ namespace Fling
         std::ranges::copy(t_Bytes, Copy.begin());
         const Datagram Item{t_To, std::span(Copy).first(t_Bytes.size()), t_From};
         SocketResult Result = SocketResult::Ok;
-        m_Transport->Send({&Item, 1}, Result);
+        FLING_PROFILE_SCOPE_ID(NetProfile::SocketSendScope(), 0);
+        if (m_Transport->Send({&Item, 1}, Result) > 0)
+        {
+            NetProfile::OnSent(0, static_cast<NetPacketType>(t_Bytes.empty() ? 0 : t_Bytes[0]), 0, t_Bytes.size());
+        }
     }
 
     void NetHost::SendQueued(Peer& t_Peer, const int64 t_NowNs)
@@ -962,6 +1013,12 @@ namespace Fling
         const int64 NewCredit = Math::Clamp(Credit + t_Peer.Budget.Earn(t_NowNs), -Burst, Burst);
         Shared.CreditBytes.fetch_add(Math::Max<int64>(NewCredit - Credit, 0), std::memory_order_relaxed);
         Shared.ReserveBytes.store(t_Peer.Budget.BurstBytes() / 2, std::memory_order_relaxed);
+        if (t_NowNs >= t_Peer.NextProfileNs)
+        {
+            t_Peer.NextProfileNs = t_NowNs + ProfileStepNs;
+            NetProfile::OnState(
+                t_Peer.Shared->ProfileLink, t_Peer.IsIncoming, t_Peer.Ping, t_Peer.Budget.BytesPerSecond());
+        }
         UpdateStats(t_Peer, t_NowNs);
     }
 
@@ -1053,6 +1110,7 @@ namespace Fling
         {
             m_ClosedNonces.push_back({t_Peer.Nonce, t_NowNs + CookieLifeMs * NsPerMs, t_Peer.Remote, true, 0, {}});
         }
+        NetProfile::OnEnded(t_Peer.Shared->ProfileLink, ToString(t_Reason), t_Peer.Sent);
         t_Peer.Now = Phase::Ended;
         NetNotice Notice;
         Notice.What = NetNotice::Kind::Status;

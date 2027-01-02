@@ -102,6 +102,8 @@ namespace Fling
      *   --profile-capture F Record the run to the profile capture F (.flingprof), relative to the project.
      *                       Read it with FlingProf
      *   --profile-frames A:B  Record only frames A to B of --profile-capture (the first frame is 1)
+     *   --profile-net       Each profile capture, also one that F9 starts, records the network too. Read it with
+     *                       FlingProf net
      *   --remote [PORT]     Let the fling command line tool read and change the running game, over a
      *                       socket on this computer only (Skills/remote-control.md). With no PORT,
      *                       the system picks a free one. An error in shipping builds
@@ -148,6 +150,9 @@ namespace Fling
         /** The first and the last frame to record (--profile-frames). 0: from the first, or to the last, frame. */
         uint32 ProfileFirstFrame = 0;
         uint32 ProfileLastFrame = 0;
+
+        /** Record the network in each profile capture (--profile-net). */
+        bool ProfileNet = false;
 
         /** Number of frames to run before the engine exits (--frames). 0 means no limit. */
         uint32 Frames = 0;

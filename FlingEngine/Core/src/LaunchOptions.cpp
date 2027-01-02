@@ -23,6 +23,7 @@ namespace Fling
         constexpr StringView ProfileFlag = "profile";
         constexpr StringView ProfileCaptureFlag = "profile-capture";
         constexpr StringView ProfileFramesFlag = "profile-frames";
+        constexpr StringView ProfileNetFlag = "profile-net";
         constexpr StringView FramesFlag = "frames";
         constexpr StringView FramesPerTickFlag = "frames-per-tick";
         constexpr StringView SeedFlag = "seed";
@@ -295,6 +296,7 @@ namespace Fling
 
         if (!ReadBool(t_CmdLine, UnattendedFlag, t_Out.Unattended, t_OutError) ||
             !ReadBool(t_CmdLine, ProfileFlag, t_Out.Profile, t_OutError) ||
+            !ReadBool(t_CmdLine, ProfileNetFlag, t_Out.ProfileNet, t_OutError) ||
             !ReadPath(t_CmdLine, ProfileCaptureFlag, t_Out.ProfileCapture, t_OutError))
         {
             return false;
@@ -317,10 +319,11 @@ namespace Fling
             }
         }
 #if !WITH_PROFILER
-        if (t_Out.Profile || !t_Out.ProfileCapture.empty())
+        if (t_Out.Profile || t_Out.ProfileNet || !t_Out.ProfileCapture.empty())
         {
-            t_OutError = "--profile and --profile-capture are not available in this build: configure with "
-                         "-DFLING_PROFILER=ON";
+            t_OutError =
+                "--profile, --profile-net and --profile-capture are not available in this build: configure with "
+                "-DFLING_PROFILER=ON";
             return false;
         }
 #endif

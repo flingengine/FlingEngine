@@ -2,6 +2,7 @@
 #include "MathUtils.h"
 #include "NetDriver.h"
 #include "NetHost.h"
+#include "NetProfile.h"
 #include "Platform/OsRandom.h"
 #include "PlatformTime.h"
 #include "Profiler.h"
@@ -132,6 +133,10 @@ namespace Fling
     NetDriver::NetDriver(NetDriverDesc t_Desc, std::unique_ptr<NetHost> t_Host)
         : m_Desc(std::move(t_Desc)), m_Host(std::move(t_Host)), m_Scratch(MaxPacketDataBytes)
     {
+        for (const NetStreamDesc& Item : m_Desc.Streams)
+        {
+            m_ProfileNames.push_back(NetProfile::NamesOf(Item.Name));
+        }
     }
 
     NetDriver::~NetDriver()
@@ -152,7 +157,8 @@ namespace Fling
         if (m_Thread == nullptr)
         {
             ThreadDesc Desc;
-            Desc.Name = "Net Thread";
+            // A profile shows the two apart when one program has both
+            Desc.Name = m_Desc.AcceptsConnections ? "Net Server" : "Net Client";
             m_Thread = Thread::Create(std::make_shared<NetThread>(*m_Host), Desc);
         }
         return m_Thread != nullptr;
@@ -410,6 +416,9 @@ namespace Fling
             {
                 NetConnection::StreamSlot& Slot = t_Connection.m_Streams[Index];
                 Slot.Stats.ReceivedBits += BitCount;
+                NetProfile::OnStreamRead(
+                    t_Connection.m_Shared->ProfileLink, m_ProfileNames[Index], t_Sequence, BitCount);
+                FLING_PROFILE_SCOPE_ID(NetProfile::ScopeId(m_ProfileNames[Index].ReadScope), 0);
                 IsGood = Slot.Stream->Read(Section, t_Sequence) && !Section.HasFailed() && Section.BitsLeft() == 0;
             }
             if (!IsGood)
@@ -546,7 +555,12 @@ namespace Fling
             // Into memory of its own, so a stream cannot touch the part of another
             const std::size_t Space = (Out.BitsLeft() - StreamIndexBits - BitCountBits) / 8;
             BitWriter Part(std::span<uint8>(m_Scratch).first(Space));
-            const StreamWriteResult Result = Slot.Stream->Write(Part, Info);
+            const uint64 ResentBefore = Slot.Stream->ResentBits();
+            StreamWriteResult Result = StreamWriteResult::NoData;
+            {
+                FLING_PROFILE_SCOPE_ID(NetProfile::ScopeId(m_ProfileNames[Index].WriteScope), 0);
+                Result = Slot.Stream->Write(Part, Info);
+            }
             Slot.WantsMore = Result == StreamWriteResult::HasMore;
             if (!Slot.WantsMore || Part.BitCount() > 0)
             {
@@ -562,7 +576,14 @@ namespace Fling
                 Out.Bits(Index, StreamIndexBits);
                 Out.Bits(Part.BitCount(), BitCountBits);
                 Out.Append(Part);
+                const uint64 ResentBits = Slot.Stream->ResentBits() - ResentBefore;
                 Slot.Stats.SentBits += Part.BitCount();
+                Slot.Stats.ResentBits += ResentBits;
+                NetProfile::OnStreamWritten(t_Connection.m_Shared->ProfileLink,
+                                            m_ProfileNames[Index],
+                                            Info.Packet,
+                                            Part.BitCount(),
+                                            ResentBits);
                 Filled.Streams |= uint64{1} << Index;
             }
             if (Result == StreamWriteResult::Failed)

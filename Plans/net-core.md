@@ -139,7 +139,7 @@ makes the transport, later `NetSession`, calls it.
 
 ## 3. Threads
 
-One **net thread** (`Fling::Thread`, "Net Thread") owns the socket and the connections. It receives, checks,
+One **net thread** (`Fling::Thread`, "Net Server" or "Net Client") owns the socket and the connections. It receives, checks,
 handles acks, and sends. It never touches the ECS, as [`Skills/threading.md`](../Skills/threading.md)
 asks.
 
@@ -447,6 +447,8 @@ data by sim frame number.
 - **Known limit**: a client can make the server read up to 256 full packets in each `Receive`. Full of empty messages, that is 4 to 8 ms of
   CPU time. A limit per connection comes with the session layer, which knows what a player may send.
 - `NetConnection::StreamStats` has the bits of each stream. The sums of all connections go to `FLING_PROFILE_COUNTER` (its names are fixed in the code, so there is none per stream), and later to an editor window.
+- A profile capture with `--profile-net` has each packet, and what each stream wrote in it. `FlingProf net` shows the bandwidth by stream, the
+  latency and the CPU time ([`Skills/profiling.md`](../Skills/profiling.md#the-network)).
 
 ## 7. Bits and the serializer
 

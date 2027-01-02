@@ -2,6 +2,7 @@
 
 #include "CoreAPI.h"
 #include "FlingTypes.h"
+#include "Profiling/NetProfile.h"
 #include "Strings/String.h"
 
 #include <map>
@@ -71,6 +72,9 @@ namespace Fling
         ThreadData Gpu;
         /** The samples of every counter, by time. */
         std::vector<Sample> Samples;
+        /** The network events, by time. HasNetwork: the capture recorded them, also when there were none. */
+        std::vector<ProfileNetEvent> Network;
+        bool HasNetwork = false;
         /** What must run in which order in a scope: the name of the scope, then the names. */
         std::map<String, std::vector<String>> Orders;
         int64 DurationNs = 0;
@@ -136,6 +140,178 @@ namespace Fling
     /** For each frame that has GPU passes: the time from the start of its first pass to the end of its last. */
     CORE_API std::map<uint64, int64> ProfileGpuFrames(const ProfileCapture& t_Capture);
 
+    /** What the connections of a capture did. Bytes count the IP and UDP headers too, as 28 for each datagram. */
+    struct ProfileNetStats
+    {
+        static constexpr uint32 UdpHeaderBytes = 28;
+
+        struct Traffic
+        {
+            uint64 Packets = 0;
+            uint64 Bytes = 0;
+        };
+
+        struct Stream
+        {
+            String Name;
+            uint64 SentBits = 0;
+            uint64 ReceivedBits = 0;
+            /** Of SentBits: sent before, because nobody knew that it had arrived. */
+            uint64 ResentBits = 0;
+            /** Of SentBits: in packets that were lost. */
+            uint64 LostBits = 0;
+            /** The packets that it wrote in. */
+            uint64 Packets = 0;
+            /** The CPU time of its Write and its Read, over all connections. 0 in the numbers of one connection. */
+            int64 WriteNs = 0;
+            int64 ReadNs = 0;
+        };
+
+        struct Link
+        {
+            uint32 Id = 0;
+            bool IsIncoming = false;
+            /** Its first event, and the time from there to its last one: what its rates are divided by. At least 1 s.
+             */
+            int64 StartNs = 0;
+            double Seconds = 0.0;
+            /** Why it ended. Empty: it was there at the end of the capture. */
+            String EndedFor;
+            /** When it ended: the packets that had no ack yet. They are not in Lost. */
+            uint64 Unanswered = 0;
+            double AverageJitterMs = 0.0;
+            Traffic Sent;
+            Traffic Received;
+            uint64 Delivered = 0;
+            uint64 Lost = 0;
+            ProfileTimes RoundTrip;
+            /** The average and the smallest send budget, in bytes per second. 0: not recorded. */
+            double AverageBudget = 0.0;
+            uint32 LowestBudget = 0;
+
+            double LossPercent() const;
+        };
+
+        /**
+         * The CPU time in the scopes of the network code, whose names start with "Net": of one thread, or of all that
+         * have one name, as the net threads of several clients.
+         */
+        struct ThreadCpu
+        {
+            String Name;
+            uint32 Count = 0;
+            int64 BusyNs = 0;
+            /** Of BusyNs: in the streams, which write and read the data ("Net.Write", "Net.Read"). */
+            int64 StreamNs = 0;
+            /** Of BusyNs: in the calls of the OS ("Net.Socket"). */
+            int64 SocketNs = 0;
+        };
+
+        /** One of Parts equal parts of the time. */
+        struct Part
+        {
+            uint64 SentBytes = 0;
+            uint64 ReceivedBytes = 0;
+            uint64 Lost = 0;
+            ProfileTimes RoundTrip;
+        };
+        static constexpr uint32 Parts = 20;
+
+        /** The time that the numbers are about: the capture, or the life of the one connection. */
+        int64 StartNs = 0;
+        double Seconds = 0.0;
+        Traffic Sent;
+        Traffic Received;
+        /**
+         * The most bytes in one second that ran from a full tenth of a second. In a shorter time: the average, because
+         * there is no full second.
+         */
+        uint64 PeakSentPerSecond = 0;
+        uint64 PeakReceivedPerSecond = 0;
+        /** The bytes of Sent that are not the data of a stream: IP and UDP, and then those of Fling. */
+        uint64 UdpHeaders = 0;
+        uint64 FlingHeaders = 0;
+        uint64 Delivered = 0;
+        uint64 Lost = 0;
+        /** By the type of the packet, and by the reason. */
+        std::map<String, Traffic> SentByType;
+        std::map<String, Traffic> ReceivedByType;
+        std::map<String, Traffic> Refused;
+        /** The largest one first. */
+        std::vector<Stream> Streams;
+        std::vector<Link> Links;
+        std::vector<ThreadCpu> Threads;
+        std::vector<Part> Timeline;
+        ProfileTimes RoundTrip;
+        /** From the first stream that wrote into a packet until it left. */
+        ProfileTimes WaitToSend;
+        /** From the arrival of a packet until the game read it: most of it is the wait for the next sim frame. */
+        ProfileTimes WaitToRead;
+
+        double LossPercent() const;
+    };
+
+    /**
+     * Everything is 0 for a capture with no network events. t_Link: only this connection, with no CPU times, because
+     * one call works for several connections. 0: all.
+     */
+    CORE_API ProfileNetStats ProfileNetwork(const ProfileCapture& t_Capture, uint32 t_Link = 0);
+
+    /** ProfileNetwork as JSON text. SummarizeCapture has it too, in "network". */
+    CORE_API String SummarizeNetwork(const ProfileCapture& t_Capture, uint32 t_Link = 0);
+
+    /** One datagram that left or arrived, and what became of it. */
+    struct ProfileNetPacket
+    {
+        struct Part
+        {
+            String Stream;
+            uint64 Bits = 0;
+            /** Of Bits: sent before. Only for a packet that left. */
+            uint64 ResentBits = 0;
+        };
+
+        enum class Fate : uint8
+        {
+            /** The capture does not say. A heartbeat and a packet of the handshake never have more. */
+            Unknown,
+            /** An ack came. */
+            Delivered,
+            Lost,
+            /** The game read it. */
+            Read,
+            /** It arrived, and was not used. */
+            Refused,
+        };
+
+        int64 TimeNs = 0;
+        /** The time from TimeNs to its fate. */
+        int64 FateNs = 0;
+        /**
+         * Sent: the number of a packet with data, 0 for others. Received: the sequence, which counts heartbeats too. So
+         * the two ends have different numbers for one packet.
+         */
+        uint64 Number = 0;
+        /** With 28 for the IP and UDP headers. */
+        uint64 Bytes = 0;
+        uint32 Link = 0;
+        bool IsSent = false;
+        Fate Result = Fate::Unknown;
+        String Type;
+        /** Why it was refused. */
+        String Reason;
+        std::vector<Part> Parts;
+    };
+
+    /** The packets that left or arrived from t_FromNs to t_ToNs, by time. t_Link: as for ProfileNetwork. */
+    CORE_API std::vector<ProfileNetPacket>
+    ProfileNetPackets(const ProfileCapture& t_Capture, uint32 t_Link, int64 t_FromNs, int64 t_ToNs);
+
+    /** ProfileNetPackets as JSON text: an array. */
+    CORE_API String NetPacketsToJson(const std::vector<ProfileNetPacket>& t_Packets);
+
+    CORE_API StringView ToString(ProfileNetPacket::Fate t_Fate);
+
     /** The summary of a capture, as JSON text. Skills/profiling.md describes the fields. */
     CORE_API String SummarizeCapture(const ProfileCapture& t_Capture);
 
@@ -169,7 +345,7 @@ namespace Fling
     struct ProfileDiffRow
     {
         String Metric;
-        /** "ms", or "allocs". */
+        /** "ms", "allocs", "KB/s" or "%". */
         StringView Unit = "ms";
         double A = 0.0;
         double B = 0.0;

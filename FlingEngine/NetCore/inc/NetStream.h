@@ -81,6 +81,10 @@ namespace Fling
         virtual void OnDelivered(PacketId t_Packet) = 0;
         virtual void OnLost(PacketId t_Packet) = 0;
 
+        /** How many bits Write wrote again since the start, because it was not known that they arrived. For NetStats.
+         */
+        virtual uint64 ResentBits() const { return 0; }
+
         /** The connection has ended, and each packet has its report. Nothing is sent or read any more. */
         virtual void OnEnded() {}
     };

@@ -31,6 +31,9 @@ namespace Fling
         /** No packet has it, or the last one that had it is lost. */
         bool IsNew() const { return !m_IsDelivered && m_Packet == 0; }
 
+        /** At least one packet had it. */
+        bool WasSent() const { return m_WasSent; }
+
         bool IsDue(const int64 t_NowNs, const int64 t_ResendNs) const
         {
             return IsNew() || (!m_IsDelivered && t_NowNs - m_SentNs >= t_ResendNs);
@@ -39,6 +42,7 @@ namespace Fling
         void OnSent(const PacketId t_Packet, const int64 t_NowNs)
         {
             m_Packet = t_Packet;
+            m_WasSent = true;
             m_SentNs = t_NowNs;
         }
 
@@ -59,5 +63,6 @@ namespace Fling
         PacketId m_Packet = 0;
         int64 m_SentNs = 0;
         bool m_IsDelivered = false;
+        bool m_WasSent = false;
     };
 } // namespace Fling

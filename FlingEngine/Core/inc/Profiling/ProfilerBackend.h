@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Profiler.h"
+#include "Profiling/NetProfile.h"
 
 #include <span>
 
@@ -35,6 +36,15 @@ namespace Fling::ProfilerBackend
 
     CORE_API void RecordCounter(uint32 t_NameId, double t_Value);
 
+    /** True while a capture records that also wants the network. One relaxed load. */
+    inline bool IsRecordingNetwork()
+    {
+        return (::Fling::Detail::g_ProfilerMode.load(std::memory_order_relaxed) & 2) != 0;
+    }
+
+    /** Does nothing when IsRecordingNetwork is false. A TimeNs of 0 is now. */
+    CORE_API void RecordNetwork(ProfileNetEvent t_Event);
+
     /** The number of the Frame scope that runs now. The main loop sets it, and the renderer gives it to its GPU passes.
      */
     CORE_API void SetCurrentFrame(uint64 t_Frame);
@@ -61,6 +71,13 @@ namespace Fling::ProfilerBackend
      * @return False if the file could not be written. t_OutError says why
      */
     CORE_API bool WaitForCapture(String& t_OutError);
+
+    /**
+     * Wait until the writer has taken every event that was recorded before this call. For a program that runs faster
+     * than real time, such as a test: it can fill the buffer of a thread before the writer wakes, and then events are
+     * lost. Returns at once when no capture records.
+     */
+    CORE_API void FlushCapture();
 
     /** --profile: totals for each scope in memory, with no file. Independent of captures. */
     CORE_API void SetTotalsEnabled(bool t_On);
