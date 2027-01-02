@@ -92,9 +92,9 @@ if( FLING_BUILD_TESTS )
     if( NOT FLING_PHYSICS_PROVIDER STREQUAL "None" )
         list( APPEND _LevelDumpLevels "PhysicsTest|Levels/PhysicsTest.json" )
     endif()
-    set( _LevelDumpSha256_Default "d7144a3285ab1afc7a4eb3d5c4d4a7e735278b43c1d6838ed920f04136f7084c" )
-    set( _LevelDumpSha256_Level_1 "94d131cd320c98fa990ef7a4a1cc25eb9b42f40232ff4a68f3d1aaee0db5240e" )
-    set( _LevelDumpSha256_PhysicsTest "acfcf97360fb362abfb98129b4974fed5df6abdd7269bbe1a0a39d78d32daceb" )
+    set( _LevelDumpSha256_Default "6e413c905b10b7574581fa094749574f1a8b1c2be2fcdf5f3f814bf8f14c3e88" )
+    set( _LevelDumpSha256_Level_1 "04a06bf08486c3d3349093db9872cb70b299a9a3f24fb89c5c0b6b92d8fb52d2" )
+    set( _LevelDumpSha256_PhysicsTest "b1bc8a9ea5331ada612e98953a535d4509b9d207e7938696d1b4e629cf2dd16d" )
     foreach( _case IN LISTS _LevelDumpLevels )
         string( REPLACE "|" ";" _parts "${_case}" )
         list( GET _parts 0 _level )
@@ -268,7 +268,7 @@ if( FLING_BUILD_TESTS )
             # The look camera replay's 600-tick dump is pinned, as the level dumps above
             set( _pin "" )
             if( _name STREQUAL "time" AND FLING_PHYSICS_PROVIDER STREQUAL "Jolt" )
-                set( _pin -DEXPECT_SHA256=785b302e6c2a8bb3c2bee3abf0616a60e5546f8112ca96300a44216e499691e9 )
+                set( _pin -DEXPECT_SHA256=e23c69d459eeda048daa988104dab3356871d5b5ad05317814ad6a32140a3271 )
             endif()
             add_test( NAME "Sandbox: tick dump exec modes ${_name}"
                 COMMAND ${CMAKE_COMMAND}
@@ -333,6 +333,41 @@ if( FLING_BUILD_TESTS )
     set_tests_properties( "Sandbox: bad simulation rate" PROPERTIES
         PASS_REGULAR_EXPRESSION "--sim-hz must be from 1 to 1000 ticks a second, not 0.*Fling exit: code=3 ticks=0"
     )
+
+    # What a headless run sounds like (--dump-audio), with no sound device
+    set( _audio_args "" )
+    if( NOT DEFINE_SHIPPING )
+        set( _audio_args -DINPUT=Sandbox/Tests/Input/audio_demo.input.jsonl )
+    endif()
+    add_test( NAME "Sandbox: audio dump"
+        COMMAND ${CMAKE_COMMAND}
+            -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}>
+            -DROOT=${FLING_ROOT_DIR}
+            -DOUT=${CMAKE_BINARY_DIR}/TestOutput/AudioDump
+            ${_audio_args}
+            -P "${FLING_ROOT_DIR}/Sandbox/Tests/CheckDumpAudio.cmake"
+    )
+    set_tests_properties( "Sandbox: audio dump" PROPERTIES
+        PASS_REGULAR_EXPRESSION "The sound is the same in each run, and it is not silent"
+        TIMEOUT 120
+    )
+
+    # The sound is presentation only: a level that uses all of it has the same ticks in each exec mode, whatever the
+    # frame side does with the cues. A headless run opens no device, so this does not cover the audio thread
+    if( NOT DEFINE_SHIPPING )
+        add_test( NAME "Sandbox: tick dump audio"
+            COMMAND ${CMAKE_COMMAND}
+                -DSANDBOX=$<TARGET_FILE:${PROJECT_NAME}> -DROOT=${FLING_ROOT_DIR}
+                -DINPUT=Sandbox/Tests/Input/audio_demo.input.jsonl -DLEVEL=Levels/AudioTest.json
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/TickDumps/audio -DTICKS=150 -DSIM_HZ=30
+                "-DVARIANTS=--exec direct --volume 0|--exec inline|--exec threaded"
+                -P "${FLING_ROOT_DIR}/Sandbox/Tests/CompareExecModes.cmake"
+        )
+        set_tests_properties( "Sandbox: tick dump audio" PROPERTIES
+            PASS_REGULAR_EXPRESSION "Tick dumps are the same in every exec mode"
+            TIMEOUT 300
+        )
+    endif()
 
     # The startup line says each run setting and where it came from
     add_test( NAME "Sandbox: run settings line"

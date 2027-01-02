@@ -19,6 +19,10 @@ namespace Fling
         constexpr StringView ScreenshotBlendFlag = "screenshot-blend";
         constexpr StringView DumpStateFlag = "dump-state";
         constexpr StringView DumpStateTicksFlag = "dump-state-ticks";
+        constexpr StringView NullAudioFlag = "null-audio";
+        constexpr StringView NoAudioFlag = "no-audio";
+        constexpr StringView VolumeFlag = "volume";
+        constexpr StringView DumpAudioFlag = "dump-audio";
         constexpr StringView UnattendedFlag = "unattended";
         constexpr StringView ProfileFlag = "profile";
         constexpr StringView ProfileCaptureFlag = "profile-capture";
@@ -284,6 +288,20 @@ namespace Fling
         }
     } // namespace
 
+    bool ParseVolume(const StringView t_Text, float& t_Out)
+    {
+        // std::from_chars does not use the locale
+        float Value = 0.0f;
+        const char* const TextEnd = t_Text.data() + t_Text.size();
+        const auto [End, Error] = std::from_chars(t_Text.data(), TextEnd, Value);
+        if (Error != std::errc() || End != TextEnd || !(Value >= 0.0f && Value <= 1.0f))
+        {
+            return false;
+        }
+        t_Out = Value;
+        return true;
+    }
+
     bool LaunchOptions::Parse(const CommandLine& t_CmdLine, LaunchOptions& t_Out, String& t_OutError)
     {
         t_Out = LaunchOptions{};
@@ -337,6 +355,30 @@ namespace Fling
             t_OutError = "--offscreen and --null-render cannot be used together: --offscreen renders, --null-render "
                          "does not";
             return false;
+        }
+
+        bool bNoAudio = false;
+        if (!ReadBool(t_CmdLine, NullAudioFlag, t_Out.NullAudio, t_OutError) ||
+            !ReadBool(t_CmdLine, NoAudioFlag, bNoAudio, t_OutError) ||
+            !ReadPath(t_CmdLine, DumpAudioFlag, t_Out.DumpAudio, t_OutError))
+        {
+            return false;
+        }
+        t_Out.NullAudio = t_Out.NullAudio || bNoAudio;
+        if (!t_Out.DumpAudio.empty() && !t_Out.IsHeadless())
+        {
+            t_OutError = "--dump-audio needs a headless run: add --null-render or --offscreen";
+            return false;
+        }
+        if (const std::optional<StringView> Volume = t_CmdLine.GetValueAsString(VolumeFlag))
+        {
+            float Value = 0.0f;
+            if (!ParseVolume(*Volume, Value))
+            {
+                t_OutError = "--volume needs a number from 0 to 1, for example 0.5, not '" + String(*Volume) + "'";
+                return false;
+            }
+            t_Out.MasterVolume = Value;
         }
 
         if (const std::optional<StringView> Resolution = t_CmdLine.GetValueAsString(ResolutionFlag))

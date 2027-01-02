@@ -52,6 +52,7 @@ namespace Fling
      * - LightCulling: Engine::Present gives it to VulkanApp::SetLightCulling, on the next frame.
      * - AntiAliasing: Engine::Present gives it to VulkanApp::SetAntiAliasing, on the next frame.
      * - DrawColliders: World::SetDebugDraw, which holds it, on the next frame.
+     * - MasterVolume: the engine gives it to AudioScene::SetVolume, on the next frame.
      * - SimHz: World::RequestSimHz, a SetRate clock command applied between two ticks, at the
      *   next wake. The world holds the rate.
      *
@@ -125,6 +126,15 @@ namespace Fling
         void SetGpuCullStats(bool t_On) { m_GpuCullStats = t_On; }
 
         /**
+         * How loud every sound is, from 0 (silent) to 1. It is the volume of the user: gameplay has its own one
+         * (AudioVolume), and the two multiply.
+         */
+        float MasterVolume() const { return m_MasterVolume; }
+
+        /** A value outside 0 to 1 becomes the nearest one inside. A value that is not a number changes nothing. */
+        void SetMasterVolume(float t_Volume);
+
+        /**
          * Ask for a new simulation rate (World::RequestSimHz, applied at the next tick
          * boundary). False, with the reason, for a rate that is not from 1 to 1000, or while
          * an input replay plays or a recording runs. The same rate as now is accepted and
@@ -186,6 +196,7 @@ namespace Fling
         bool m_LightCulling = true;
         bool m_GpuCullStats = false;
         AntiAliasingMethod m_AntiAliasing = AntiAliasingMethod::Fxaa;
+        float m_MasterVolume = 1.0f;
         uint32 m_MaxFps = 0;
 
         /** True while the cap is the monitor's refresh rate and no one has set it. */

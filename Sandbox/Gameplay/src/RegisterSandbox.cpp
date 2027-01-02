@@ -1,3 +1,4 @@
+#include "AudioDemo.h"
 #include "BallControl.h"
 #include "CameraStatus.h"
 #include "Ecs/ModuleRegistration.h"
@@ -10,6 +11,7 @@
 #include "SandboxToggles.h"
 #include "StasisType.h"
 #include "Systems/AppKeysSystem.h"
+#include "Systems/AudioDemoSystem.h"
 #include "Systems/BallControlSystem.h"
 #include "Systems/CameraStatusSystem.h"
 #include "Systems/FirstHitSystem.h"
@@ -17,6 +19,7 @@
 #include "Systems/LookCameraViewSystem.h"
 #include "Systems/MotionProbeSystem.h"
 #include "Systems/MoverSystem.h"
+#include "Systems/OrbiterSystem.h"
 #include "Systems/RotatorSystem.h"
 #include "Systems/StasisSystem.h"
 #include "Systems/TestSpawnSystem.h"
@@ -67,6 +70,24 @@ namespace Sandbox
                 });
         }
 
+        void RegisterAudioDemo(Fling::ModuleRegistration& t_Modules)
+        {
+            t_Modules.Component<AudioDemo>(
+                [](Fling::TypeBuilder<AudioDemo>& t_Type)
+                {
+                    t_Type.Category("Audio");
+                    t_Type.Field("menuOpen", &AudioDemo::MenuOpen);
+                });
+            t_Modules.Component<Orbiter>(
+                [](Fling::TypeBuilder<Orbiter>& t_Type)
+                {
+                    t_Type.Category("Movement");
+                    t_Type.Field("radius", &Orbiter::Radius).Range(0.0f, 1000.0f);
+                    t_Type.Field("degreesPerSecond", &Orbiter::DegreesPerSecond).Range(0.0f, 720.0f);
+                    t_Type.Field("angle", &Orbiter::Angle).Range(0.0f, 360.0f);
+                });
+        }
+
         void RegisterAppControls(Fling::ModuleRegistration& t_Modules)
         {
             t_Modules.Component<SandboxToggles>(
@@ -83,6 +104,7 @@ namespace Sandbox
     void Game::Register(Fling::ModuleRegistration& t_Modules)
     {
         RegisterAppControls(t_Modules);
+        RegisterAudioDemo(t_Modules);
         RegisterBallControl(t_Modules);
         RegisterMovement(t_Modules);
         RegisterLookCameraType(t_Modules);
@@ -92,6 +114,7 @@ namespace Sandbox
         // Systems in one list. The order here does not matter: the schedule orders them by what they
         // read and write, and by name where nothing else orders two of them.
         t_Modules.System<AppKeysSystem>();
+        t_Modules.System<AudioDemoSystem>();
         t_Modules.System<BallControlSystem>();
         t_Modules.System<FirstHitSystem>();
         t_Modules.System<LookCameraSystem>();
@@ -102,6 +125,7 @@ namespace Sandbox
         t_Modules.System<TogglesSystem>();
         t_Modules.System<RotatorSystem>();
         t_Modules.System<MoverSystem>();
+        t_Modules.System<OrbiterSystem>();
 
 #if WITH_DEV_TOOLS
         t_Modules.DevTool<SandboxDevTool>();

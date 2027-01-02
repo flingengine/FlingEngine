@@ -155,6 +155,15 @@ fling_add_shader_binding_check( WrongStruct )
 fling_add_shader_binding_check( TextureForBuffer )
 fling_add_shader_binding_check( BufferForTexture )
 fling_add_module_tests( Physics Fling::DefaultPhysicsProvider )
+fling_add_module_tests( AudioCore )
+# The tests also use the private headers: the mixer, and the device interface, to put fake devices in place of the real ones
+target_include_directories( AudioCoreTests PRIVATE "${FLING_ROOT_DIR}/FlingEngine/AudioCore/src" )
+target_compile_definitions( AudioCoreTests PRIVATE
+	"FLING_TEST_AUDIO_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/AudioCore/Data\""
+)
+fling_add_module_tests( AudioGame )
+# The pan and falloff math is private to the module
+target_include_directories( AudioGameTests PRIVATE "${FLING_ROOT_DIR}/FlingEngine/AudioGame/src" )
 fling_add_module_tests( Application )
 if( WITH_EDITOR_FLAG )
 	# The editor panels with ImGui input, no window and no renderer
@@ -226,6 +235,14 @@ add_test( NAME "Physics: providers are found"
 fling_add_isolation_test( ApplicationCannotSeeJolt   Fling::Application "Jolt/Jolt.h"              HIDDEN )
 fling_add_isolation_test( ApplicationCannotSeeBullet Fling::Application "btBulletDynamicsCommon.h" HIDDEN )
 fling_add_isolation_test( GraphicsHeaders          Fling::Graphics  "VulkanApp.h"       VISIBLE )
+fling_add_isolation_test( AudioCoreHeaders         Fling::AudioCore "AudioEngine.h"     VISIBLE )
+fling_add_isolation_test( AudioCoreCannotSeeEngine Fling::AudioCore "World.h"           HIDDEN )
+fling_add_isolation_test( AudioCoreHidesMixer      Fling::AudioCore "AudioMixer.h"      HIDDEN )
+fling_add_isolation_test( AudioCoreHidesDrLibs     Fling::AudioCore "dr_wav.h"          HIDDEN )
+fling_add_isolation_test( AudioGameHeaders         Fling::AudioGame "AudioComponents.h" VISIBLE )
+fling_add_isolation_test( AudioGameCannotSeeGraphics Fling::AudioGame "VulkanApp.h"     HIDDEN )
+fling_add_isolation_test( EngineCannotSeeAudio     Fling::Engine    "AudioEngine.h"     HIDDEN )
+fling_add_isolation_test( GraphicsCannotSeeAudio   Fling::Graphics  "AudioEngine.h"     HIDDEN )
 fling_add_isolation_test( ShaderReflectHeaders     Fling::ShaderReflect "ShaderReflect.h" VISIBLE )
 fling_add_isolation_test( ShaderReflectCannotSeeGraphics Fling::ShaderReflect "VulkanApp.h" HIDDEN )
 fling_add_isolation_test( ShaderReflectHidesSpirvCross Fling::ShaderReflect "spirv_cross.hpp" HIDDEN )

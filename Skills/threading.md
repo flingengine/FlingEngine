@@ -39,14 +39,19 @@ The OS code is in `src/Threading/NativeThreadPosix.cpp` and
 ## Threads
 
 ```cpp
-auto Audio = std::make_shared<AudioRunnable>();   // : public CommandRunnable
-std::shared_ptr<Thread> AudioThread =
-    Thread::Create(Audio, {.Name = "Audio Thread", .Priority = ThreadPriority::AboveNormal});
+auto Saver = std::make_shared<SaveRunnable>();   // : public CommandRunnable
+std::shared_ptr<Thread> SaveThread =
+    Thread::Create(Saver, {.Name = "Save Thread", .Priority = ThreadPriority::BelowNormal});
 
-Audio->Enqueue([Request]() { PlayOneShot(Request); });
+Saver->Enqueue([Request]() { WriteSaveFile(Request); });
 
-AudioThread->Kill(); // Stop, run the commands that are left, join
+SaveThread->Kill(); // Stop, run the commands that are left, join
 ```
+
+- A thread with a deadline takes data and not lambdas, because a lambda can take or free memory
+  there. The audio thread has a plain `Runnable` and a `ThreadQueue<AudioRequest>` (a
+  `std::variant` of small structs), and it gives back what it must not free in a second queue:
+  `AudioEngine.cpp`.
 
 - `Thread::Create` waits until `Runnable::Init` returns. It returns null when
   the OS cannot start the thread or when `Init` returns false. `Run` is not
@@ -174,18 +179,20 @@ These rules follow `Plans/ecs-plan.md` and the `gameplay-architecture` skill.
 1. **Threads are subsystem internals.** A `Runnable` can have member state. It
    is never a component. ECS systems do not create or own threads.
 2. **Gameplay does not send commands to a thread.** A gameplay system appends a
-   request (for example `SoundCue`) to a queue singleton. One resolver system in
+   request (for example `AudioCue`) to a queue singleton. One resolver system in
    `Order::ResolveDeferred` drains it and pushes the requests to the subsystem
    thread. A resimulation runs `ResolveDeferred` again (`GroupInfo::Resim`, with
    no per-system opt-out), so the resolver must not send the requests of a
    replayed tick a second time. Stamp each request with its tick and drop the
    ones whose tick is not newer than the last one sent, as the world's outbox
-   does for `AppRequests` (`TickOutboxEntry`, `Engine/inc/TickEvents.h`). No
-   subsystem resolver exists yet. The resolver gets the subsystem from a
-   transient proxy singleton, not from a global.
-3. **Other threads do not touch the world.** Results that come back (a voice
-   ended, a load is done) go through a `ThreadQueue` that the tick's thread
-   drains at a tick boundary, with a tick stamp (planned). The game thread
+   does for `AppRequests` (`TickOutboxEntry`, `Engine/inc/TickEvents.h`). The
+   resolver gets the subsystem from a transient proxy singleton, not from a global.
+   `Audio.SendCues` and its `AudioCueLink` are the example.
+3. **Other threads do not touch the world.** Results that the simulation needs (a
+   load is done) go through a `ThreadQueue` that the tick's thread drains at a
+   tick boundary, with a tick stamp (planned). Results of presentation (a voice
+   ended) stop at the frame side: they depend on the machine, so a tick must
+   never see them. The game thread
    itself shares only the tick packet, the input queue, the outbox and the clock
    commands with the main thread.
 4. **Determinism.** Systems do not branch on `Thread::CurrentId()` or on thread

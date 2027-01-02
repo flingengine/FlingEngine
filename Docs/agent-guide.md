@@ -785,7 +785,7 @@ frame that shows each tick), `--dump-state <file.json>` and `--dump-state-ticks 
 simulation state as JSON after each tick), `--unattended` (no
 dialogs; a crash exits 2 with a stack trace), `--frames N` (see below),
 `--frames-per-tick N` (headless frames between ticks), `--seed S`, `--level <file>` (relative to `Assets/`),
-`--play`, `--dump-schedule`, `--validate-schedule`, `--dump-ticks <file>`,
+`--play`, `--no-audio`, `--volume V`, `--dump-audio <file>`, `--dump-schedule`, `--validate-schedule`, `--dump-ticks <file>`,
 `--record-input <file>`, `--replay-input <file>`, `--log-format json`. Exit codes
 (`ExitCode.h`): 0 success, 1 failure, 2 crash, 3 bad arguments or content.
 
@@ -959,6 +959,12 @@ Run a determinism set repeatedly:
    function as the fixed system on the sealed component. Keep no state between frames.
 5. No spawning, no queues, no writes to simulation. No `.After` against fixed systems
    (`OrderAcrossUpdateRates`).
+
+### Play a sound
+
+Push a `AudioCue` into the queue `AudioCues` (`Append<AudioCues>`), or put an `AudioEmitter` on
+the entity. Music is the singleton `BackgroundMusic`. The simulation cannot ask if a sound is at its
+end. See [`Skills/audio.md`](../Skills/audio.md).
 
 ### Order two writers of the same component
 

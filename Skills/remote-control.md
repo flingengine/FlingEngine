@@ -52,6 +52,7 @@ $FLING destroy Tower
 $FLING screenshot shot.png                   # the path is relative to your folder
 $FLING screenshot shot.png --no-ui --position 0,5,10 --look-at 0,0,0   # the camera of the user stays
 $FLING camera --position 0,5,10 --look-at 0,0,0                        # this moves it
+$FLING volume 0.5                            # the master volume, from 0 to 1. With no number: what it is now
 $FLING log --level warn                      # what went wrong in the game
 ```
 
@@ -284,6 +285,7 @@ Rules:
 | `press`, `mouse` | `Engine/src/DevTools/InputDevTool.cpp` |
 | Server, session, client, protocol | `FlingEngine/Remote/` |
 | `camera`, `screenshot` | `Graphics/src/GraphicsDevTool.cpp` |
+| `volume` | `AudioGame/src/AudioDevTool.cpp` |
 | The tool | `FlingEngine/FlingCli/` |
 | A tool of a game (`look`) | `Sandbox/Gameplay/src/SandboxDevTool.cpp` |
 | Tests | `FlingTests/Remote/`, `DevToolsTests.cpp`, `WorldEditTests.cpp`, `PhysicsEditTests.cpp`, `GraphicsDevToolTests.cpp` |

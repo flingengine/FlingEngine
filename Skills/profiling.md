@@ -147,6 +147,8 @@ test can see. `--exec direct` runs everything on one thread, so its numbers move
   on the game thread in threaded play. There can be more frames than ticks.
 - With a frame cap or VSync a frame has waits in it: `Frame.LimiterWait`, `Vk.QueuePresent`, `Vk.Acquire`. To compare
   frame times in a window, use `--max-fps 0 --vsync off`.
+- `Audio.DeviceWait` is the audio thread that waits for the device. The cost of the sound is in `Audio.Block`
+  ([`audio.md`](audio.md#measure-the-cost)).
 - `Vk.WaitForGpu` long: the frame waits for the GPU. Look at `gpuPasses`.
 - GPU times need a driver with timestamps. `run.gpuClock` says how they are placed on the CPU time line:
   `calibrated`, or `estimated` when the driver has no `VK_EXT_calibrated_timestamps` (the lengths are

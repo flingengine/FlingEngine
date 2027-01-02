@@ -58,6 +58,7 @@ These are git submodules. Each one keeps its own license file, listed here.
 | --- | --- | --- | --- |
 | [Bullet Physics](https://github.com/bulletphysics/bullet3) (our fork: [flingengine/bullet3](https://github.com/flingengine/bullet3)) | Physics provider when `FLING_PHYSICS_PROVIDER=Bullet` (LinearMath, BulletCollision, BulletDynamics only) | zlib | `external/bullet3/LICENSE.txt` |
 | [Catch2](https://github.com/catchorg/Catch2) | Unit tests | Boost Software License 1.0 | `external/Catch2/LICENSE.txt` |
+| [dr_libs](https://github.com/mackron/dr_libs) (our fork: [flingengine/dr_libs](https://github.com/flingengine/dr_libs)) | WAV and MP3 decoding (`dr_wav.h`, `dr_mp3.h`) | MIT No Attribution or public domain | `external/dr_libs/LICENSE` |
 | [GLFW](https://www.glfw.org/) | Windows and input | zlib | `external/glfw/LICENSE.md` |
 | [GLM](https://github.com/g-truc/glm) | Math | MIT (or the Happy Bunny License) | `external/glm/copying.txt` |
 | [Dear ImGui](https://github.com/ocornut/imgui) | Editor and debug UI | MIT | `external/imgui/LICENSE.txt` |
@@ -66,7 +67,7 @@ These are git submodules. Each one keeps its own license file, listed here.
 | [JSON for Modern C++](https://github.com/nlohmann/json) | JSON files, input recordings | MIT | `external/json/LICENSE.MIT` |
 | [spdlog](https://github.com/gabime/spdlog) | Logging | MIT | `external/spdlog/LICENSE` |
 | [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) | Shader reflection | Apache 2.0 | `external/SPIRV-Cross/LICENSE` |
-| [stb](https://github.com/nothings/stb) | Image loading | MIT or public domain | At the end of each header in `external/stb/` |
+| [stb](https://github.com/nothings/stb) | Image loading (`stb_image.h`), Ogg Vorbis decoding (`stb_vorbis.c`) | MIT or public domain | At the end of each header in `external/stb/` |
 | [tinyobjloader](https://github.com/tinyobjloader/tinyobjloader) | OBJ model loading | MIT | `external/tinyobjloader/LICENSE` |
 
 When you add a library or a data file from another project, add it here.

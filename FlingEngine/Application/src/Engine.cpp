@@ -1,7 +1,10 @@
+#include "AudioComponents.h"
+#include "AudioDevTool.h"
 #include "DefaultPhysicsProvider.h"
 #include "Ecs/RegisterEngine.h"
 #include "Engine.h"
 #include "File.h"
+#include "FirstPersonCamera.h"
 #include "FlingConfig.h"
 #include "FlingPaths.h"
 #include "FlingWindow.h"
@@ -19,6 +22,7 @@
 #include "Profiler.h"
 #include "Profiling/ProfilerBackend.h"
 #include "Random.h"
+#include "RegisterAudioGame.h"
 #include "RegisterGraphics.h"
 #include "Screenshot.h"
 #include "Strings/String.h"
@@ -291,6 +295,15 @@ namespace Fling
             F_LOG_ERROR("Bad run settings: {}", SettingsError);
             return ExitCode::BadArguments;
         }
+        if (!AudioSettings::Resolve(
+                m_Options,
+                [](const char* t_Key) { return FlingConfig::GetString("Audio", t_Key, ""); },
+                m_AudioSettings,
+                SettingsError))
+        {
+            F_LOG_ERROR("Bad audio settings: {}", SettingsError);
+            return ExitCode::BadArguments;
+        }
         for (const String& Ignored : m_Settings.Ignored)
         {
             F_LOG_WARN("{}", Ignored);
@@ -421,6 +434,11 @@ namespace Fling
         RegisterEngine(m_World->GetModules());
         RegisterGraphics(m_World->GetModules());
         RegisterPhysics(m_World->GetModules());
+        RegisterAudioGame(m_World->GetModules());
+#if WITH_DEV_TOOLS
+        m_World->GetModules().DevTool(
+            [this]() { return std::make_unique<AudioDevTool>([this]() { return m_Controls.get(); }); });
+#endif
 
         // The game can bring its own physics provider. If it does not, use the one
         // that this build compiled (FLING_PHYSICS_PROVIDER).
@@ -475,6 +493,7 @@ namespace Fling
         m_World->SetDebugDraw(DebugDrawSettings{.Colliders = m_Settings.DrawColliders});
 #endif
         m_Controls = std::make_unique<RunControls>(m_Settings, *m_World);
+        m_Controls->SetMasterVolume(m_AudioSettings.MasterVolume);
         UpdateFrameLimiter();
         if (m_Options.IsHeadless())
         {
@@ -609,6 +628,10 @@ namespace Fling
             return ExitCode::Failure;
         }
 
+        if (const ExitCode Code = StartAudio(); Code != ExitCode::Success)
+        {
+            return Code;
+        }
 #if WITH_DEV_TOOLS
         if (const ExitCode Code = StartRemote(); Code != ExitCode::Success)
         {
@@ -646,7 +669,7 @@ namespace Fling
         ProfilerBackend::SetMetadata("settings", m_Settings.Describe());
         ProfilerBackend::SetMetadata("render", RenderName());
         const uint32 FrameProfileId = ProfilerBackend::RegisterName(ProfilerBackend::FrameScope);
-        const StringView FrameOrder[] = {"Frame.Input", "Frame.WorldUpdate", "Frame.Present"};
+        const StringView FrameOrder[] = {"Frame.Input", "Frame.WorldUpdate", "Frame.Audio", "Frame.Present"};
         ProfilerBackend::DeclareOrder(ProfilerBackend::FrameScope, FrameOrder);
 
         const String KeyName = FlingConfig::GetString("Engine", "ProfileKey", "F9");
@@ -706,6 +729,7 @@ namespace Fling
             WriteStateDumps();
 
             HandleAppRequests();
+            UpdateAudio(DeltaTime);
             if (m_World->ShouldQuit())
             {
                 F_LOG_TRACE("World should quit! Exiting engine loop...");
@@ -926,6 +950,72 @@ namespace Fling
                 }
             }
         }
+    }
+
+    ExitCode Engine::StartAudio()
+    {
+        // A headless run has no real time: its samples are mixed frame by frame, as fast as the frames run
+        AudioEngineDesc Desc;
+        Desc.Backend = m_AudioSettings.Backend;
+        Desc.Threaded = !m_Options.IsHeadless();
+        m_Audio.Start(Desc);
+        if (!m_Options.DumpAudio.empty())
+        {
+            const String Path = FlingPaths::ResolveProjectPath(m_Options.DumpAudio);
+            if (!m_OfflineAudio.OpenFile(Path))
+            {
+                F_LOG_ERROR("Cannot write the sound to {} (--dump-audio)", Path);
+                return ExitCode::BadArguments;
+            }
+            F_LOG_TRACE("Writing the sound to {} (--dump-audio)", Path);
+        }
+
+        m_AudioScene = std::make_unique<AudioScene>(m_Audio, m_World->GetStorage().Singleton<AudioCueLink>().Channel);
+        m_AudioScene->SetVolume(AudioBus::Music, m_AudioSettings.MusicVolume);
+        m_AudioScene->SetVolume(AudioBus::Effects, m_AudioSettings.EffectsVolume);
+        m_AudioScene->SetVolume(AudioBus::Ui, m_AudioSettings.UiVolume);
+        return ExitCode::Success;
+    }
+
+    void Engine::UpdateAudio(const float t_DeltaTime)
+    {
+        FLING_PROFILE_SCOPE("Frame.Audio");
+        m_AudioScene->SetVolume(AudioBus::Master, m_Controls->MasterVolume());
+        if (const AudioSnapshot* Snapshot = m_World->GetPresentedStorage().TryGetSingleton<AudioSnapshot>())
+        {
+            m_AudioScene->Update(*Snapshot, CameraPose());
+        }
+        if (!m_Audio.IsThreaded())
+        {
+            // A headless frame has a fixed length, and m_FramesRun counts this one already. The other case is an audio
+            // thread that did not start: nobody hears this, but the sounds end when they must
+            m_OfflineAudio.Render(m_Options.IsHeadless()
+                                      ? HeadlessFrameNs(m_FramesRun) - HeadlessFrameNs(m_FramesRun - 1)
+                                      : static_cast<int64>(Math::Clamp(t_DeltaTime, 0.0f, 0.5f) * 1e9f));
+        }
+    }
+
+    ListenerPose Engine::CameraPose() const
+    {
+        // The camera has no view before the first frame is drawn
+        if (m_Options.NullRender || m_FramesRun < 2 || VulkanApp::Get().GetCamera() == nullptr)
+        {
+            return {};
+        }
+        const glm::mat4 World = glm::inverse(VulkanApp::Get().GetCamera()->GetViewMatrix());
+        return {.Position = glm::vec3(World[3]), .Rotation = glm::quat_cast(glm::mat3(World))};
+    }
+
+    ExitCode Engine::StopAudio(const ExitCode t_Code)
+    {
+        m_AudioScene.reset();
+        m_Audio.Stop();
+        if (!m_OfflineAudio.CloseFile())
+        {
+            F_LOG_ERROR("--dump-audio: the file could not be written");
+            return t_Code == ExitCode::Success ? ExitCode::Failure : t_Code;
+        }
+        return t_Code;
     }
 
     void Engine::Present(const float t_DeltaTime)
@@ -1207,6 +1297,9 @@ namespace Fling
                 }
             }
         }
+
+        // The game thread has joined, so no more cues come. The clips go before the resource manager
+        t_Code = StopAudio(t_Code);
 
         // The world still holds the game until the world is destroyed below
         m_GameImpl.reset();

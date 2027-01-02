@@ -5,6 +5,7 @@
 
 fling_add_module(Application
 	PUBLIC_DEPS
+		AudioGame
 		Engine
 		Graphics
 		Physics

@@ -1,3 +1,4 @@
+#include "AudioClip.h"
 #include "FlingWindow.h"
 #include "Logger.h"
 #include "LookCamera.h"
@@ -15,6 +16,12 @@ namespace Sandbox
     void Game::Init(Fling::EntityStorage&)
     {
         F_LOG_TRACE("Sandbox Init!");
+
+        // The sounds of cues. The ones of emitters load with the level, but nothing names these before they play
+        for (const char* const Clip : {"Audio/DemoClick.wav", "Audio/DemoPing.wav"})
+        {
+            AudioClip::Load(AssetPath(Clip));
+        }
     }
 
     void Game::OnStartGame(Fling::EntityStorage& t_Reg)

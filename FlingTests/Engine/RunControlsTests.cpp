@@ -7,6 +7,7 @@
 #include "WithDebugDraw.h"
 
 #include <catch2/catch_all.hpp>
+#include <limits>
 
 using namespace ThreadedTest;
 
@@ -68,6 +69,21 @@ TEST_CASE("Run controls: the live values start from the startup settings, which 
     REQUIRE_FALSE(Settings.VSync);
     REQUIRE_FALSE(Settings.FrustumCulling);
     REQUIRE_FALSE(Settings.OcclusionCulling);
+}
+
+TEST_CASE("Run controls: the master volume stays from 0 to 1", "[RunControls]")
+{
+    ThreadedWorldHarness Harness(HarnessOptions{});
+    RunControls Controls(OnMonitor(60), Harness.GetWorld());
+    REQUIRE(Controls.MasterVolume() == 1.0f);
+    Controls.SetMasterVolume(0.25f);
+    REQUIRE(Controls.MasterVolume() == 0.25f);
+    Controls.SetMasterVolume(std::numeric_limits<float>::quiet_NaN());
+    REQUIRE(Controls.MasterVolume() == 0.25f);
+    Controls.SetMasterVolume(-1.0f);
+    REQUIRE(Controls.MasterVolume() == 0.0f);
+    Controls.SetMasterVolume(3.0f);
+    REQUIRE(Controls.MasterVolume() == 1.0f);
 }
 
 TEST_CASE("Run controls: the frame cap takes 0 to 1000, and an error is cleared by the next good value",

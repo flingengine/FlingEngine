@@ -35,6 +35,9 @@ namespace Fling
             {"surface", ".surface"},
             {"texture", ".png"},
             {"texture", ".jpg"},
+            {"sound", ".wav"},
+            {"sound", ".mp3"},
+            {"sound", ".ogg"},
             {"level", ".json"},
         };
 
@@ -352,7 +355,7 @@ namespace Fling
         DevCommands& Commands = t_Tools.Commands();
         Commands.Add({.Name = "assets",
                       .Description = "List the files in the Assets folder that a component or a command takes",
-                      .Params = {{.Name = "type", .Description = "mesh, material, surface, texture or level"},
+                      .Params = {{.Name = "type", .Description = "mesh, material, surface, texture, sound or level"},
                                  {.Name = "name", .Description = "only paths that have this text in them"},
                                  {.Name = "limit",
                                   .Kind = DevParamKind::Count,

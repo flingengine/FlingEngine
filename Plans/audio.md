@@ -1,8 +1,27 @@
 # Audio system plan (v1)
 
-Status: not started, except the Core sync types, which are done. Issue: #264.
-Checked against `main` at `5592e39` (2026-12-28). This version replaces the plan that
-predates the native ECS, the game thread and the published mirror.
+Status: done (#264). How to use it is in [`Skills/audio.md`](../Skills/audio.md). This file keeps the
+reasons for the design. Section 9 has what is not built.
+
+What changed while it was built:
+- **PulseAudio uses the async API** (`libpulse.so.0`) and not `libpulse-simple`.
+  A write of the simple API has no timeout, so a server that hangs would also hang `Stop`.
+- **The audio thread keeps real time by itself** (`AudioOutput::KeepRealTime`). Some devices take much more
+  than two periods at once, or never wait. It starts to count again each time the device did wait, so the
+  difference between the two clocks does not add up.
+- **`NoAnswer`.** When PulseAudio does not answer, `auto` does not go on to ALSA. The ALSA device `default`
+  is often the same server, and there the open waits with no limit.
+- **Two modules and not one.** `AudioCore` has the clips, the mixer, the thread and the devices. `AudioGame` has the
+  components, the systems and `AudioScene`. So the low level does not depend on the ECS.
+- **Names.** Where this plan says `MusicState` it is now `BackgroundMusic`, and `SoundCue` is `AudioCue`. An
+  `AudioEmitter` has one `State` in place of `Playing` and `Paused`, and its counter is `RestartCount`. A cue has an
+  optional `Position` in place of a `SpatialBlend`.
+- **There is no `AudioScene::Preload`.** A game calls `AudioClip::Load` in `Game::Init`, and the clips of
+  emitters load when the emitters appear.
+- **`AudioCueLink` makes its own channel**, so it is not `.External`, and the application does nothing
+  before `World::Init`. A cue has a play session as well as a tick, so cues of an old session are dropped.
+- **Volumes.** The user's master volume is in `RunControls` and changes at run time. Gameplay has the
+  singleton `AudioVolume`. New flags: `--volume`, and `--no-audio` as another name of `--null-audio`.
 
 ## 1. Scope
 
@@ -126,10 +145,10 @@ Use:
 
 ```cpp
 // A gunshot. The system declares Append<AudioCues>
-ctx.Queue<AudioCues>().Push({.Clip = "Audio/Shot.wav", .Position = muzzle});
+ctx.Queue<AudioCues>().Push(SoundCue{.Clip = "Audio/Shot.wav", .Position = muzzle});
 
 // A menu click: the same, not in the world
-ctx.Queue<AudioCues>().Push({.Clip = "Audio/Click.wav", .Bus = AudioBus::Ui, .SpatialBlend = 0.0f});
+ctx.Queue<AudioCues>().Push(SoundCue{.Clip = "Audio/Click.wav", .Bus = AudioBus::Ui, .SpatialBlend = 0.0f});
 
 // Music. The system declares Write<MusicState>
 ctx.Singleton<MusicState>() = {.Clip = "Audio/Battle.ogg", .FadeSeconds = 2.0f};
@@ -185,9 +204,8 @@ main thread, which holds every voice.
 | `Audio.SendCues` | `Order::ResolveDeferred` | `Read<SimTime>`, `Consume<AudioCues>`, `Write<AudioCueLink>` | Stamps each cue with its tick and pushes it to the link |
 | `Audio.PublishSnapshot` | `Order::Render`, all world roles | `Read<RealFrameTime>`, `Read`/`ReadBlend<Transform>`, `Read<Parent>`, `Read<LocalToWorld>`, `Read<AudioEmitter>`, `Read<AudioListener>`, `Read<MusicState>`, `Read<MusicOverlay>`, `Read<AudioPause>`, `Write<AudioSnapshot>` | Copies emitters, listener, music and pause state, with blended positions |
 
-- `AudioCueLink` is a transient `.External` singleton in the simulation storage. It holds a
-  `std::shared_ptr` to the `ThreadQueue` of cues, and the last tick sent. The application makes
-  it before `World::Init`, as `Physics::InitWorld` does for `PhysicsWorld`.
+- `AudioCueLink` is a transient singleton in the simulation storage. It holds a `std::shared_ptr`
+  to the `AudioCueChannel` (the `ThreadQueue` of cues), the play session, and the last tick sent.
 - **Rollback:** the resolver runs again in a resimulation, so it drops a cue whose tick is not
   newer than the last tick sent (`Skills/threading.md`, ECS rule 2). It must be in a resimulated
   group: consuming the queue anywhere else is the schedule error `ResimAppendsOutput`.
@@ -200,7 +218,7 @@ main thread, which holds every voice.
 ### 3.3 AudioScene: the main-thread half
 
 `AudioScene` is a plain class, not a component. `Application::Engine` owns it and calls
-`Update(const AudioSnapshot&, const ListenerPose& Fallback)` once each frame, right after
+`Update(const AudioSnapshot&, const ListenerPose& Camera)` once each frame, right after
 `World::Update`. It is to `AudioSnapshot` what `VulkanApp` is to `RenderSnapshot`.
 
 Each update:
@@ -222,9 +240,8 @@ emitters are silent.
 later in the frame, in `VulkanApp::Update`, so the fallback is one frame old. That is not audible.
 
 **Clips** load here, because `ResourceManager` is for the main thread only. The first use of a
-clip can cause a hitch, so clips named by a level's emitters load with the level, and
-`AudioScene::Preload(path)` loads the clips that only cues use. A cue whose clip is not preloaded
-still plays, and logs one warning.
+clip can cause a hitch, so a game loads the clips of its cues in `Game::Init`, with
+`AudioClip::Load`. A cue whose clip is not loaded still plays, and logs one warning.
 
 ## 4. Mixing and the 2D to 3D blend
 
@@ -328,25 +345,29 @@ class AudioDevice
 {
 public:
     virtual ~AudioDevice() = default;
-    virtual bool Open(const AudioDeviceDesc& t_Desc) = 0;
-    virtual AudioDeviceFormat GetFormat() const = 0;
+    virtual AudioOpenResult Open(const AudioDeviceDesc& t_Desc, String& t_OutError) = 0; // Ok, Failed, NoAnswer
+    virtual uint32 GetSampleRate() const = 0;
     /** Blocks until the device has room, or the timeout ends. */
-    virtual AudioWriteResult Write(const float* t_Samples, uint32 t_Frames) = 0; // Ok, Timeout, Lost
+    virtual AudioWriteResult Write(const float* t_Samples, uint32 t_Frames) = 0; // Ok, Waited, Timeout, Lost
     virtual void Close() = 0;
 };
 ```
 
-All its calls are on the audio thread. `AudioThread::Init` opens the device, so the choice of
-backend happens there too. A new platform is one new file. A callback API such as CoreAudio also
+All its calls are on the audio thread. `AudioThread::Run` opens the device, so the choice of
+backend happens there too. Not `Init`: `Thread::Create` waits for that, and a sound server that
+hangs would then hold up the start of the game. A new platform is one new file. A callback API such as CoreAudio also
 needs a ring buffer behind `Write`.
 
 Settings, in `EngineConf.ini`: `[Audio]` with `Backend=auto|wasapi|pulse|alsa|null`,
 `MasterVolume`, `MusicVolume`, `EffectsVolume` and `UiVolume`. Launch flags, in `LaunchOptions`:
-- `--null-audio`
+- `--null-audio`, or `--no-audio`
+- `--volume V`: the master volume
 - `--dump-audio F`: a headless run writes the mix to WAV file F. This is `--screenshot` for sound:
   CI and agents can check the output with no sound card.
 
 ## 7. Work, in PR order
+
+All of it went in as one PR.
 
 ### PR 1: `ReadFileBytes` and `AudioClip`
 - `Core/inc/FileSystem.h`: `ReadFileBytes(path) -> std::optional<std::vector<std::byte>>`.
@@ -387,7 +408,7 @@ Pulse → ALSA → null. A failed open logs a warning and tries the next one.
   - A **changed default** device gives no error, because the old device still works. Register an
     `IMMNotificationClient` that sets an atomic flag, and reopen on the audio thread. (The old plan
     treated the two cases as one, so plugging in headphones could leave the sound on the speakers.)
-- **PulseAudio:** `libpulse-simple.so.0` through `DynamicLibrary`, with the X-macro table pattern of
+- **PulseAudio:** `libpulse.so.0` through `DynamicLibrary`, with the X-macro table pattern of
   `VulkanFunctions.inl`. The few ABI types are declared locally, so the build needs no `-dev` package.
   This also covers PipeWire, through its Pulse server.
 - **ALSA:** `libasound.so.2`, the same pattern. `snd_pcm_set_params`, `snd_pcm_writei`,
@@ -411,7 +432,7 @@ Pulse → ALSA → null. A failed open logs a warning and tries the next one.
   - a paused emitter stays paused when its bus resumes; the Ui bus plays while Effects is paused
   - the music goes on from its place when the overlay ends
   - a cue sent to a paused bus plays when the bus resumes
-  - the tick ledger is the same with audio and with `--null-audio`
+  - the tick ledger of a level with sounds is the same in every exec mode
 - Update the checked-in schedule dump if it changes.
 
 PR 3 and PR 4 both need only PR 2, so they can go in parallel.

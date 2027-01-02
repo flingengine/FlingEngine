@@ -17,7 +17,8 @@ namespace Fling
      * Any thread can Push. Only the consumer calls Drain and WaitForItems. Drain
      * takes all items under a short lock, then calls the function without the
      * lock, in push order. An item pushed during Drain goes to the next Drain.
-     * Once the vectors have grown to the largest batch, Push and Drain do not allocate.
+     * Once the vectors have grown to the largest batch, Push and Drain do not allocate. Reserve makes that so from the
+     * start, for a thread that must not take memory.
      *
      * Prefer data items (a request struct) to lambdas when the items cross into
      * a subsystem. Data can be recorded, and it cannot hold a pointer into a world.
@@ -28,6 +29,14 @@ namespace Fling
     class ThreadQueue
     {
     public:
+        /** Take the memory for batches of t_Count items now. Call it before another thread uses the queue. */
+        void Reserve(const uint32 t_Count)
+        {
+            ScopedLock Lock(m_Mutex);
+            m_Items.reserve(t_Count);
+            m_Draining.reserve(t_Count);
+        }
+
         void Push(T t_Item)
         {
             {

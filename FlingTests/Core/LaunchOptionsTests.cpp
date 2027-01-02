@@ -88,6 +88,36 @@ TEST_CASE("Launch Options", "[Launch Options]")
 #endif
     }
 
+    SECTION("Audio flags")
+    {
+        REQUIRE(ParseLaunchArgs({}, Options, Error));
+        REQUIRE_FALSE(Options.NullAudio);
+        REQUIRE_FALSE(Options.MasterVolume.has_value());
+        REQUIRE(Options.DumpAudio.empty());
+
+        REQUIRE(ParseLaunchArgs({"--null-audio"}, Options, Error));
+        REQUIRE(Options.NullAudio);
+        REQUIRE(ParseLaunchArgs({"--no-audio", "--volume", "0.25"}, Options, Error));
+        REQUIRE(Options.NullAudio);
+        REQUIRE(Options.MasterVolume == 0.25f);
+        REQUIRE(ParseLaunchArgs({"--volume=1"}, Options, Error));
+        REQUIRE(Options.MasterVolume == 1.0f);
+
+        for (const char* const Bad : {"1.5", "-0.5", "loud", "0.5x", "nan", ""})
+        {
+            CAPTURE(Bad);
+            REQUIRE_FALSE(ParseLaunchArgs({"--volume", Bad}, Options, Error));
+            REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("--volume needs a number from 0 to 1"));
+        }
+        REQUIRE_FALSE(ParseLaunchArgs({"--volume"}, Options, Error));
+
+        REQUIRE(ParseLaunchArgs({"--null-render", "--dump-audio", "a.wav"}, Options, Error));
+        REQUIRE(Options.DumpAudio == "a.wav");
+        // A window runs in real time, with a device
+        REQUIRE_FALSE(ParseLaunchArgs({"--dump-audio", "a.wav"}, Options, Error));
+        REQUIRE_THAT(Error, Catch::Matchers::ContainsSubstring("--dump-audio needs a headless run"));
+    }
+
     SECTION("Level override")
     {
         REQUIRE(ParseLaunchArgs({}, Options, Error));
