@@ -2,9 +2,14 @@
 #include "MathUtils.h"
 
 #include <algorithm>
+#include <bit>
+#include <cstring>
 
 namespace Fling
 {
+    // Bytes moves words of 8 bytes, and the lowest bit is the first
+    static_assert(std::endian::native == std::endian::little);
+
     BitReader::BitReader(const std::span<const uint8> t_Buffer) : m_Buffer(t_Buffer), m_End(t_Buffer.size() * 8)
     {
     }
@@ -21,18 +26,20 @@ namespace Fling
             m_Failed = true;
             return 0;
         }
-        uint64 Value = 0;
-        uint32 Done = 0;
-        while (Done < t_Count)
+        if (t_Count == 0)
         {
-            const uint32 Used = static_cast<uint32>(m_Position % 8);
-            const uint32 Taken = Math::Min(8 - Used, t_Count - Done);
-            const uint64 Piece = (m_Buffer[m_Position / 8] >> Used) & ((1u << Taken) - 1);
-            Value |= Piece << Done;
-            Done += Taken;
-            m_Position += Taken;
+            return 0;
         }
-        return Value;
+        const uint8* Byte = m_Buffer.data() + m_Position / 8;
+        const uint32 Used = static_cast<uint32>(m_Position % 8);
+        m_Position += t_Count;
+        uint64 Value = uint64{*Byte++} >> Used;
+        uint32 Done = 8 - Used;
+        for (; Done < t_Count; Done += 8)
+        {
+            Value |= uint64{*Byte++} << Done;
+        }
+        return t_Count == 64 ? Value : Value & ((uint64{1} << t_Count) - 1);
     }
 
     void BitReader::Bytes(const std::span<uint8> t_Out)
@@ -43,9 +50,30 @@ namespace Fling
             std::fill(t_Out.begin(), t_Out.end(), uint8{0});
             return;
         }
-        for (uint8& Byte : t_Out)
+        if (t_Out.empty())
         {
-            Byte = static_cast<uint8>(Bits(8));
+            return;
+        }
+        const uint8* const In = m_Buffer.data() + m_Position / 8;
+        const uint32 Used = static_cast<uint32>(m_Position % 8);
+        m_Position += t_Out.size() * 8;
+        if (Used == 0)
+        {
+            std::memcpy(t_Out.data(), In, t_Out.size());
+            return;
+        }
+        // The last bits are in one more byte, so In has t_Out.size() + 1 of them
+        std::size_t Done = 0;
+        for (; t_Out.size() - Done >= 8; Done += 8)
+        {
+            uint64 Word = 0;
+            std::memcpy(&Word, In + Done, 8);
+            Word = Word >> Used | uint64{In[Done + 8]} << (64 - Used);
+            std::memcpy(t_Out.data() + Done, &Word, 8);
+        }
+        for (; Done < t_Out.size(); ++Done)
+        {
+            t_Out[Done] = static_cast<uint8>(In[Done] >> Used | uint32{In[Done + 1]} << (8 - Used));
         }
     }
 

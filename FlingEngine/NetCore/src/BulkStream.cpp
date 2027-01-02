@@ -251,7 +251,7 @@ namespace Fling
             {
                 m_IncomingBytes.resize(Start + Bytes.size());
             }
-            std::ranges::copy(Bytes, m_IncomingBytes.begin() + static_cast<std::ptrdiff_t>(Start));
+            std::copy(Bytes.begin(), Bytes.end(), m_IncomingBytes.begin() + static_cast<std::ptrdiff_t>(Start));
             while (!m_Received.empty() && m_Received.front())
             {
                 m_Received.pop_front();

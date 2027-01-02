@@ -25,6 +25,7 @@
 #include <memory>
 #include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Fling
@@ -322,7 +323,8 @@ namespace Fling
         void UpdateFarewells(int64 t_NowNs);
 
         Peer* FindByHandle(uint32 t_Handle);
-        Peer* FindByNonce(uint64 t_Nonce);
+        /** t_IsIncoming: of a client of this server, else of a try of this side. */
+        Peer* FindByNonce(bool t_IsIncoming, uint64 t_Nonce);
         /** Nobody can guess it. Never 0. */
         uint64 NextSecret();
         int64 NextWakeNs(int64 t_NowNs) const;
@@ -338,6 +340,11 @@ namespace Fling
         std::map<uint32, std::unique_ptr<Peer>> m_Peers;
         /** The open ones. */
         std::unordered_map<uint64, Peer*> m_ById;
+        /**
+         * For FindByNonce, all that have not ended. Anybody can ask for a nonce with a false address, so the answer
+         * must be fast. A tree, because clients pick their nonces, and could pick ones that collide in a hash table.
+         */
+        std::map<std::pair<bool, uint64>, Peer*> m_ByNonce;
         std::vector<Farewell> m_Farewells;
         /** Connections that ended while their cookie is still good. A late copy of it must not open a new one. */
         std::vector<ClosedNonce> m_ClosedNonces;
