@@ -1,6 +1,6 @@
 # NetCore plan: sockets, packets, streams, serializer
 
-Status: C1 (sockets and transports), C2 (bits and the serializer) and C3 (the protocol and streams) are done. C4 is not. Overview, module graph and order of work: [`networking.md`](networking.md). The gameplay side:
+Status: C1 (sockets and transports), C2 (bits and the serializer), C3 (the protocol and streams) and C4 (HTTP) are done. Overview, module graph and order of work: [`networking.md`](networking.md). The gameplay side:
 [`net-game.md`](net-game.md).
 
 `NetCore` moves bytes between machines. It depends on Core only. It does not know what an entity, a
@@ -27,7 +27,7 @@ FlingEngine/NetCore/
                         NetTransport.h, NetDriver.h, NetConnection.h, NetSettings.h, NetPacket.h, NetAcks.h,
                         NetSendBudget.h, NetStream.h, MessageStream.h, BulkStream.h, BitWriter.h, BitReader.h, Quantize.h, NetNameTable.h, NetSerializer.h,
                         HttpClient.h, ...
-  src/                  NetHost (the part of NetDriver on the net thread)
+  src/                  NetHost (the part of NetDriver on the net thread), HttpMessage (the rules of HttpClient)
   src/Platform/         OsRandomWindows.cpp, OsRandomPosix.cpp, SocketWindows.cpp, SocketPosix.cpp, HttpWinHttp.cpp, HttpCurl.cpp
 ```
 
@@ -566,6 +566,7 @@ struct HttpRequest
 struct HttpResponse
 {
     HttpError Error = HttpError::None;           // no answer: DNS, TLS, timeout, too big
+    String ErrorText;                            // for a log
     int32 Status = 0;
     std::vector<HttpHeader> Headers;
     std::vector<uint8> Body;
@@ -582,13 +583,19 @@ public:
 ```
 
 - **The library behind it can be changed without a change to any caller.** Game and engine code sees only the types above. They have no WinHTTP or
-  libcurl type, option or error code in them. Each library is one file in `src/Platform/` that implements the same few internal functions (start, cancel, take the
-  finished ones), and CMake picks the file. So a new library, or the SDK of a console, is one new file.
-- The rules (https only, size limit, timeout, cancel) are in `HttpClient` itself where possible, and one set of tests runs against each library. So
-  they all behave the same.
-- Now: WinHTTP on Windows. On Linux, libcurl loaded at run time with `DynamicLibrary`; with no libcurl, a request
-  fails with `HttpError::NotAvailable`.
-- Certificates are always checked. There is no option to turn it off.
+  libcurl type, option or error code in them. Each library is one file in `src/Platform/` that implements `HttpBackend` (start, cancel, run, take a
+  finished one). So a new library, or the SDK of a console, is one new file.
+- The rules are in shared code: the checks of the URL and the headers, the queue (16 requests run at a time), the timeout, the size limits. One set of
+  tests runs against each library. So they all behave the same.
+- Now: WinHTTP on Windows. On Linux, libcurl loaded at run time with `DynamicLibrary`; with no libcurl, or one older than 7.66, a request
+  fails with `HttpError::NotAvailable`. The build needs no header of libcurl: `HttpCurl.cpp` declares the few functions that it uses.
+- Certificates are always checked, and TLS is 1.2 or newer. There is no option to turn it off. CTest checks that an unknown signer is refused. That a good certificate is accepted, and that one for another host is refused, needs a signer that the system trusts, so those two are checked by hand: after a change of the library or its options, run the hidden test `[.HttpCertificate]` with `FLING_TEST_HTTPS_URL` set to such a server.
+- `http` is only for `localhost` and loopback addresses, and those never go through a proxy. For other hosts the proxy settings of the system are used.
+- A redirect is not followed: the caller gets the 3xx answer. A redirect could send a token to another host. There are no cookies and no automatic log in.
+- The URL is checked by our own strict parser, and the library gets a URL made from the parts. So no library can read it in another way than we did. A path with a `.` or `..` part is refused, because WinHTTP would ask for another path and libcurl would not.
+- A body is given as the server sent it. Compression is not asked for and not undone.
+- A request can have been done by the server also when the answer is an error, or after `Cancel`. The client never sends one again by itself. Libraries do that when a connection that was used before turns out to be closed, so each request has a connection of its own. That costs a TLS handshake for each, which is fine for the few requests of a game.
+- The timeout is for the whole request, by `PlatformTime`, and it also runs while the request waits for its turn.
 - A fixed system must not call it. `FLING_SIMULATION_FORBID` guards `Send` and `Poll`, as for `Timing`.
 - No HTTP server, no WebSocket.
 
